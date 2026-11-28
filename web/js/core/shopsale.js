@@ -29,8 +29,8 @@
  *
  * 【与原版的数据差异】原版把店内物品存在 `tmp\inv_<槽位>_<n>.s2`（gosub *label_2873），
  *   本项目存在 `site.stock`（见 property.js 的 stashStock / enterStock），语义等价。
- *   金库 561 在本项目只是家具，所以卖得的金币按原版 `itemcreate -1, 54` 的语义
- *   直接落在店里（可拾取），而不是累加到某个容器字段。
+ *   卖得的金币按原版写进金库 561 的容器内容物（`shop5.s2`）；本项目把金库实现为
+ *   可打开的容器（item.inv），所以金币进入金库物品的 inv，可用 o 键取出。
  */
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
@@ -171,7 +171,10 @@
       const cat = ref(id, 5);
       if (cat === CAT_DECOR && id !== 1061) return false;
     }
-    if (onCounter(g, it)) return false;
+    // 235300-235304：只有「结算的店正是玩家当前所在店」时才按柜台格排除
+    const cur = (Elona.Property && Elona.Property.currentSite)
+      ? Elona.Property.currentSite(g) : null;
+    if (cur && site && (cur.id | 0) === (site.id | 0) && onCounter(g, it)) return false;
     return true;
   }
 
@@ -235,27 +238,31 @@
     let soldQty = 0;       // var_1805
     let goldSum = 0;       // var_1806
     let barterCount = 0;   // var_1806(1)：用物々交換抵掉的件数（235546）
-    const barters = [];    // var_484 / var_485：待补发的交换物 { cat, price }
+    const barters = [];    // var_484 / var_485：待补发的交换物 { cat, price, src, fix }
     let points = 0;        // var_1804
 
     for (let v = 0; v < visitors; v++) {
       if (!pool.length) break;
       const it = pool[rnd(g, pool.length)];
       const pid = itemId(it);
-      if (itemCount(it) <= 0) continue;
 
       // 235321-235322：售价
+      const capSink = { cap: 0 };                    // var_1414
       let price = (Elona.ItemDB && Elona.ItemDB.calcValue)
-        ? (Elona.ItemDB.calcValue(g.player, it, 2, g, { index: 0, var577: 6 }) | 0)
+        ? (Elona.ItemDB.calcValue(g.player, it, 2, g, { index: 0, var577: 6, capSink }) | 0)
         : 0;
       const neg = worker.skill ? worker.skill(SK_NEGOTIATION) : 0;
       price = idiv(price * Math.trunc(10 + Math.sqrt(neg * 200)), 100) + 10;
       if (price <= 1) continue;
-      // 235323-235327：var_1414（相場上限）在本项目没有对应数据源，按 0 处理
+      // 235323-235327：相場上限（var_1414>0 时限制售价）
+      if (capSink.cap > 0 && price > capSink.cap) price = capSink.cap;
       // 235328-235356：本行商品加成 6/5
       if (matchesGenre(site, pid) && genre !== 0) price = idiv(price * 6, 5);
       // 235361：太贵卖不掉
       if (rnd(g, price) > base * 100 + 500) continue;
+      // 235364-235369：卖完了 / 雅卡积分卡不参与（选择后才检查，保持随机数顺序）
+      if (itemCount(it) <= 0) continue;
+      if (pid === ITEM_YACA_CARD) continue;
       // 235370-235421：经营种类的成交概率
       if (genre === 0) {
         if (rnd(g, 8) !== 0) continue;
@@ -273,13 +280,13 @@
       if (n <= 0) break;
 
       // 235433-235446：1198 是「名声の書」类物品，卖出直接给名声
+      //   源码这里的提示是 `if (0)`（235438），因此不输出消息。
       if (pid === 1198 && (it.f[26] | 0) === 0) {
         const fame = ((it.f[27] | 0) + 5) * n;
         if (!dry) {
           const p = g.player;
           p.set(34, (p.get(34) | 0) + fame);
         }
-        out.lines.push({ jp: `${fame}の名声値を手に入れた。`, en: `You gain ${fame} fame.` });
       }
 
       if (!dry) it.f[0] = itemCount(it) - n;
@@ -288,7 +295,9 @@
 
       // 235450-235457：1/4 概率用物品抵账（物々交換），否则记金币
       if (rnd(g, 4) === 0) {
-        barters.push({ cat: ref(pid, 5), price: total, src: pid });
+        // var_484：refitem(id,7)（生成等级/类型）+ var_99(4)（品质）；
+        // var_485：refitem(id,5)（类别）+ 本次金额
+        barters.push({ cat: ref(pid, 5), price: total, src: pid, fix: it.f[4] | 0 });
       } else {
         goldSum += total;
       }
@@ -310,7 +319,7 @@
       let tries = 0;
       let accepted = false;
       for (tries = 0; tries < 4; tries++) {
-        const cand = makeBarter(g, b.cat);
+        const cand = makeBarter(g, b);
         if (!cand) break;
         const val = cand.f[1] | 0;
         if (val > idiv(b.price * 2 * (3 + eye), 3) + 300 * eye) {
@@ -333,9 +342,10 @@
     }
     out.gold = goldSum;
 
-    // 235549-235553：其它来源的ヤカポイント
+    // 235549-235553：其它来源的ヤカポイント（来客数/10），12 月全部×5
     points += idiv(visitors, 10);
     const month = g.getV65(11) | 0;
+    if (month === 12) points *= 5;                 // 235551-235552
 
     // 235554-235556：站在自家店里结算时记「今天已经结过账」
     if ((g.getV65(20) | 0) === id) out.settledHere = true;
@@ -406,9 +416,27 @@
     return out;
   }
 
-  /** 235508：往店里放一叠金币（原版 `itemcreate -1, 54`） */
+  /**
+   * 235506-235509：往店里放一叠金币（原版 `itemcreate -1, 54`，
+   * 落点上下文是刚载入的 `shop5.s2`＝金库 561 的内容物）。
+   * 本项目把金库当作可打开的容器（item.inv），因此金币存进金库；
+   * 只有店里没有金库时，才退回「放在店里的地面」这一兜底行为。
+   */
   function addGold(g, site, stock, amount) {
     if (!(amount > 0)) return null;
+    const box = stock.find((x) => x && itemId(x) === ITEM_STRONGBOX);
+    if (box) {
+      const inv = (Elona.Container && Elona.Container.contents)
+        ? Elona.Container.contents(box) : (box.inv = box.inv || []);
+      let it = inv.find((x) => x && itemId(x) === ITEM_GOLD && (x.f[0] | 0) > 0);
+      if (it) { it.f[0] = (it.f[0] | 0) + amount; return it; }
+      if (!Elona.ItemDB || !Elona.ItemDB.createItem) return null;
+      it = Elona.ItemDB.createItem(ITEM_GOLD, amount);
+      if (!it) return null;
+      it.f[0] = amount;
+      inv.push(it);
+      return it;
+    }
     let it = stock.find((x) => x && itemId(x) === ITEM_GOLD && (x.f[5] | 0) <= 0);
     if (it) {
       it.f[0] = itemCount(it) + amount;
@@ -418,26 +446,32 @@
     it = Elona.ItemDB.createItem(ITEM_GOLD, amount);
     if (!it) return null;
     it.f[0] = amount;
-    // 摆在金库里（561）所在格；没有金库就放地图中央
-    const box = stock.find((x) => x && itemId(x) === ITEM_STRONGBOX);
-    if (box) { it.f[5] = box.f[5] | 0; it.f[6] = box.f[6] | 0; }
-    else { it.f[5] = -1; it.f[6] = -1; }
+    // 没有金库：放在地图中央（已登记的兜底差异）
+    it.f[5] = -1;
+    it.f[6] = -1;
     stock.push(it);
     return it;
   }
 
   /**
-   * 物々交換：生成一件类别为 `cat` 的随机物品（原版 235519-235520 的
-   * `var_638 = 类别 ; itemcreate -1, 0`）。
+   * 物々交換：生成一件交换物 —— 235518-235520。
+   *   `flt refitem(id,7), var_99(4)`  ：生成等级 = refitem(id,7)（0 则按地图等级），
+   *                                    品质 = 原物品 f[4]（0 则 calcfixlv(2)）
+   *   `var_638 = refitem(id,5)`       ：类别过滤
+   *   `var_577 = 6`                   ：商店进货模式，跳过稀有品质轮盘（224355）
    */
-  function makeBarter(g, cat) {
+  function makeBarter(g, b) {
     const I = Elona.ItemDB;
     if (!I || !I.create) return null;
-    const lv = limit(1 + idiv(g.getV65(V_YACA) | 0, 2000), 1, 50);
+    const lv = ref(b.src, 7);                    // 235518
+    const fx = b.fix | 0;                        // 235518
     try {
-      // var_638 = 类别（235519-235520）；var_641（品质）在这一支里没有确定来源，
-      // 交给默认的 calcFixLv 掷骰，登记为差异。
-      return I.create(g, { level: lv, t638: cat | 0 });
+      return I.create(g, {
+        level: lv === 0 ? undefined : lv,
+        fix: fx === 0 ? undefined : fx,
+        t638: b.cat | 0,
+        var577: 6,
+      });
     } catch (e) {
       return null;
     }

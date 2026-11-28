@@ -5557,6 +5557,8 @@
       const st = M.status(g, id);
       if (!st.ok) { say('这里不是自家店铺。'); return; }
       const items = [
+        // 233244-233248：只有 var_126(18) < 400 时才出现「店を拡張」
+        ...(st.extendReady ? [{ id: 'extend', label: `扩张店铺（陈列上限 ${st.capacity} → ${Math.min(400, st.capacity + 10)}，费用 ${st.extendCost} GP）` }] : []),
         { id: 'type', label: `更改店类型（当前 ${st.genreName} → 下一种）` },
         { id: 'train', label: `训练店番（青铜币 ${st.trainingCost >= 1000000 ? '不可训练' : st.trainingCost + ' 枚'}）` },
         { id: 'feat', label: `获取营业天赋（${st.feats}/2，业绩 ${st.sales}，门槛 ${st.featGate === null ? '已满' : st.featGate}）` },
@@ -5570,17 +5572,19 @@
         + `<div class="pui-kv"><span>类型可更改</span><b>${st.changeReady ? '现在' : ('绝对小时 ' + st.changeUntil)}</b></div>`
         + `<div class="pui-kv"><span>营业实绩 / 天赋</span><b>${st.sales} / ${st.feats}</b></div>`
         + `<div class="pui-kv"><span>已获天赋</span><b>${esc(st.ownedFeats.length ? st.ownedFeats.join('；') : '无')}</b></div>`
+        + `<div class="pui-kv"><span>陈列上限</span><b>${st.capacity} 件</b></div>`
         + `<div class="pui-kv"><span>雅卡点数</span><b>${g.getV65 ? (g.getV65(661) | 0) : 0}</b></div>`
         + items.map((it, i) => `<div class="pui-row" data-i="${i}"><span class="pui-key">${'abcdefghijklmnop'[i] || '·'}</span>`
           + `<span class="pui-name">${esc(it.label)}</span></div>`).join('');
       this.rows = items;
-      this.open('shop-register', '收款机', html, { hint: 'a~g 选择　Esc 关闭' });
+      this.open('shop-register', '收款机', html, { hint: '字母键选择　Esc 关闭' });
       const pick = (i) => {
         const it = items[i];
         if (!it) return;
         const worker = Elona.ShopSale ? Elona.ShopSale.workerOf(g, id) : null;
         let r = null;
         if (it.id === 'type') r = M.changeType(g, id, (st.genre + 1) % M.GENRES.length);
+        else if (it.id === 'extend') r = M.extend(g, id);
         else if (it.id === 'train') r = M.train(g, id);
         else if (it.id === 'feat') {
           const S = Elona.Status;

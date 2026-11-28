@@ -492,6 +492,9 @@
         if (r >= cap) r = cap;
       }
       if (mode === 2) {                                  // 214324-214333
+        // 214324-214325：var_1414 = var_1411*9/25 —— 玩家卖出价的「相場上限」。
+        // 取值在 /6 与 300000 限制**之前**，由调用方通过 capSink 带回（开店结算用）。
+        if (opt && opt.capSink) opt.capSink.cap = idiv(r * 9, 25);
         r = idiv(r, 6);
         if (r > 300000) r = 300000;
         if (this.ibit(9, it)) r = 1;

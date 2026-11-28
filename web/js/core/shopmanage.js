@@ -3,8 +3,9 @@
  * 自营店收款机 / 营业天赋（core/shopmanage.js）
  *
  * 【源码锚点（ElonaPlus 2.33R）】
- *   233240-233265  收款机菜单：店类型变更(11) / 店主訓練(12) / 営業フィート獲得(13) /
- *                  1日の販売数を制限(14)；训练费用 var_1782 = limit((交渉+魅力)/100+1,1,20)，
+ *   233240-233265  收款机菜单：请店主(4) / 店を拡張(5) / 店类型变更(11) / 店主訓練(12) /
+ *                  営業フィート獲得(13) / 1日の販売数を制限(14)；训练费用
+ *                  var_1782 = limit((交渉+魅力)/100+1,1,20)，
  *                  `sorg(156)==0`（没学过交渉）时不可选。
  *   234459-234513  case 11：`var_132(39,map) > now` 则拒绝，成功后置 now+24*15（360 小时），
  *                  `var_132(13,map) = 选中项-1`。
@@ -113,6 +114,37 @@
   }
 
   // ------------------------------------------------------------------
+  // 菜单 5：店を拡張（234438-234457）
+  // ------------------------------------------------------------------
+  /** `calcshopreform`（32258-32265）：扩展费用 = 当前上限×100+1000 */
+  function expandCost(g, siteId) {
+    const site = siteOf(g, siteId);
+    return (site ? (site.capacity | 0) : 0) * 100 + 1000;
+  }
+
+  /**
+   * 234438-234457：上限 <400 时可选；扣玩家金币，上限 +10（封顶 400），
+   * 并立即刷新 var_126(18)（本项目的 map.header[18]）。
+   */
+  function extend(g, siteId) {
+    const site = siteOf(g, siteId);
+    const f = fieldsOf(g, siteId);
+    if (!site || !f) return fail('not-shop');
+    const cap = site.capacity | 0;
+    if (cap >= 400) return fail('max-capacity');
+    const cost = cap * 100 + 1000;
+    if (!g || !g.player) return fail('no-player');
+    if ((g.player.get(30) | 0) < cost) return fail('no-money', { cost });
+    g.player.set(30, (g.player.get(30) | 0) - cost);
+    site.capacity = limit(cap + 10, 1, 400);
+    if (g.map && g.map.header) g.map.header[18] = site.capacity | 0;
+    return {
+      ok: true, cost, capacity: site.capacity,
+      message: `店铺扩张完成。现在可以陈列 ${site.capacity} 件物品了。`,
+    };
+  }
+
+  // ------------------------------------------------------------------
   // 菜单 11：更改经营种类
   // ------------------------------------------------------------------
   function changeType(g, siteId, genre) {
@@ -213,12 +245,17 @@
     const f = fieldsOf(g, siteId);
     if (!f) return { ok: false, reason: 'not-shop' };
     const w = workerOf(g, siteId);
+    const site = siteOf(g, siteId);
+    const cap = site ? (site.capacity | 0) : 0;
     return {
       ok: true,
       siteId: siteId | 0,
       genre: f[13] | 0, genreName: GENRES[f[13] | 0] || GENRES[0],
       changeUntil: f[39] | 0, changeReady: (f[39] | 0) <= nowHours(g),
       salesLimit: f[37] | 0, salesLimitName: SALES_LIMITS[f[37] | 0] || SALES_LIMITS[0],
+      capacity: cap,
+      extendReady: cap < 400,
+      extendCost: cap * 100 + 1000,
       worker: w ? (w.name || ('chara ' + (w.index | 0))) : null,
       sales: w ? (w.get(F_SALES) | 0) : 0,
       feats: w ? (w.get(F_FEATS) | 0) : 0,
@@ -258,7 +295,7 @@
   Elona.ShopManage = {
     SHOP_TYPE, FEATS, GENRES, SALES_LIMITS, BRONZE_COIN,
     F_SALES, F_FEATS, TILE_SAMPLE, IBIT_SAMPLE,
-    trainingCost, train, changeType, grantFeat, featGate, removeFeats,
+    trainingCost, train, changeType, extend, expandCost, grantFeat, featGate, removeFeats,
     setSalesLimit, markSamples, status, onDayChange,
   };
 })(typeof window !== 'undefined' ? window : global);

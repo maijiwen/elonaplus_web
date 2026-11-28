@@ -5024,6 +5024,11 @@
       if (site.player && Elona.Property) {
         // 0-EA：店内货物/金库的钱要留在原地（首次进图才摆家具）
         const init = Elona.Property.enterStock(this, site);
+        // 238053-238100：var_126(18) = 该地产的陈列上限（店 10 / 田 80 / 仓库 200 …），
+        //   放下限判定（dropItem）与收款机「店を拡張」都读它。
+        if (site.capacity != null && this.map && this.map.header) {
+          this.map.header[18] = site.capacity | 0;
+        }
         if (init && init.ok) {
           // 源码进图时 `repeat 5 : gosub *label_2458`（248643-248647）
           let total = 0;
@@ -6900,6 +6905,19 @@
         this.log('这里已经没有空间再放东西了！');
         return false;
       }
+      // 297435-297443：自家地产的陈列上限（var_126(18)，店=10、田/牧场=80、仓库=200…）。
+      //   超过上限时只有家具（类别 60000）还能放。注意源码用的是 `>`（先判后放）。
+      {
+        const cap = (this.map && this.map.header && (this.map.header[18] | 0)) || 0;
+        if (cap !== 0 && this.groundStackCount() > cap) {
+          const cat = (Elona.ItemDB && Elona.ItemDB.ref)
+            ? (Elona.ItemDB.ref(it.f[3] | 0, 5) | 0) : 0;
+          if (cat !== 60000) {
+            this.log('不能再放更多东西了。');
+            return false;
+          }
+        }
+      }
       if (opt.silent) {
         it.f[21] = 3;                                   // 342427
         const serial = (this.getV65 ? (this.getV65(27) | 0) : 0) + 5;   // 342428
@@ -7571,6 +7589,12 @@
           if (Elona.ItemDB) Elona.ItemDB.stack(c, slot);
         }
         it.f[21] = 0;                      // 所有者 = 玩家/角色
+        // 341961-341969：玩家拾起时去掉「非売品」标记（f[32]==100，204 号除外）
+        // 与样本柜台前缀 ibit(21)。
+        if ((c.index | 0) === 0) {
+          if ((it.f[3] | 0) !== 204 && (it.f[32] | 0) === 100) it.f[32] = 0;
+          if (Elona.ItemDB && Elona.ItemDB.ibitmod) Elona.ItemDB.ibitmod(21, it, 0);
+        }
         delete it._worldId;
         // 0-BY：唯一物品重复 → 化为星尘（convertartifact 222003-222063）
         if (Elona.ItemDB && Elona.ItemDB.convertArtifact) {
