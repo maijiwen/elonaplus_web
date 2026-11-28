@@ -1727,7 +1727,7 @@
         Elona.Companion.resetReviveFlags(this);
       }
       if (!Elona.Party || !Elona.Party.restore) return 0;
-      return Elona.Party.restore(this);
+      return Elona.Party.restore(this, opts);
     }
 
     syncCharaCells() {
@@ -8499,7 +8499,7 @@
       }
       // 原版进图时按当前位置决定同伴/寄放者是否在场（var_58(0)=1/9）
       // 0-HF：读档不经过 *label_2459，不能把 var_58(166) 复活额度重置成 1（301992-301995）
-      this.restoreParty({ skipReviveReset: true });
+      this.restoreParty({ skipReviveReset: true, fromLoad: true });
       // 道场：师范（物种 519）不随存档保存，进图时按原版重新生成
       if (Elona.School && Elona.School.onMapEnter) Elona.School.onMapEnter(this);
     }
@@ -8550,7 +8550,7 @@
         Elona.MapFeat.applyObjects(this, json.objects);
       }
       this.player = Elona.Chara.fromJSON(data.player);
-      this.resetCharasForMap();
+      this.charas = [this.player];
       this.party = [];
       this.turn = data.turn || 0;
       this.messages = data.messages || [];
@@ -8756,7 +8756,7 @@
       const isPersistNonTown = !savedTown && PERSIST_MAP_IDS.has(curMapId) && curMapId !== 7
         && !(Elona.Property && Elona.Property.currentSite && Elona.Property.currentSite(this));
       if (!this.questMap && (this.dungeonDepth | 0) === 0 && !(this.townSubMap | 0) && (savedTown || isPersistNonTown)) {
-        this.resetCharasForMap();
+        this.charas = [this.player];
         const restoredPersist = await this.restorePersistMapLive(curMapId, curSubId);
         if (!restoredPersist) {
           if (savedTown) this.populateTown(this.map.name);

@@ -57,11 +57,19 @@
   function pickHomeMap(g) {
     let id = R(g, 450);
     const state = g && g.getV65 ? (g.getV65(252) | 0) : 0;
-    // 590215-590223：var_132(16/0)==7 的地图不可用；主线未到 200/400 时
-    // 屏蔽 44 / 70 号地图（项目用地图 id 直接近似 var_132 表）。
-    if (id === 7 || id === 9) id = 4;
-    if (id === 44 && state < 200) id = 4;
-    if (id === 70 && state < 400) id = 44;
+    const S = Elona.Sites;
+    if (S && S.field && S.ready && S.ready()) {
+      const f16 = S.field(16, id, g) | 0;
+      const f0 = S.field(0, id, g) | 0;
+      if (f16 === 0 || f16 === 7 || f0 === 7 || id === 9) id = 4;
+      const w = S.field(30, id, g) | 0;
+      if (w === 44 && state < 200) id = 4;
+      if (w === 70 && state < 400) id = 44;
+    } else {
+      if (id === 0 || id === 7 || id === 9) id = 4;
+      if (id === 44 && state < 200) id = 4;
+      if (id === 70 && state < 400) id = 44;
+    }
     if (R(g, 4) === 0) id = 5;             // 590224
     if (R(g, 4) === 0) id = 11;            // 590227
     if (R(g, 6) === 0) id = 12;            // 590230

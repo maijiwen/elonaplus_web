@@ -183,28 +183,88 @@
     if (i >= 0) g.party.splice(i, 1);
   }
 
+  /** 地图内随机可站立格（对应 *label_2236 var_1021=-1：rnd(w-4)+2, rnd(h-4)+2） */
+  function randomMapSpot(g) {
+    const m = g && g.map;
+    if (!m || !m.walkable) return null;
+    const w = m.width | 0, h = m.height | 0;
+    const R = (n) => ((g && g.rng && typeof g.rng.rnd === 'function')
+      ? g.rng.rnd(n) : Math.floor(Math.random() * n));
+    for (let t = 0; t < 200; t++) {
+      const x = w > 4 ? (2 + R(w - 4)) : R(Math.max(1, w));
+      const y = h > 4 ? (2 + R(h - 4)) : R(Math.max(1, h));
+      if (!m.inBounds(x, y) || !m.walkable(x, y)) continue;
+      if (g.player && Math.abs(x - g.player.x) <= 1 && Math.abs(y - g.player.y) <= 1) continue;
+      const cell = m.cell ? m.cell(x, y) : null;
+      if (cell && (cell[1] | 0) !== 0) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
   /**
    * 0-DG：换图后把同伴放回角色池（原版同伴随身移动）。
    *   只处理「在场」的同伴（var_58(0)==1）；待機 / 阵亡的留在 party 里不动。
    */
-  function restore(g) {
+  function restore(g, opts) {
     if (!g || !Array.isArray(g.party) || !g.player) return 0;
+    const fromLoad = !!(opts && opts.fromLoad);
     // 0-FS：滞在者（var_58(80)）只在**它所在的地图/楼层**登场。
     //   源码 237755-237780：出图时 `var_58(80) != 0` 的角色一律 var_58(0) = 9；
     //   237845-237866 进图时 `var_58(80) == 当前地图` → 1，自宅还要 `var_58(438) == 当前层`。
     const curMap = g.getV65 ? (g.getV65(20) | 0) : 0;
     const curFloor = g.getV65 ? (g.getV65(22) | 0) : 1;
+    const mapKind = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
     const onSurface = !(g.dungeonDepth | 0) && !g.questMap && !g.worldMap && !(g.townSubMap | 0);
+    // 源码 245767-245803：未受雇的冒险者只在「城镇(3)/野外(2) 且 var_65(22)==1 且非竞技场(6/40)」登场，
+    // 读档（fromLoad）不重跑 *label_2465，保留存档中的位置与在场状态。
+    const canPlaceAdv = !fromLoad && onSurface && (mapKind === 2 || mapKind === 3)
+      && curFloor === 1 && curMap !== 6 && curMap !== 40;
     const partySet = new Set(g.party);
-    if (Array.isArray(g.charas)) {
+    if (fromLoad && Array.isArray(g.charas) && g.map && g.map.walkable) {
+      // 历史存档自愈：旧版本曾把「归属当前地图」的未受雇冒险者塞到玩家脚边，
+      //   写进 cdata.s1 后读档就会看到一群人围着玩家。原版 *label_2465 只在
+      //   进图时按 var_58(80) 决定登场，不会贴身生成，所以这里把仍然贴着玩家
+      //   （距离 <= 1）的未受雇冒险者散到地图随机可站格 —— 只挪坐标，
+      //   不改名字 / 归属地图 / 冒险者状态，保持「读档不变人」。
+      for (let i = 16; i <= 39; i++) {
+        const c = g.charas[i];
+        if (!c || !c.adventurer || (c.get(0) | 0) !== 1) continue;
+        if (partySet.has(c)) continue;
+        const hired = !!(Elona.Status && Elona.Status.cbit && Elona.Status.cbit(c, 969) === 1);
+        if (hired) continue;                       // 受雇冒险者本就该在雇主身边
+        const d = Math.abs((c.x | 0) - g.player.x) + Math.abs((c.y | 0) - g.player.y);
+        if (d > 1) continue;
+        const spot = randomMapSpot(g);
+        if (spot) { c.x = spot.x; c.y = spot.y; }
+      }
+    }
+    if (!fromLoad && Array.isArray(g.charas)) {
       for (let i = 16; i <= 39; i++) {
         const c = g.charas[i];
         if (!c || !c.adventurer || partySet.has(c)) continue;
-        const here = onSurface && (c.adventurer.homeMap | 0) === curMap && (c.adventurer.state | 0) !== 4;
-        c.set(0, here ? 1 : 0);
-        if (here && g.map && g.map.walkable && !g.map.walkable(c.x, c.y)) {
+        const hired = !!(Elona.Status && Elona.Status.cbit && Elona.Status.cbit(c, 969) === 1);
+        if (hired && onSurface && curMap !== 6 && curMap !== 40) {
+          c.set(9, 10);
+          c.adventurer.homeMap = curMap;
+          c.set(0, 1);
           const spot = nearSpot(g, g.player.x, g.player.y);
           c.x = spot.x; c.y = spot.y;
+          continue;
+        }
+        const here = canPlaceAdv && (c.adventurer.homeMap | 0) === curMap && (c.adventurer.state | 0) !== 4;
+        const wasActive = (c.get(0) | 0) === 1;
+        c.set(0, here ? 1 : 0);
+        // 原版进图只按 var_58(80) 决定登场，从不做「围住玩家」的摆位；
+        //   所以坐标不可站、或是正好压在玩家身上时，散到地图随机可站格，
+        //   而不是 nearSpot(玩家) —— 后者会让多名冒险者挤在玩家脚边。
+        const blocked = !g.map || !g.map.walkable || !g.map.walkable(c.x, c.y);
+        const onPlayer = !!g.player && !blocked
+          && (Math.abs((c.x | 0) - g.player.x) + Math.abs((c.y | 0) - g.player.y)) <= 1;
+        if (here && (!wasActive || blocked || onPlayer)) {
+          const spot = randomMapSpot(g);
+          if (spot) { c.x = spot.x; c.y = spot.y; }
+          else c.set(0, 0);
         }
       }
     }
