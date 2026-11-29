@@ -262,6 +262,16 @@
       }
       return { special: false, eaten: true, eat, choked, suffocation: target.get(263) | 0 };
     }
+    // 原版行为（用户对照 + 源码 hostileaction 194451）：把食物扔给同伴（含已饱腹），
+    // 同伴只显示「嫌な顔」的提示，绝不会被玩家投掷的食物伤害。
+    // 在此之前 throwFoodHit 无条件套用 341675 的通用伤害，导致同伴被投掷食物打死；
+    // 这里对同伴短路为「不吃、不伤害」，提示由 hostileAction（194451）统一给出。
+    const isAlly = !!(target.__ally || target.__pet
+      || (Elona.Party && Elona.Party.isAlly && Elona.Party.isAlly(target))
+      || (target.get(9) | 0) === 10);
+    if (isAlly) {
+      return { special: false, eaten: false, damage: 0, allyRefused: true };
+    }
     // 341674-341676：没吃掉 → 基于投掷技能与物品重量的无属性伤害，食物留在脚下
     const w = idiv(it.f[7] | 0, 1000);
     const dmg = limit(idiv(skill | 0, 5), 1, 200) * limit(w, 1, 500) + R(w + (skill | 0) + 1);
