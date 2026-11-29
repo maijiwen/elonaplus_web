@@ -18,6 +18,29 @@
   const MAP_IDS_SAVE = { vernis: 5 };
 
   /**
+   * 0-Z9d：城镇支线子地图表（原版 `if (var_65(20)==town)` + `var_65(22)==sub`
+   *   → `map_initcustom "file"`，239000-240100）。键是城镇地图编号（= var_65(20)），
+   *   值是 sub → 地图 JSON 名。以前只接 Vernis 的 sub 4，其他城镇的支线入口
+   *   （公会、地下水道、猫/战争支线等）按确定键都没有反应。
+   */
+  const TOWN_SUBMAPS = {
+    5: { 3: 'puti', 4: 'sqRogue', 5: 'sqNightmare' },       // 韦尔尼斯：坑道 / 盗贼巢穴 / 生体兵器实验场
+    11: { 3: 'fighterguild', 25: 'sqkamikaze' },             // 卡普尔港：战士公会 / 神风
+    12: { 3: 'sqcat', 4: 'sqwar' },                          // 约温：猫 / 战争
+    14: { 3: 'thiefguild' },                                 // 达尔菲：盗贼公会
+    36: { 3: 'mageguild', 20: 'sqSewer' },                   // 鲁米埃斯特：法师公会 / 地下水道
+  };
+  const SUBMAP_TITLES = {
+    puti: '史莱姆的坑道', sqRogue: '盗贼的巢穴', sqNightmare: '生体兵器实验场',
+    fighterguild: '战士公会', sqkamikaze: '神风', sqcat: '猫的巢穴', sqwar: '战争的巢穴',
+    thiefguild: '盗贼公会', mageguild: '法师公会', sqSewer: '地下水道',
+  };
+  function townSubMapFile(townId, sub) {
+    const t = TOWN_SUBMAPS[townId | 0];
+    return t ? (t[sub | 0] || null) : null;
+  }
+
+  /**
    * 0-R0 / A519：地面物品槽上限。
    *
    * `inv_getheader(-1)`（29261-29266）把 `var_99` 的地面区间定在
@@ -2214,7 +2237,6 @@
           const wr = Elona.Well.drink(this, w);
           for (const msg of wr.messages) this.log(msg);
           if (wr.requestWish) return { ok: true, action: 'wish' };
-          if (wr.dried && (w.f[0] | 0) <= 0) this.refreshGroundCell(w.f[5] | 0, w.f[6] | 0);
           this.endTurn();
           return { ok: true, action: 'well-drink', result: wr };
         }
@@ -2311,10 +2333,11 @@
         this.enterDungeon(target, true);
         return { ok: true, up, floor: target, map: `dungeon${target}` };
       }
-      // 0-HM：城镇地图里的固定下行入口 —— 原版 map 5 sub 4 的「盗贼的巢穴」
-      //   （Vernis 的 (48,5)，由 NPC 31 支线任务开启，239933-240100）。
+      // 0-Z9d：城镇地图里的支线下行入口（公会 / 盗贼巢穴 / 坑道 / 地下水道…）。
+      //   原版按 `var_65(20)`（城镇）+ `var_65(22)`（sub）查固定地图，见 TOWN_SUBMAPS。
       const town = (Elona.Towns && this.map) ? Elona.Towns.byName(this.map.name) : null;
-      if (!up && sub > 0 && (this.dungeonDepth | 0) === 0 && town && (town.id | 0) === 5) {
+      if (!up && sub > 0 && (this.dungeonDepth | 0) === 0 && town
+        && townSubMapFile(town.id | 0, sub)) {
         this.setV65(26, 1);
         const pr = this.enterTownSubMap(sub);
         if (pr && pr.catch) pr.catch((e) => this.log('进入支线地图失败：' + e.message));
@@ -2700,16 +2723,18 @@
 
     /**
      * 0-HM：进入城镇地下的固定支线地图 —— 原版 map 5 的 sub 3/4/5（239933-240100）。
-     *   目前只接 sub 4 =「盗贼的巢穴」(sqRogue)，由 NPC 31（看板娘シーナ）支线开启：
-     *   接任务后 Vernis 的 (48,5) 出现下行楼梯（applyQuestMapFeats）。
+     *   sub 3 =「スライムの坑道」(puti)，NPC 30 的支线任务入口在 Vernis (28,9)；
+     *   sub 4 =「盗贼の隠れ家」(sqRogue)，NPC 31（看板娘シーナ）支线入口在 (48,5)。
      *   地图角色来自地图对象 kind==1（原版 map_initcustom 的 characreate），
      *   槽位 57..244 与 put_questtarget 的扫描范围一致。
      */
     async enterTownSubMap(sub) {
       if (this.transitioning) return false;
-      const FILES = { 4: 'sqRogue' };
-      const file = FILES[sub | 0];
+      // 城镇 id = 进图前记录在 var_65(20) 的地图编号（Vernis 5 / Kapul 11 / Yowyn 12…）
+      const townId = this.getV65(20) | 0;
+      const file = townSubMapFile(townId, sub);
       if (!file) return false;
+      const title = SUBMAP_TITLES[file] || '任务地图';
       this.transitioning = true;
       try {
         if (!this.tileAttrs) this.tileAttrs = (await Elona.Data.tileAttributes()).tilesets;
@@ -2780,11 +2805,11 @@
         this.dungeonMaxDepth = sub | 0;
         this.dungeonSiteId = 0;
         this.questMap = null;
-        this.setV65(20, 5);
+        this.setV65(20, townId);
         this.setV65(22, sub | 0);
         this.syncCharaCells();
         if (this.onMapChange) this.onMapChange(this.map);
-        this.log(snap ? '你回到了盗贼的巢穴。' : '你走进了盗贼的巢穴。');
+        this.log(snap ? `你回到了${title}。` : `你走进了${title}。`);
         return true;
       } finally {
         this.transitioning = false;

@@ -641,7 +641,8 @@
       const cell = g.map && g.map.cell ? g.map.cell(g.player.x, g.player.y) : null;
       if (cell) cell[4] = 1;
       g.groundItems.push(it);
-      if (Elona.ItemDB.identify) Elona.ItemDB.identify(it, 3);
+      // 源码 itemcreate 之后**不**鉴定：许愿物品保持未鉴定（var_99(8) < 3）。
+      //   否则品质 4 的物品会被名称逻辑加上「☆」（如「☆冰箱」），与原版不符。
       out.items.push({ id: cur.id, count: it.f[0] | 0 });
       out.messages.push(T.drop(itemName(cur.id)));
       return out;

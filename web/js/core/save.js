@@ -30,6 +30,13 @@
   const META_FILE = 'meta.json';
   const FLOORS_DIR = 'floors';
 
+  // 0-Z9c：本地默认存档目录 —— 与 web 同级的 saves/
+  //   · 浏览器缓存为空时，直接从静态服务器读取这些文件（只读）；
+  //   · 点击「存档文件夹」授权后仍走 File System Access API 写入。
+  //   服务器以项目根为根时 '../saves/' 可用；以 web/ 为根时 'saves/' 可用。
+  const LOCAL_BASES = ['saves/', '../saves/'];
+  const SLOT_NAMES = ['quick', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6'];
+
   let dbPromise = null;
 
   function floorFileName(floorKey) {
@@ -278,44 +285,64 @@
   }
 
   async function diskSave(h, slot, data, time, floorSync) {
-    const slotDir = await h.getDirectoryHandle(slot, { create: true });
-    await writeFile(slotDir, CORE_FILE, JSON.stringify(data));
-    await writeFile(slotDir, META_FILE, JSON.stringify({ time, meta: metaOf(data) }));
-    if (!floorSync) return;
+    // evict（floorSync 为空）：缓存→磁盘迁移，只覆盖主档，不删目录（楼层由
+    //   diskWriteCachedFloors 另行补写，删了会丢掉磁盘上已有的楼层副本）。
+    if (!floorSync) {
+      const slotDir = await h.getDirectoryHandle(slot, { create: true });
+      await writeFile(slotDir, CORE_FILE, JSON.stringify(data));
+      await writeFile(slotDir, META_FILE, JSON.stringify({ time, meta: metaOf(data) }));
+      return;
+    }
     const dirtyFloors = floorSync.dirtyFloors || {};
     const dirtyKeys = Object.keys(dirtyFloors);
     const deletedFloors = floorSync.deletedFloors || [];
     const copyFromSlot = floorSync.copyFromSlot || null;
-    if (!dirtyKeys.length && !deletedFloors.length && (!copyFromSlot || copyFromSlot === slot)) return;
-
-    const floorsDir = await slotDir.getDirectoryHandle(FLOORS_DIR, { create: true });
     const delSet = new Set(deletedFloors);
     const dirtySet = new Set(dirtyKeys);
 
-    // 另存为到新槽位时，把源槽位已落盘的楼层文件一并复制到新槽位目录
-    if (copyFromSlot && copyFromSlot !== slot) {
+    // 0-Z9d：覆盖存档槽 = 先删掉旧目录再写（否则旧存档里的测试文件 / 旧楼层会残留）。
+    //   删除前先把「当前游戏所属槽位」的楼层读进内存：
+    //     · 同槽重存 → 目标就是所属槽位，保留未改动的楼层；
+    //     · 另存到别的槽 → 从源槽位搬楼层；
+    //     · 新游戏（所属槽位为空）→ 不携带任何旧楼层（旧槽位内容彻底清掉）。
+    const srcSlot = copyFromSlot;
+    const carried = [];      // [{ floorKey, text }]
+    if (srcSlot) {
       try {
-        const srcSlotDir = await h.getDirectoryHandle(copyFromSlot);
-        const srcFloorsDir = await srcSlotDir.getDirectoryHandle(FLOORS_DIR);
-        if (srcFloorsDir && srcFloorsDir.entries) {
-          for await (const [fname, entry] of srcFloorsDir.entries()) {
-            if (entry.kind !== 'file' || !fname.endsWith('.json')) continue;
-            try {
-              const f = await entry.getFile();
-              const obj = JSON.parse(await f.text());
-              const fk = obj && obj.floorKey;
-              if (fk && (delSet.has(fk) || dirtySet.has(fk))) continue;
-              await writeFile(floorsDir, fname, await f.text());
-            } catch (e) { /* 跳过损坏的楼层文件 */ }
-          }
+        const srcDir = await h.getDirectoryHandle(srcSlot);
+        const srcFloors = await srcDir.getDirectoryHandle(FLOORS_DIR);
+        for await (const [fname, entry] of srcFloors.entries()) {
+          if (entry.kind !== 'file' || !fname.endsWith('.json')) continue;
+          try {
+            const txt = await (await entry.getFile()).text();
+            const obj = JSON.parse(txt);
+            const fk = obj && obj.floorKey;
+            if (!fk || delSet.has(fk) || dirtySet.has(fk)) continue;
+            carried.push({ floorKey: fk, text: txt });
+          } catch (e) { /* 跳过损坏的楼层文件 */ }
         }
-      } catch (e) { /* 源槽位没有 floors/ 目录则忽略 */ }
+      } catch (e) { /* 源槽位没有 floors/ 目录 */ }
     }
 
+    try {
+      if (h.removeEntry) await h.removeEntry(slot, { recursive: true });
+    } catch (e) { /* 目录不存在 */ }
+    try { if (h.removeEntry) await h.removeEntry(slot + '.json'); } catch (e) { /* 不存在 */ }
+    try { if (h.removeEntry) await h.removeEntry(slot + META_SUFFIX); } catch (e) { /* 不存在 */ }
+
+    const slotDir = await h.getDirectoryHandle(slot, { create: true });
+    await writeFile(slotDir, CORE_FILE, JSON.stringify(data));
+    await writeFile(slotDir, META_FILE, JSON.stringify({ time, meta: metaOf(data) }));
+    if (!carried.length && !dirtyKeys.length && !deletedFloors.length) return;
+
+    const floorsDir = await slotDir.getDirectoryHandle(FLOORS_DIR, { create: true });
+    for (const c of carried) {
+      await writeFile(floorsDir, floorFileName(c.floorKey), c.text);
+    }
     for (const fk of dirtyKeys) {
       await writeFile(floorsDir, floorFileName(fk), JSON.stringify(dirtyFloors[fk]));
     }
-    for (const fk of delSet) {
+    for (const fk of deletedFloors) {
       try {
         if (floorsDir.removeEntry) await floorsDir.removeEntry(floorFileName(fk));
       } catch (e) { /* 不存在则忽略 */ }
@@ -554,6 +581,55 @@
     return { coreData, floorSync };
   }
 
+  // ---------------------------------------------------------------- 本地默认目录（只读，fetch）
+  //   浏览器无法直接枚举本地目录，但槽位名是固定的（quick / slot1..slot6），
+  //   因此逐个探测 <base><slot>/meta.json → core.json → <slot>.json 即可。
+  async function fetchLocalText(rel) {
+    if (typeof global.fetch !== 'function') return null;
+    for (const base of LOCAL_BASES) {
+      try {
+        const res = await global.fetch(base + rel, { cache: 'no-store' });
+        if (res && res.ok) {
+          const t = await res.text();
+          if (t) return t;
+        }
+      } catch (e) { /* 换下一个 base */ }
+    }
+    return null;
+  }
+
+  async function fetchLocalJson(rel) {
+    const t = await fetchLocalText(rel);
+    if (t === null) return null;
+    try { return JSON.parse(t); } catch (e) { return null; }
+  }
+
+  /** 本地 saves/ 里某个槽位的元信息（读不到返回 null） */
+  async function localSlotInfo(slot) {
+    const m = await fetchLocalJson(slot + '/' + META_FILE);
+    if (m) return { slot, time: Number(m.time) || 0, meta: m.meta || null, source: 'local' };
+    const c = await fetchLocalJson(slot + '/' + CORE_FILE);
+    if (c) return { slot, time: Date.parse(c.savedAt) || 0, meta: metaOf(c), source: 'local' };
+    const legacy = await fetchLocalJson(slot + '.json');
+    if (legacy) return { slot, time: Date.parse(legacy.savedAt) || 0, meta: metaOf(legacy), source: 'local' };
+    return null;
+  }
+
+  async function localDiskList() {
+    const out = [];
+    for (const slot of SLOT_NAMES) {
+      try {
+        const info = await localSlotInfo(slot);
+        if (info) out.push(info);
+      } catch (e) { /* 单个槽位读失败忽略 */ }
+    }
+    return out;
+  }
+
+  async function localLoadCore(slot) {
+    return (await fetchLocalJson(slot + '/' + CORE_FILE)) || (await fetchLocalJson(slot + '.json'));
+  }
+
   const Save = {
     /** 最近一次 save() 的落点：'both' = 缓存 + 磁盘；'cache' = 只有浏览器缓存 */
     mode: 'cache',
@@ -615,6 +691,18 @@
           cur.meta = s.meta || cur.meta;
         }
       }
+      // 0-Z9c：未授权本地文件夹时，再从默认 saves/ 目录（fetch，只读）补一轮。
+      //   浏览器缓存里已有的槽位保持缓存/磁盘来源（读取时缓存优先）。
+      try {
+        const local = await localDiskList();
+        for (const s of local) {
+          const cur = bySlot.get(s.slot);
+          if (!cur) { out.push(s); bySlot.set(s.slot, s); continue; }
+          cur.inLocal = true;
+          if (!cur.inDisk && !cur.inCache) cur.source = 'local';
+        }
+        if (!this.folderName && local.length) this.folderName = 'saves（本地目录）';
+      } catch (e) { /* 本地目录不可读时忽略 */ }
       // 时间戳是毫秒，超出 32 位有符号范围，不能做 |0 截断
       out.sort((a, b) => (Number(b.time) || 0) - (Number(a.time) || 0));
       return out;
@@ -800,9 +888,16 @@
         raw = global.localStorage ? global.localStorage.getItem(LS_PREFIX + slot) : null;
       } catch (e) { raw = null; }
       if (raw) { this.mode = 'cache'; return attachLoadedSlot(JSON.parse(raw), slot); }
-      const data = await diskLoad(slot);
-      this.mode = 'disk';
-      return attachLoadedSlot(data, slot);
+      // 0-Z9c：先尝试已授权的本地文件夹，再退到默认 saves/ 目录（fetch，只读）
+      try {
+        const disk = await diskLoad(slot);
+        this.mode = 'disk';
+        return attachLoadedSlot(disk, slot);
+      } catch (eDisk) {
+        const local = await localLoadCore(slot);
+        if (local) { this.mode = 'local'; return attachLoadedSlot(local, slot); }
+        throw eDisk;
+      }
     },
 
     /** 按需读取单个地城楼层 JSON（先浏览器缓存，没有再去磁盘 <slot>/floors/） */
@@ -814,7 +909,10 @@
         const raw = global.localStorage ? global.localStorage.getItem(localFloorStorageKey(slot, floorKey)) : null;
         if (raw) return JSON.parse(raw);
       } catch (e) { /* ignore */ }
-      return await diskLoadFloor(slot, floorKey, false);
+      const fromDisk = await diskLoadFloor(slot, floorKey, false);
+      if (fromDisk) return fromDisk;
+      // 0-Z9c：默认 saves/ 目录（fetch，只读）
+      return await fetchLocalJson(slot + '/' + FLOORS_DIR + '/' + floorFileName(floorKey));
     },
 
     /** 删除指定槽位的单个楼层文件（缓存 + 磁盘） */

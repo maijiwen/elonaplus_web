@@ -92,6 +92,12 @@
 
     const cup = hasCup(g);                       // var_2432 = 100
     let roll = R(g, 100);                        // var_400 = rnd(100)
+    // 314984-315000：喝水前的旁白（有马克杯与无马克杯两种措辞）。
+    //   旧实现漏掉了这一段，玩家只看到结果、感觉「没有发生喝水事件」。
+    const wname = nameOf(g, item);
+    out.messages.push(cup
+      ? `你用幸运女神的马克杯舀了${wname}里的水喝。`
+      : `你从${wname}里舀水喝。`);
     const dmgcon = (cond, msg) => {
       out.messages.push(msg);
       try {
@@ -234,9 +240,10 @@
     } else {
       f[25] = (f[25] | 0) - R(g, 3);
       f[27] = (f[27] | 0) + R(g, 3);
+      // 315252-315267：干涸只是提示，井本体仍留在地图上（可以再按，只是提示已干涸）。
+      //   旧实现把 f[0] 清零删除井，读档后这口井就彻底消失了。
       if ((f[27] | 0) >= 20) {
         out.messages.push(`${nameOf(g, item)}完全干涸了。`);
-        f[0] = 0;                                // 设备消失（源码 return 后由 item_delete 处理）
         out.dried = true;
       } else if ((f[25] | 0) < -5) {
         out.messages.push(`${nameOf(g, item)}干涸了。`);

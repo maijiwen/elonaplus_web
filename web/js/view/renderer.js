@@ -2072,9 +2072,10 @@
       // 列表
       ctx.save();
       ctx.beginPath();
-      // 0-Z90：行首图标是 36px（x+19 .. x+55、首行上探 5px），裁剪区要相应放大，
-      //   否则图标左侧与首行顶部会被切掉一条。
-      ctx.rect(INV_X + 16, INV_Y + 50, 596, INV_ROWS * INV_ROW_H + 8);
+      // 0-Z9d：行首图标左侧留出窗口内框的宽度。
+      //   原先裁剪区从 INV_X+16、图标画在 INV_X+19，窗口左框约 24px，
+      //   冰箱这类贴图靠格左边缘的物品会被框压掉一条（容器选择窗尤其明显）。
+      ctx.rect(INV_X + 8, INV_Y + 50, 604, INV_ROWS * INV_ROW_H + 8);
       ctx.clip();
       for (let i = 0; i < INV_ROWS; i++) {
         const idx = start + i;
@@ -2142,12 +2143,12 @@
               const sm = ctx.imageSmoothingEnabled;
               ctx.imageSmoothingEnabled = true;
               ctx.imageSmoothingQuality = 'high';
-              ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
+              ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 26, rowY - 9, 36, 36);
               // 0-Z97：标本叠加怪物贴图后再盖上箱体（源码 33822-33977）
               const rowIt = (row && typeof row === 'object') ? (row.f ? row : row.item) : null;
               if (g === 531 && rowIt && (rowIt.f[22] | 0) > 0) {
-                this.drawSpecimenSprite(ctx, rowIt, INV_X + 19, rowY - 9, 36, 36);
-                ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
+                this.drawSpecimenSprite(ctx, rowIt, INV_X + 26, rowY - 9, 36, 36);
+                ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 26, rowY - 9, 36, 36);
               }
               ctx.imageSmoothingEnabled = sm;
             }

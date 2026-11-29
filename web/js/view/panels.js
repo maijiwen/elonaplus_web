@@ -890,22 +890,25 @@
       });
       items.push({ header: true, label: '◆ 技能和特殊能力' });
       items.push(...skills.filter((r) => r.group === 'skill').map(mkSkillRow).sort(bySkillAttr));
-      items.push({ header: true, label: '◆ 武器専精' });
+      items.push({ header: true, label: '◆ 武器专精' });
       items.push(...skills.filter((r) => r.group === 'weapon').map(mkSkillRow).sort(bySkillAttr));
       // 耐性・抗性（var_82(50..61)）跟在武器组之后
-      items.push({ header: true, label: '◆ 耐性と抵抗力' });
-      for (const [id, label] of RESIST_ROWS) {
+      items.push({ header: true, label: '◆ 耐性与抵抗力' });
+      for (const [id, base] of RESIST_ROWS) {
         const v = p.skill ? (p.skill(id) | 0) : 0;
+        // 293380-293384：`if ( var_82(cnt) != 0 )` —— 只列有耐性值的项，
+        //   没有耐性的属性不出现在列表里（新角色通常一行都没有）。
+        if (!v) continue;
         const act = descs[String(id)] || {};
-        // 294042-294044：`var_333(limit(var_82(id) / (50*2), 0, 8))` —— 九档评价词，
-        //   不再显示原始数值与潜力百分比（那是上一版的自定义口径）。
+        // 294042-294044：`var_333(limit(var_82(id) / (50*2), 0, 8))` —— 九档评价词。
         const rankIdx = idiv(v, 100);
         const rank = RESIST_RANKS[Math.max(0, Math.min(8, rankIdx))];
         items.push({
           watchKind: 'resist', id,
           // 293948-293983：id < 100 的条目图标固定取属性图标的第 10 列
           attr: 10,
-          label,
+          // 294033-294035：名称 = `cnven(var_81(id)) + "耐性"`（中文即「地狱耐性」）
+          label: base + '耐性',
           sub: rank,
           desc: (act.desc && (act.desc.ch || act.desc.jp))
             || (act.name && (act.name.ch || act.name.jp)) || '属性耐性',
@@ -913,21 +916,32 @@
       }
       // 0-EU：魔法组始终存在（没学会时只剩分组标题），否则新角色
       //   翻不到这一块，会以为「法术完全没有显示」。
-      items.push({ header: true, label: '◆ スペル' });
+      items.push({ header: true, label: '◆ 法术' });
       const st = p.spellStock || [];
+      const pot = p.potential || {};
       const spellItems = [];
       for (let i = 0; i < 200; i++) {
-        const n = st[i] | 0;
-        if (n <= 0) continue;
         const sid = 400 + i;
+        const n = st[i] | 0;
+        const lvNow = p.skill ? (p.skill(sid) | 0) : idiv(pot[sid] | 0, 1000000);
+        // 293391-293394：`if ( var_82(cnt) > 0 )` —— 按**等级**列出已学会的法术；
+        //   库存为 0（用光）时仍应显示。旧实现只看库存，会把用光的法术藏掉。
+        if (lvNow <= 0 && n <= 0) continue;
         const nm = names[String(sid)] || {};
         const act = descs[String(sid)] || {};
+        // 294060-294075：中列 = `等级.经验(成长率%)`，与技能页完全相同的打包串；
+        //   源码在 `sorg != var_82(id)`（装备加成）时追加 +差值。
+        const raw = pot[sid] | 0;
+        let sub = `${lvNow}.${String(idiv(raw % 1000000, 1000)).padStart(3, '0')}(${raw % 1000}%)`;
+        const diff = idiv(raw, 1000000) - lvNow;
+        if (diff !== 0) sub += (diff > 0 ? '+' : '') + diff;
         spellItems.push({
           watchKind: 'spell', id: i, sid,
+          // 293983：法术图标取 `var_83(0, sid) - 10`，与技能同一套属性图标
           attr: this.skillAttrIndex(sid),
           attrRaw: this.skillAttrRaw(sid),
           label: nm.ch || nm.jp || nm.en || (act.name && (act.name.ch || act.name.jp)) || ('魔法 ' + sid),
-          sub: 'x' + n,
+          sub,
           desc: (act.desc && (act.desc.ch || act.desc.jp)) || '',
         });
       }
@@ -943,7 +957,7 @@
       if (!p) return;
       const skills = await this.skillRows(p);
       const items = await this.buildCharaSheetItems(p, skills);
-      const lists = [{ kind: 'sheet', title: '技能リスト', items }];
+      const lists = [{ kind: 'sheet', title: '技能列表', items }];
 
       const per = 16;
       const pages = [{ info: true }];
@@ -998,7 +1012,9 @@
         }
         if (e.key === ',' || e.key === '，') { this.toggleWatchRow(slice[this.charaCursor], g); return true; }
         const k = 'abcdefghijklmnop'.indexOf(e.key);
-        if (k >= 0 && k < slice.length && !slice[k].header) {
+        // 293961-293964：耐性行不显示快捷键（`if (var_484 < 100) continue;`），
+        //   因此也不能用字母选中它们。
+        if (k >= 0 && k < slice.length && !slice[k].header && slice[k].watchKind !== 'resist') {
           this.charaCursor = k;
           this.highlightCharaRows();
           return true;
@@ -1413,10 +1429,10 @@
         + (costFn ? '<col class="c-cost">' : '')
         + '<col class="c-desc"></colgroup>'
         + '<tr class="ci-hd">'
-        + '<th class="ci-th-name" colspan="4">◆ 技能的名称</th>'
+        + '<th class="ci-th-name" colspan="4">◆ 能力名称</th>'
         + '<th class="ci-th-num">◆ Lv(潜在)</th>'
         + (costFn ? '<th class="ci-th-cost">p</th>' : '')
-        + '<th class="ci-th-desc">◆ 効果</th></tr>';
+        + '<th class="ci-th-desc">◆ 效果</th></tr>';
       for (let i = 0; i < slice.length; i++) {
         const r = slice[i];
         // 分组标题行：源码 var_484(0,idx) = -1，占键位但不画字母、不可选中
@@ -1440,7 +1456,7 @@
             ? `<span class="ci-sico"${iconStyle(r.attr)}></span>`
             : '<span class="ci-sico ci-sico-none"></span>')
           + '</td>'
-          + `<td class="ci-key">${letters[i] || ''}</td>`
+          + `<td class="ci-key">${r.watchKind === 'resist' ? '' : (letters[i] || '')}</td>`
           + `<td class="ci-skill-name">${locked ? '★' : ''}${esc(r.label)}</td>`
           + `<td class="ci-nums">${esc(r.sub || '')}</td>`
           + (costFn ? `<td class="ci-cost">${esc(costFn(r))}</td>` : '')
@@ -4650,8 +4666,11 @@
         const parts = [];
         if (m && m.name) parts.push(`${m.name} Lv.${m.level | 0}`);
         if (m && (m.mapLabel || m.map)) parts.push(m.mapLabel || m.map);
-        const where = s.source === 'both' ? '缓存+磁盘' : (s.source === 'disk' ? '磁盘' : '缓存');
+        const where = s.source === 'both' ? '缓存+磁盘'
+          : (s.source === 'disk' ? '磁盘'
+            : (s.source === 'local' ? '本地' : '缓存'));
         parts.push(where);
+        if (s.inLocal && s.source !== 'local') parts.push('本地也有');
         parts.push(fmtTime(s.time));
         return parts.join(' · ');
       };
@@ -4665,8 +4684,10 @@
       const quickInfo = fmtMeta(known.quick);
       // 0-HE：磁盘存档目录授权状态（不参与方向键选择）
       const folder = Elona.Save.folderName
-        ? `已连接：${Elona.Save.folderName}（点击切换）`
-        : '未连接（点击选择 saves/ 目录，换浏览器也能读到存档）';
+        ? (/本地/.test(Elona.Save.folderName)
+          ? '本地默认：saves/（只读，点击授权后可写）'
+          : `已连接：${Elona.Save.folderName}（点击切换，注意要选择和web文件夹同一目录下的saves文件夹作为本地存档目录，否则游戏无法读取到本地存档）`)
+        : '未连接（点击选择 saves/ 目录，换浏览器也能读到存档，注意要选择和web文件夹同一目录下的saves文件夹作为本地存档目录，否则游戏无法读取到本地存档）';
       const html = (note ? `<div class="pui-note">${esc(note)}</div>` : '')
         + `<div class="pui-note" data-connect="1" style="cursor:pointer">存档文件夹：${esc(folder)}</div>`
         + '<div class="pui-sep">保存</div>'
