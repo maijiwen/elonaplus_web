@@ -468,7 +468,12 @@
     // 31691-31703：feat 162 负面 ×75%，feat 169 负面 ×150%
     const delta = (Elona.Feat && Elona.Feat.karmaDelta) ? Elona.Feat.karmaDelta(c, n | 0) : (n | 0);
     if (!delta) return;
-    if (g && g.log) g.log(`业力(${delta})`);
+    if (g && g.log) {
+      // 31705-31714：业力变化文本的颜色按增减方向走不同分支
+      //   if (var_766 >= 0) txtef 5  else txtef 8
+      if (g.txtef) g.txtef(delta >= 0 ? 5 : 8);
+      g.log(`业力(${delta})`);
+    }
     if (delta < 0 && before >= -30 && before + delta < -30) {
       if (g && g.log) g.log('你现在是犯人了。');              // 31737
       goHostile(g);

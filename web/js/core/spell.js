@@ -533,9 +533,21 @@
     } else {
       g.log(`${prefix}。`);
       if (t.hp > 0) {
-        if (sev === 1) g.log(`${tName}受了不轻的伤。`);
-        else if (sev === 2) g.log(`${tName}痛苦地扭动着。`);
-        else if (sev >= 3) g.log(`${tName}发出了惨痛的哀号！`);
+        // 源码按伤害档次用不同文字颜色（var_209 在每条 txt_select 后复位）：
+        //   var_1153 == 1   痛手を負った。        → txtef 11（199476）
+        //   var_1153 == 2   苦痛にもだえた。      → txtef 10（199487）
+        //   var_1153 >= 3   悲痛な叫び声をあげた。→ txtef 3 （199498）
+        // 三个分支互斥，所以颜色必须写进各自分支里，不能提到 if 外面。
+        if (sev === 1) {
+          if (g.txtef) g.txtef(11);
+          g.log(`${tName}受了不轻的伤。`);
+        } else if (sev === 2) {
+          if (g.txtef) g.txtef(10);
+          g.log(`${tName}痛苦地扭动着。`);
+        } else if (sev >= 3) {
+          if (g.txtef) g.txtef(3);
+          g.log(`${tName}发出了惨痛的哀号！`);
+        }
       }
     }
   }

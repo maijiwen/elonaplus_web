@@ -246,6 +246,7 @@
 
     if (g.log) {
       g.log('何かが足元に転がってきた。');
+      if (g.txtef) g.txtef(2);
       g.log(`获得 ${fameGain} 点名声。`);
     }
     res.messages.push('有什么东西滚到了脚边。');

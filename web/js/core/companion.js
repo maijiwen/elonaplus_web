@@ -133,6 +133,7 @@
       list.push(c.index | 0);
     }
     if (!list.length) return { ok: false, count: 0, message: '附近没有同伴。' };
+    if (g.txtef) g.txtef(3);
     if (g && g.log) g.log(`全体同伴进入${['突撃', '防御', '迎撃', '交渉'][clamp(m | 0, 0, 3)]}态势（${list.length} 名）。`);
     return { ok: true, count: list.length, members: list };
   }

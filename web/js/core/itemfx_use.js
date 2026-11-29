@@ -464,6 +464,7 @@
         g.log(`${nm(c)}婉言拒绝了。`);
         return { end: 'turnWeight' };
       }
+      if (g.txtef) g.txtef(2);
       g.log(`在${nm(c)}与你之间，命运之线结成了。`);
       consume(g, it);
       const x = G(g.player, 1), y = G(g.player, 2);
@@ -847,6 +848,7 @@
         }
       }
       if (G(c, 17) < 200) {
+        if (g.txtef) g.txtef(8);
         g.log(`……${nm(c)}斩钉截铁地拒绝了。`);
         return { end: 'turn' };
       }
@@ -2827,6 +2829,7 @@
     if (lvl < 5) {
       const doForget = () => {
         t.setSkill(skill, 0);                              // var_82(f[25]+600) = 0
+        if (g.txtef) g.txtef(10);
         g.log(`${nm(t)}遗忘了${sname}这项技能……`);
         consume(g, it);
         recalc(g, g.player);
