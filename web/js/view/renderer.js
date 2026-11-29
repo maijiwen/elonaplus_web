@@ -2106,8 +2106,11 @@
           count = row.f[0] | 0;
           // 列表用实例名（含 ego/材质/称号/祝福前缀），与原版 itemname 一致
           name = Elona.ItemDB.instanceName(row);
-          // 0-DF：使用列表里脚下物品加标记（源码中它们来自 header -1）
-          if (row._onGround && UI.invMode === 'use') name = '〔地面〕' + name;
+          // 0-DF：会列出脚下物品的窗口统一加标记（源码中它们来自 header -1）
+          if (row._onGround && (UI.invMode === 'use' || UI.invMode === 'throw'
+            || UI.invMode === 'offer' || UI.invMode === 'identify')) {
+            name = '〔地面〕' + name;
+          }
           weight = (row.f[7] | 0) * count;
           if (isShop) {
             const price = medalShop

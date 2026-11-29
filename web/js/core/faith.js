@@ -603,11 +603,12 @@
    * 供奉（273025-273203）。
    * @param {object} g
    * @param {object} c 玩家
-   * @param {number} idx 背包下标
+   * @param {number} idx 背包下标（地面物品传 -1）
+   * @param {object} [item] 物品本体（地面物品）
    * @returns {object}
    */
-  function offer(g, c, idx) {
-    const it = c.inv && c.inv[idx];
+  function offer(g, c, idx, item) {
+    const it = item || (c.inv && c.inv[idx]);
     if (!it || (it.f[0] | 0) <= 0) return { ok: false, reason: 'no-item' };
     const altar = altarAt(g, c.x, c.y);
     if (!altar) return { ok: false, reason: 'no-altar' };

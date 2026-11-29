@@ -635,6 +635,9 @@
 
   window.addEventListener('keydown', (e) => {
     if (game.state !== STATE.PLAY) return;
+    // 投掷等带飞行动作的招式：动画播完前不接受新的输入，
+    // 否则玩家能在「物品还在飞」时再走一步，回合顺序会乱。
+    if (game.isTurnLocked && game.isTurnLocked()) return;
 
     if (e.key === 'Shift') { shiftPending = !!Elona.Keys.shiftAsEsc; return; }
     shiftPending = false;
@@ -1191,6 +1194,8 @@
 
   // 画布点击：物品窗口行选择 / 投掷目标格
   document.getElementById('screen').addEventListener('click', (ev) => {
+    // 飞行动画未播完时忽略点击（与键盘入口同一把锁）
+    if (game.isTurnLocked && game.isTurnLocked()) return;
     const canvas = ev.currentTarget;
     const rect = canvas.getBoundingClientRect();
     const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);

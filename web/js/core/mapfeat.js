@@ -486,8 +486,8 @@
    * @param {number} idx 背包下标
    * @returns {object}
    */
-  function offer(g, c, idx) {
-    if (Elona.Faith && Elona.Faith.offer) return Elona.Faith.offer(g, c, idx);
+  function offer(g, c, idx, item) {
+    if (Elona.Faith && Elona.Faith.offer) return Elona.Faith.offer(g, c, idx, item);
     return { ok: false, reason: 'no-faith-module' };
   }
 

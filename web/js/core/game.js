@@ -6645,10 +6645,15 @@
       return r;
     }
 
-    /** 开始投掷：选择背包下标后进入目标选择模式 */
-    beginThrow(idx) {
+    /**
+     * 开始投掷：选择背包下标后进入目标选择模式。
+     * @param {number} idx 背包下标；投掷脚下物品时传 -1 并给出 item
+     * @param {object} [item] 物品本体（地面物品）
+     */
+    beginThrow(idx, item) {
       if (!Elona.Throw) return { ok: false, reason: 'no-module' };
-      const chk = Elona.Throw.canThrow(this.player, idx);
+      const chk = item ? Elona.Throw.canThrowItem(this.player, item)
+        : Elona.Throw.canThrow(this.player, idx);
       if (!chk.ok) {
         const msg = {
           'no-item': '没有这件物品。', equipped: '装备中的物品不能投掷。',
@@ -6658,7 +6663,7 @@
         this.log(msg);
         return chk;
       }
-      this.throwState = { itemIndex: idx };
+      this.throwState = item ? { itemIndex: -1, item } : { itemIndex: idx };
       return { ok: true, awaitingTarget: true };
     }
 
@@ -6666,8 +6671,9 @@
     throwAt(tx, ty) {
       if (!this.throwState) return { ok: false, reason: 'no-throw' };
       const idx = this.throwState.itemIndex;
+      const item = this.throwState.item || null;
       this.throwState = null;
-      const r = Elona.Throw.throwItem(this, this.player, idx, tx, ty);
+      const r = Elona.Throw.throwItem(this, this.player, idx, tx, ty, item ? { item } : undefined);
       // 表现层：源码在该例程里穿插的 `snd N` 全部按编号回放（340797/340812/340817 的失败音也在此列）
       this.playSndList(r && r.sounds);
       if (!r.ok) {
@@ -6703,8 +6709,44 @@
       if (r.effect.includes('fire')) this.log('燃起了火焰！');
       if (r.effect.includes('acid')) this.log('溅出了酸液！');
       if (r.effect.includes('smoke')) this.log('烟雾弥漫开来。');
-      this.endTurn();
+      // 340898-340902：原版投掷的飞行动画（*label_2111）在本**次行动内**同步演完，
+      //   之后才轮到其他角色。这里把回合推进延后到动画结束，避免「物品还在飞、
+      //   目标已经走开」的观感（会让人误以为投掷落空）。
+      this.deferEndTurnForFx(280);
       return r;
+    }
+
+    /**
+     * 延迟推进回合，等飞行动画播完（投掷用）。
+     *
+     * 源码里 `gosub *label_2111` 是同步演出（HSP 的 await 式等待），玩家行动全部
+     * 结算完毕才进入 `*label_4353` 的角色行动扫描；所以「NPC 先动、道具后到」
+     * 在原版不会发生。网页的演出是异步的，因此把 endTurn 挂到动画结束之后。
+     *
+     * 没有渲染器（Node 测试 / 无动画环境）时立即推进，保持同步语义，
+     * 免得既有测试要等 setTimeout。
+     */
+    deferEndTurnForFx(ms) {
+      const wait = Math.max(0, ms | 0);
+      if (!Elona.renderer || typeof setTimeout !== 'function' || !wait) {
+        this.endTurn();
+        return;
+      }
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      this.turnLock = now + wait;
+      if (this._turnTimer) clearTimeout(this._turnTimer);
+      this._turnTimer = setTimeout(() => {
+        this._turnTimer = null;
+        this.turnLock = 0;
+        this.endTurn();
+      }, wait);
+    }
+
+    /** 动画未播完时锁定输入（main.js 的键盘入口会检查） */
+    isTurnLocked() {
+      if (!this.turnLock) return false;
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      return now < this.turnLock;
     }
 
     /** 装填/切换弹药（A 键 → label_2852 301414-301501） */

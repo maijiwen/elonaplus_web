@@ -417,6 +417,34 @@
     invalidateInventory() { this._invRows = null; },
 
     /** 构建当前模式下的可见行（缓存，供 renderer.drawInventory 使用） */
+    /**
+     * 玩家脚下这一格的物品（源码 `inv_getheader -1` 的 5080..5480 区段 +
+     * 296259-296271「var_99(5/6) == var_58(1/2, var_243)」的位置过滤）。
+     *
+     * 原版物品窗是 `repeat 2`：第一次扫**地面**（var_400 = -1），第二次扫
+     * 玩家背包（var_400 = var_243）。除少数命令（置く/装備/渡す/売却/料理/
+     * 交換/提示/盗む 等，见 296202 的 continue 列表）外，地面物品都会先出现在
+     * 列表顶部，所以「站在食物上按 e」也能直接吃。
+     */
+    groundItemsAtPlayer(game) {
+      const out = [];
+      if (!game || !game.player) return out;
+      const pp = game.player;
+      // 世界地图上玩家坐标在 worldMap 里（player.x/y 是地图内坐标）
+      const onWorld = !!(game.worldMap && typeof game.worldMap === 'object');
+      const wid = onWorld ? (((game.getV65 ? game.getV65(850) : 0) | 0) || 4) : 0;
+      const px = onWorld ? (game.worldMap.x | 0) : (pp.x | 0);
+      const py = onWorld ? (game.worldMap.y | 0) : (pp.y | 0);
+      for (const it of (game.groundItems || [])) {
+        if (!it || (it.f[0] | 0) <= 0) continue;
+        if (onWorld) { if ((it._worldId | 0) !== wid) continue; }
+        else if (it._worldId) continue;
+        if ((it.f[5] | 0) !== px || (it.f[6] | 0) !== py) continue;
+        out.push(it);
+      }
+      return out;
+    },
+
     inventoryRows(game) {
       if (this._invRows) return this._invRows;
       const rows = [];
@@ -427,17 +455,35 @@
           if (it && it.f[0] > 0) rows.push(it);
         }
       } else if (this.invMode === 'identify') {
+        // 296199 的 repeat 2：var_486 == 13（鑑定）同样先列脚下这一格的物品；
+        //   296358 只排除「已鉴定 3 次以上」（f[8] >= 3）的。
+        for (const it of this.groundItemsAtPlayer(game)) {
+          if ((it.f[8] | 0) < 3) { it._onGround = true; rows.push(it); }
+        }
         for (const it of game.player.inv) {
-          if (it && it.f[0] > 0 && (it.f[8] | 0) < 3) rows.push(it);
+          if (it && it.f[0] > 0 && (it.f[8] | 0) < 3) { it._onGround = false; rows.push(it); }
         }
       } else if (this.invMode === 'throw') {
+        // 296202 的 continue 列表里没有 26（投げる），所以地面物品也进投掷列表。
+        const CT = Elona.Throw;
+        for (const it of this.groundItemsAtPlayer(game)) {
+          if (CT && CT.canThrowItem && CT.canThrowItem(game.player, it).ok) {
+            it._onGround = true; rows.push(it);
+          }
+        }
         for (const it of game.player.inv) {
           if (!it || it.f[0] <= 0) continue;
-          if (Elona.Throw && Elona.Throw.canThrow(game.player, game.player.inv.indexOf(it)).ok) rows.push(it);
+          if (CT && CT.canThrow(game.player, game.player.inv.indexOf(it)).ok) {
+            it._onGround = false; rows.push(it);
+          }
         }
       } else if (this.invMode === 'offer') {
+        // 296202 的 continue 列表里没有 19（捧げる）→ 地面物品可献祭。
+        for (const it of this.groundItemsAtPlayer(game)) {
+          it._onGround = true; rows.push(it);
+        }
         for (const it of game.player.inv) {
-          if (it && it.f[0] > 0) rows.push(it);
+          if (it && it.f[0] > 0) { it._onGround = false; rows.push(it); }
         }
       } else if (this.invMode === 'pickup') {
         // 0-Z36 / *label_2824 的 var_486 == 3（拾う）：只列**脚下这一格**的物品。
@@ -510,8 +556,10 @@
         //   站在世界地图上时源码 296253 再收紧为「`refitem(id, 9) == 53100` 或 621」，
         //   产权书（542 畑 / 572 牧場 / 543 倉庫 …）正是 53100 这一档，所以它们只在
         //   世界地图的阅读窗里出现。
-        const pp = game.player;
-        const readMode = (this.useMode | 0) === 13;
+        // useMode → 原版命令号 var_486（ItemCmd.USE_FILTER 的反向映射）：
+        //   14 吃 → 5、13 读 → 7、15 喝 → 8、0 使用 → 14
+        const cmd486 = ({ 14: 5, 13: 7, 15: 8, 0: 14 })[this.useMode | 0] || 14;
+        const readMode = cmd486 === 7;
         const worldRead = readMode && !!game.worldMap;
         const readable = (it) => {
           if (!Elona.ItemDB || !Elona.ItemDB.ref) return false;
@@ -521,25 +569,26 @@
           }
           return true;
         };
+        /*
+         * 各命令的收录条件严格照源码（296294-296366）：
+         *   5 食べる    `refitem(id,5) == 57000 | 91000 | var_99(24) == 35`
+         *   7 読む      `refitem(id,2) != 0`（世界地图再收紧，见 readable）
+         *   8 飲む      `refitem(id,4) != 0`
+         *   14 使う     296364 的五选一条件（usableInList）
+         * 旧实现用 ItemUse.entryOf(id, useMode) 判断，而 itemuse.json 只收录
+         * 「有 spell 映射」的物品 —— 普通食物（苹果/面包…）根本不在表里，
+         * 结果吃菜单永远是空列表，这是「站在食物上按 e 看不到东西」的根因。
+         */
         const useFilter = (it) => {
-          if (readMode) return readable(it);
-          if (this.useMode && !Elona.ItemUse.entryOf(it.id, this.useMode)
-            && !(Elona.ItemDB.produceKitType(it.id) > 0)) return false;
-          if (!this.useMode && !this.usableInList(it)) return false;
-          return true;
+          if (cmd486 === 5) {
+            const cat = (Elona.ItemDB.ref(it.id, 5) | 0);
+            return cat === 57000 || cat === 91000 || (it.f[24] | 0) === 35;
+          }
+          if (cmd486 === 7) return readable(it);
+          if (cmd486 === 8) return (Elona.ItemDB.ref(it.id, 4) | 0) !== 0;
+          return this.usableInList(it);
         };
-        // 0-Z85：use 分支也要按世界地图坐标过滤地面物品。此前误用了 ground
-        //   分支里 const 定义的 gW/gWid/gpx/gpy，块作用域外不可见 → 按 R 键时
-        //   `ReferenceError: gW is not defined`，整个输入循环中断，角色卡死。
-        const uW = !!(game.worldMap && typeof game.worldMap === 'object');
-        const uWid = uW ? (((game.getV65 ? game.getV65(850) : 0) | 0) || 4) : 0;
-        const upx = uW ? (game.worldMap.x | 0) : (pp.x | 0);
-        const upy = uW ? (game.worldMap.y | 0) : (pp.y | 0);
-        for (const it of (game.groundItems || [])) {
-          if (!it || (it.f[0] | 0) <= 0) continue;
-          if (uW) { if ((it._worldId | 0) !== uWid) continue; }
-          else if (it._worldId) continue;
-          if ((it.f[5] | 0) !== upx || (it.f[6] | 0) !== upy) continue;
+        for (const it of this.groundItemsAtPlayer(game)) {
           if (!useFilter(it)) continue;
           it._onGround = true;
           rows.push(it);
@@ -834,14 +883,18 @@
       }
       if (this.invMode === 'identify') { this.doIdentify(game, row); return; }
       if (this.invMode === 'throw') {
-        const idx = game.player.inv.indexOf(row);
-        const r = game.beginThrow(idx);
+        // 0-DF：地面物品也能投（源码 26 不在 296202 的跳过列表里）
+        const onGround = !!row._onGround && (game.groundItems || []).indexOf(row) >= 0;
+        const idx = onGround ? -1 : game.player.inv.indexOf(row);
+        const r = game.beginThrow(idx, onGround ? row : undefined);
         if (r && r.ok) {
           this.closeInventory();
           // 0-EP：原版投掷是「用 `*label_2670` 的准星选目标 → 抛物线」，不是点地图格。
           //   这里改成 `*` 键式的自由光标：方向键移动、回车锁定、Esc 取消。
           if (Elona.Panels && Elona.Panels.openAimFree && Elona.Aim) {
-            Elona.Panels.pendingThrow = idx;
+            // pendingThrow 只当「有待投掷物」的标记用；真正的物品在 game.throwState 里，
+            // 地面物品没有背包下标，用 0 占位（>= 0 即可通过各处判定）。
+            Elona.Panels.pendingThrow = onGround ? 0 : idx;
             Elona.Panels.openAimFree(game);
             this.pushMessage('投到哪里？（方向键移动光标，回车锁定，Esc 取消）');
           } else {
@@ -1117,8 +1170,10 @@
         return;
       }
       if (this.invMode === 'offer') {
-        const idx = game.player.inv.indexOf(row);
-        const r = Elona.MapFeat.offer(game, game.player, idx);
+        // 0-DF：脚下的物品也能献祭（源码 19 不在 296202 的跳过列表里）
+        const onGround = !!row._onGround && (game.groundItems || []).indexOf(row) >= 0;
+        const idx = onGround ? -1 : game.player.inv.indexOf(row);
+        const r = Elona.MapFeat.offer(game, game.player, idx, onGround ? row : undefined);
         if (r && r.ok) {
           if (r.contested) this.pushMessage(`${r.name} 守护住了祭坛。`);
           else if (r.takenOver) this.pushMessage(`你夺取了祭坛，${r.name} 的虔诚提升了。`);

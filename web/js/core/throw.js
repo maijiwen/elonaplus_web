@@ -83,6 +83,15 @@
   /** 检查物品是否可投掷（340796-340824） */
   function canThrow(c, idx) {
     const it = c.inv && c.inv[idx];
+    return canThrowItem(c, it);
+  }
+
+  /**
+   * 同 canThrow，但直接接收物品对象 —— 用于「投掷脚下的物品」。
+   * 源码 296199 的 `repeat 2` 让 26（投げる）也先列地面物品，网页用它可以
+   * 按物品本体做同样的力量/所有权判定，不必依赖背包下标。
+   */
+  function canThrowItem(c, it) {
     if (!it || (it.f[0] | 0) <= 0) return { ok: false, reason: 'no-item' };
     if (it.eqSlot >= 0) return { ok: false, reason: 'equipped' };
     if (it.f[18] | 0) return { ok: false, reason: 'equipped' };
@@ -504,14 +513,30 @@
    * @returns {object}
    */
   function throwItem(g, c, idx, tx, ty, opts) {
-    const chk = canThrow(c, idx);
+    // opts.item：直接指定物品本体（投掷脚下的物品时用），此时 idx 可为 -1
+    const given = (opts && opts.item) || null;
+    const chk = given ? canThrowItem(c, given) : canThrow(c, idx);
     if (!chk.ok) {
       // 340797 / 340812 / 340817：所有权不符 / 太重 / 不可丢弃(ibit 13) → snd 27（fail1）
       const s27 = (chk.reason === 'too-heavy' || chk.reason === 'no-drop') ? [27] : [];
       return { ok: false, reason: chk.reason, sounds: s27 };
     }
     const selfPour = !!(opts && opts.selfPour);
-    const it = c.inv[idx];
+    const it = given || c.inv[idx];
+    /**
+     * 340904：消耗 1 个。
+     * 背包里的把数量减到 0 后清空槽位；地面的从 groundItems 里摘掉（并刷新该格缓存）。
+     */
+    const consumeOne = () => {
+      it.f[0] = (it.f[0] | 0) - 1;
+      if ((it.f[0] | 0) > 0) return;
+      if (c.inv && idx >= 0 && c.inv[idx] === it) { c.inv[idx] = null; return; }
+      if (Array.isArray(g.groundItems)) {
+        const gi = g.groundItems.indexOf(it);
+        if (gi >= 0) g.groundItems.splice(gi, 1);
+        if (g.refreshGroundCell) g.refreshGroundCell(it.f[5] | 0, it.f[6] | 0);
+      }
+    };
     const R = (n) => (g.rng || Elona.rng).rnd(n);
     const skill = c.skill(111);
 
@@ -543,8 +568,7 @@
           ? Elona.ThrowHit.guardTarget(g, target, guardOut, R) : target;
         let ballCopy = null;
         // 340904：两种球都先在背包扣 1（699 不在 340905 的复制列表，扣完即消失）
-        it.f[0] = count - 1;
-        if (it.f[0] <= 0) c.inv[idx] = null;
+        consumeOne();
         if (itemId === 685) {
           if (Elona.Item && Elona.Item.fromJSON) {
             ballCopy = Elona.Item.fromJSON(it.toJSON());
@@ -581,8 +605,7 @@
     const fx = [15];
 
     // ---- 340904：消耗 1 个 ----
-    it.f[0] = count - 1;
-    if (it.f[0] <= 0) c.inv[idx] = null;
+    consumeOne();
     // 340869-340871：玩家投出「贴图 354」的药水 → 瓶塞 +1（`var_65(250+439)++`）。
     //   源码这一步只加瓶塞；士气 +5 是「使用药剂」(342594-342598) 才有的。
     if ((c.index | 0) === 0 && Elona.Potion && Elona.Potion.addPlug) {
@@ -722,7 +745,7 @@
     return best;
   }
 
-  Elona.Throw = { canThrow, canLand, throwItem, nearestEnemy,
+  Elona.Throw = { canThrow, canThrowItem, canLand, throwItem, nearestEnemy,
     capture, captureLittle, vanquish, charaAt, dist,
     specialHit, specialGround, createGround, cicadaBait };
 })(window);
