@@ -141,18 +141,28 @@
    */
   function defaultLock(g, me) {
     const p = me || g.player;
+    const isPlayer = (p.index | 0) === 0;
+    // 0-Z9a：本项目的宠物/同伴有几条创建路径把关系写成 0（party.js 的 addPet 等），
+    //   只看关系会把同伴当成「非同伴 NPC」，默认索敌就落到同伴身上。
+    //   原版默认是「最近的敌人 → 其他非同伴 NPC」，所以玩家索敌时显式排除同伴。
+    const isAlly = (c) => !!(c && (
+      (Elona.Party && Elona.Party.isAlly && Elona.Party.isAlly(c))
+      || (c.get && (c.get(F_REL) | 0) >= 10)
+      || c.__ally || c.__pet));
     const slot = p.get(F_LOCK) | 0;
     if (slot > 0) {
       const lc = (g.charas || [])[slot];
-      if (lc && (lc.get(0) | 0) === 1 && (lc.get(F_SN) | 0) === 1) return lc;
-      p.set(F_LOCK, 0);                     // 目标已离场 → 清零后重新挑
+      if (lc && (lc.get(0) | 0) === 1 && (lc.get(F_SN) | 0) === 1
+        && !(isPlayer && isAlly(lc))) return lc;
+      p.set(F_LOCK, 0);                     // 目标已离场 / 是同伴 → 清零后重新挑
     }
     const cand = candidates(g, p);
     if (!cand.length) return null;
     const selfRel = p.get(F_REL) | 0;
-    const passes = ((p.index | 0) === 0 || selfRel >= 0) ? [-3, -1, 0] : [10, 0, 0];
+    const passes = (isPlayer || selfRel >= 0) ? [-3, -1, 0] : [10, 0, 0];
     for (const lim of passes) {
-      const hit = cand.find((e) => (e.chara.get(F_REL) | 0) <= lim);
+      const hit = cand.find((e) => (!isPlayer || !isAlly(e.chara))
+        && (e.chara.get(F_REL) | 0) <= lim);
       if (hit) { p.set(F_LOCK, hit.chara.index | 0); return hit.chara; }
     }
     return null;
@@ -252,8 +262,10 @@
     const items = (g.groundItems || []).filter((it) => it && (it.f[0] | 0) > 0
       && (it.f[5] | 0) === (x | 0) && (it.f[6] | 0) === (y | 0));
     if (items.length) {
+      // 0-Z9a：这里必须传**物品实例**而不是 id —— id 查表拿不到实例字段，
+      //   作物的「生长程度」前缀（超迷你…比象还重）就丢了。
       const names = items.slice(0, 3).map((it) => (Elona.ItemDB
-        ? Elona.ItemDB.name(it.id, 'zh') : ('#' + it.id)));
+        ? Elona.ItemDB.name(it, 'zh') : ('#' + it.id)));
       lines.push(`地上：${names.join('、')}${items.length > 3 ? ` 等 ${items.length} 件` : ''}`);
     }
     // 地形特性（283126）

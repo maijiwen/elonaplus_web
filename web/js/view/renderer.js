@@ -51,7 +51,7 @@
   // 隔行底纹（原版 cs_listbk 的 gfini/gfdec2 12,14,16 更暗，网页版羊皮纸底需要更浅）
   const ROW_ALT = 'rgba(120,100,64,0.18)';
   // 道具的知识窗（300266：600×408）
-  const INFO_X = 100, INFO_Y = 96, INFO_W = 600, INFO_H = 408, INFO_ROWS = 15, INFO_ROW_H = 18; 
+  const INFO_X = 100, INFO_Y = 96, INFO_W = 600, INFO_H = 408, INFO_ROWS = 15, INFO_ROW_H = 18;
   // 情報切替（var_2251）时耐性栏的表头（var_257 同级的元素名，50..60）
   const RESIST_HEAD = ['火', '冷', '雷', '暗', '幻', '毒', '狱', '音', '神', '沌', '魔'];
   // 列位置：原版是 x+320 + (元素-50)*20，但网页版的窗口右上角有 deco_inv 装饰（474..728），
@@ -325,6 +325,20 @@
       }
       const cx = (D && D.active) ? (D.x | 0) : (game.player.x | 0);
       const cy = (D && D.active) ? (D.y | 0) : (game.player.y | 0);
+      // 0-Z9a：`*` 索敌/瞄准光标移出视口时让镜头跟随（同世界地图查看模式），
+      //   这样才能用光标查看视野外的情报。光标仍在视口内时保持玩家居中，
+      //   避免一开光标（自动锁到 7 格内的敌人）画面就跳。
+      const Aim = Elona.Aim;
+      if (!(D && D.active) && Aim && Aim.active && Aim.s) {
+        const s = Aim.s;
+        const vw = this.viewW | 0, vh = this.viewH | 0, m = 2;
+        let ax = cx - OX, ay = cy - OY;
+        if (s.x < ax + m) ax = (s.x | 0) - m;
+        else if (s.x > ax + vw - 1 - m) ax = (s.x | 0) - (vw - 1 - m);
+        if (s.y < ay + m) ay = (s.y | 0) - m;
+        else if (s.y > ay + vh - 1 - m) ay = (s.y | 0) - (vh - 1 - m);
+        return { x: ax, y: ay, ox: OX, oy: OY };
+      }
       return { x: cx - OX, y: cy - OY, ox: OX, oy: OY };
     }
 
@@ -1986,7 +2000,7 @@
         ctx.textAlign = 'left';
         ctx.font = K.FONT(10);
         ctx.fillStyle = '#cfc3b2';
-        ctx.fillText('7/9/Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
+        ctx.fillText('Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
         ctx.restore();
       }
       // 0-Z96：同伴交出 / 收下窗顶部标签（截图的 渡す / もらう）
@@ -2015,7 +2029,7 @@
         ctx.font = K.FONT(10);
         ctx.fillStyle = '#cfc3b2';
         if (ex.allowTake !== false) {
-          ctx.fillText('7/9/Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
+          ctx.fillText('Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
         }
         ctx.restore();
       }

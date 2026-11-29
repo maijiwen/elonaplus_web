@@ -121,6 +121,35 @@
   }
 
   /**
+   * 0-Z9a：怪物是否「察觉到玩家」—— `*label_2222`（215643-215674）
+   *   与调用点 593409-593422。
+   *
+   *   原版怪物不会隔着整张地图追人：
+   *     · 只有 8×8 邻域内（215646-215650，严格不等号）才进入检测；
+   *     · 已警戒（`var_58(201) > 0`）→ 立即察觉；
+   *     · 否则按 `距离*150 + 玩家潜行(技能157)*100 + 150` 掷骰，
+   *       对比 `自身感覚(技能13)*60 + 150`；
+   *     · 盲目(cbit 1037) / 求饶(cbit 1049) 不检测。
+   *   察觉后由调用方写 `var_58(201) = 30`（警戒计时）并把目标设为玩家。
+   * @returns {number} 玩家槽位（通常是 0）；-1 = 没察觉
+   */
+  function detectPlayer(g, c) {
+    const p = g && g.player;
+    if (!p || c === p || (p.get(0) | 0) !== 1) return -1;
+    if (!hostileTowards(c, p)) return -1;
+    if (Elona.Status && (Elona.Status.cbit(c, 1037) || Elona.Status.cbit(c, 1049))) return -1;
+    if (Math.abs((p.x | 0) - (c.x | 0)) >= 8 || Math.abs((p.y | 0) - (c.y | 0)) >= 8) return -1;
+    if ((c.get(201) | 0) > 0) return p.index | 0;
+    const R = (n) => (g.rng && g.rng.rnd ? g.rng.rnd(Math.max(1, n | 0)) : 0);
+    const d = Elona.Battle.dist(c.x, c.y, p.x, p.y);
+    const stealth = (p.skill ? p.skill(157) : p.get(157)) | 0;
+    const sense = (c.skill ? c.skill(13) : c.get(13)) | 0;
+    const denom = d * 150 + (stealth * 100 + 150) + 1;
+    if (R(denom) * 3 < R(sense * 60 + 150)) return p.index | 0;
+    return -1;
+  }
+
+  /**
    * 过回合闲聊 —— 忠实实现 *label_4302 的两段（592841-592912）。
    *
    * 【第一段：教说话独白】592841-592855
@@ -252,7 +281,16 @@
     if (!(c.get(55) > 0 || g.rng.rnd(5) === 0)) return { cast: false };     // 593008
 
     let tIdx = c.get(29);
-    if (!(tIdx >= 0) || !g.charas[tIdx]) tIdx = findNearestHostile(g, c);
+    if (!(tIdx >= 0) || !g.charas[tIdx]) {
+      // 0-Z9a：没有锁定目标时不能全图找玩家 —— 敌对怪物只察觉 8 格内的玩家
+      //   （*label_2222）；同伴/其他单位沿用原有索敌。
+      if ((c.get(9) | 0) === -3) {
+        tIdx = detectPlayer(g, c);
+        if (tIdx >= 0) c.set(201, 30);
+      } else {
+        tIdx = findNearestHostile(g, c);
+      }
+    }
     if (tIdx < 0) return { cast: false };
     const target = g.charas[tIdx];
 
@@ -971,8 +1009,16 @@
       tIdx = adjacentCheck(g, c, dir, 0);
       if (tIdx >= 0) break;
     }
-    // ④ 扫描失败则退化为「最近敌对」
-    if (tIdx < 0) tIdx = findNearestHostile(g, c);
+    // ④ 扫描失败：敌对怪物只察觉 8 格内的玩家（*label_2222），不再全图找玩家；
+    //   同伴/其他单位沿用原有索敌（迎撃態勢等依赖玩家传递的远距离目标）。
+    if (tIdx < 0) {
+      if ((c.get(9) | 0) === -3) {
+        tIdx = detectPlayer(g, c);
+        if (tIdx >= 0) c.set(201, 30);      // 593412-593417：警戒 30 回合
+      } else {
+        tIdx = findNearestHostile(g, c);
+      }
+    }
     if (tIdx < 0) {
       // 0-L0 / A342：没有敌对目标 = 原版 *label_4306 的「别行动时」路径，
       // 此时才由調教鞭写入的 f[202] 决定同伴是跟随、待机、游走还是发动本职动作。
@@ -1387,6 +1433,7 @@
     tryHealPotion, tryIdle, tryUseItem, findInvItem, sightRange, tryPetPickup,
     mercyCheck, mountSync, greetTalk, tamerIdle, TAMER_ABILITY, TAMER_SPECIES,
     isHostile, hostileTowards, stepToward, stepAway, randomStep, combatMove,
+    detectPlayer,
     preferredDistance, combatStatusSkip, idleModeBlocked, idleGate, drunkCatIdle,
     nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, specialIdle,
     DIRS8, DIR,

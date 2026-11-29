@@ -599,10 +599,21 @@
         const eq = this.equipmentRows(game);
         if (!eq.length) { this.equipSel = 0; return; }
         const n = eq.length;
-        let i = (this.equipSel | 0) + delta;
-        // 0-U0：单项上下移动首尾循环（与背包页一致），大步跳仍夹在两端
-        if (Math.abs(delta) === 1) i = ((i % n) + n) % n;
-        else {
+        let i;
+        // 0-Z9a：原版 cursor_check（37166-37200）单项上下移动是**页内循环**：
+        //   第一行再按上 → 本页最后一行；最后一行再按下 → 本页第一行。
+        //   翻页由 PageUp/PageDown（var_341/342 → var_894）负责。
+        if (Math.abs(delta) === 1) {
+          const per = 14;                              // 装备页 14 行（var_893）
+          const page = Math.floor((this.equipSel | 0) / per);
+          const start = page * per;
+          const count = Math.min(per, n - start);
+          let local = (this.equipSel | 0) - start;
+          if (local < 0 || local >= count) local = 0;
+          local = (((local + delta) % count) + count) % count;
+          i = start + local;
+        } else {
+          i = (this.equipSel | 0) + delta;
           if (i < 0) i = 0;
           if (i >= n) i = n - 1;
         }
@@ -611,11 +622,19 @@
       }
       const rows = this.inventoryRows(game);
       if (!rows.length) { this.invSel = 0; if (this.invMode === 'shop') this.shopSel = -1; return; }
-      let i = (this.invSel | 0) + delta;
-      // 单项上下移动时首尾循环（PageUp/PageDown 的大步跳仍夹在两端）
+      let i;
       if (Math.abs(delta) === 1) {
-        i = (i + rows.length) % rows.length;
+        // 0-Z9a：背包/商店同原版 cursor_check —— 页内循环，不跨页（16 行/页）
+        const per = 16;
+        const page = Math.floor((this.invSel | 0) / per);
+        const start = page * per;
+        const count = Math.min(per, rows.length - start);
+        let local = (this.invSel | 0) - start;
+        if (local < 0 || local >= count) local = 0;
+        local = (((local + delta) % count) + count) % count;
+        i = start + local;
       } else {
+        i = (this.invSel | 0) + delta;
         if (i < 0) i = 0;
         if (i >= rows.length) i = rows.length - 1;
       }
@@ -1379,7 +1398,7 @@
       this.renderShop(game);
     },
 
-    /** 键盘 ↑↓：在整个商品表里循环移动 */
+    /** 键盘 ↑↓：在当前页内循环移动（翻页用 ←→ / PageUp/Down） */
     moveShopSel(game, d) {
       this.moveSelection(game, d | 0);
     },
