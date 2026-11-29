@@ -2323,7 +2323,7 @@
       return { end: 'turnWeight', taunt: n };
     }
     if (n > 11) {
-      g.log('铂金币以惊人的势头从天而降，砸在地上粉身碎骨。');
+      g.log('铂金币以惊人的势头从天而降，砸在地上变成粉末。');
       return { end: 'turnWeight', shattered: true };
     }
     const amt = limit(idiv(S(g.player, 181), 6), 10, 25);

@@ -343,7 +343,7 @@
     const clone = tryClone(g, p, it, eid, power);
     if (clone.cloned) {
       power = clone.power;
-      g.log(`你手里的 ${nm} 一时复制了一份。`);
+      g.log(`你复制了 ${nm} 。`);
     }
 
     const r = S.dispatchEffect(g, p, eid, target, power, f1) || { ok: true };
