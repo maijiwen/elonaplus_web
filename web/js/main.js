@@ -575,7 +575,7 @@
         // 0-Z36：消息栏加高状态下，Esc 先复原高度（与 / 同效），不弹菜单
         if (Elona.Hud && Elona.Hud.isMsgExpanded && Elona.Hud.isMsgExpanded()) {
           Elona.Hud.setMsgExpanded(false);
-          UI.pushMessage('消息栏恢复原来的高度。');
+          // UI.pushMessage('消息栏恢复原来的高度。');
           return true;
         }
         P.openMenu(); return true;

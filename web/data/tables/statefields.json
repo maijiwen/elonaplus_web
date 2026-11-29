@@ -1391,7 +1391,7 @@
    "label": "主要行动 1",
    "index": 215,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1401,7 +1401,7 @@
    "label": "主要行动 2",
    "index": 216,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1411,7 +1411,7 @@
    "label": "主要行动 3",
    "index": 217,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1421,7 +1421,7 @@
    "label": "主要行动 4",
    "index": 218,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1431,7 +1431,7 @@
    "label": "主要行动 5",
    "index": 219,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1441,7 +1441,7 @@
    "label": "次要行动 1",
    "index": 220,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1451,7 +1451,7 @@
    "label": "次要行动 2",
    "index": 221,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1461,7 +1461,7 @@
    "label": "次要行动 3",
    "index": 222,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1471,7 +1471,7 @@
    "label": "次要行动 4",
    "index": 223,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
@@ -1481,7 +1481,7 @@
    "label": "次要行动 5",
    "index": 224,
    "store": "var58",
-   "min": 0,
+   "min": -99999,
    "max": 2147483647,
    "shared": false
   },
