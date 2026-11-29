@@ -2164,6 +2164,13 @@
       }
 
       // 3) 楼梯（type 10 / 11）
+      // 0-Z9b：维尔尼斯盗贼巢穴入口是「剧情变量 → 地图特性」的固定入口。
+      //   换图 / 读档后若特性没有及时补写（只剩基础楼梯贴图），按确定键时再补一次，
+      //   保证任务已开启时站在 (48,5) 一定能进入子地图。
+      if (this.map && this.map.name === 'vernis'
+        && (this.getV65(250 + 201) | 0) !== 0) {
+        this.applyQuestMapFeats();
+      }
       const st = M.stairsAt(this, p.x, p.y);
       if (st) return this.useStairs(st.up);
 

@@ -417,7 +417,7 @@
       if (def.store === 'v65') {
         return this.game && this.game.getV65 ? this.game.getV65(def.v65) : 0;
       }
-      if (def.store === 'var82') return c.skill(def.index);
+      if (def.store === 'var82') return this._readSkillPack(c, def);
       return c.get(def.index);
     },
 
@@ -425,7 +425,7 @@
       if (def.store === 'v65') {
         if (this.game && this.game.setV65) this.game.setV65(def.v65, value);
       } else if (def.store === 'var82') {
-        c.setSkill(def.index, value);
+        this._writeSkillPack(c, def, value);
       } else {
         c.set(def.index, value);
       }
@@ -545,7 +545,7 @@
               : (def.store === 'v65' ? 'var_65(' + def.v65 + ')'
                 : (def.store === 'var82' ? 'var_82(' + def.index + ')' : 'var_58(' + def.index + ')'))));
         label.title = def.label + '（' + def.sourceName + '，' + storeText + '）'
-          + (page === 'skill' ? '；值＝等级×1000000＋3 位经验×1000＋3 位潜力，0＝未习得' : '')
+          + (page === 'skill' || def.store === 'var82' ? '；值＝等级×1000000＋3 位经验×1000＋3 位潜力，0＝未习得' : '')
           + (def.shared ? '；与另一字段共用同一存储槽，修改会同步' : '');
         label.htmlFor = inputId;
         const input = document.createElement('input');
@@ -775,7 +775,7 @@
       const s = String(raw == null ? '' : raw).trim();
       // 技能页一律按「等级+经验+潜力」组合值校验：CSV 之外的补行 store 可能是 var82，
       // 但页面语义相同，不能因此退回普通整数校验。
-      if (page === 'skill' || def.store === 'skillpack') return this._validateSkillPack(s);
+      if (page === 'skill' || def.store === 'skillpack' || def.store === 'var82') return this._validateSkillPack(s);
       if (!/^[+-]?\d+$/.test(s)) return '请输入整数。';
       const v = Number(s);
       if (!Number.isSafeInteger(v)) return '数值超出 32 位整数范围。';

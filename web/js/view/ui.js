@@ -642,6 +642,37 @@
       if (this.invMode === 'shop') this._syncShopCursor();
     },
 
+    /**
+     * 0-Z9b：在具体行动列表里按主键盘 0-9，把当前项登记到快捷槽。
+     *   源码 288884-288893 / 292040-292049：写入 `var_65(40 + 槽号)`，
+     *   同项在其它槽里会被清空（QuickSlot.bind 已处理）。
+     *   物品槽 = 使用模式 * 10000 + 物品 id；法术槽 = 法术 id（400..599）。
+     * @returns {boolean} 是否处理
+     */
+    bindQuickFromList(game, slot) {
+      const QS = Elona.QuickSlot;
+      if (!QS || slot < 0) return false;
+      if (this.invMode === 'use') {
+        const rows = this.inventoryRows(game);
+        const it = rows[this.invSel | 0];
+        if (!it || !(it.id > 0)) return false;
+        const mode = this.useMode | 0 || 14;
+        QS.bindItem(game, slot, it.id, mode);
+        const nm = Elona.ItemDB ? Elona.ItemDB.name(it, 'zh') : ('物品 ' + it.id);
+        this.pushMessage(`已将「${nm}」登记到快捷槽 ${slot}。`);
+        return true;
+      }
+      if (this.invMode === 'spell') {
+        const rows = this.inventoryRows(game);
+        const id = rows[this.invSel | 0];
+        if (!(id >= 400 && id < 600)) return false;
+        QS.bindSpell(game, slot, id);
+        this.pushMessage(`已将法术「${QS.labelOf(id)}」登记到快捷槽 ${slot}。`);
+        return true;
+      }
+      return false;
+    },
+
     /** 装备窗里直接按 a..n 跳到第 i 行（原版 display_key + var_138 匹配，i 是当前页内的行号） */
     selectEquipRow(game, i) {
       const eq = this.equipmentRows(game);

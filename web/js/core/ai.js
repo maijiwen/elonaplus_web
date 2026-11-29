@@ -120,6 +120,96 @@
     return g.charas[idx] || (g.charas.find((x) => x && x.index === idx) || null);
   }
 
+  /** 0-Z9b：是否友军/同伴（原版 var_58(9)>=10；本项目宠物关系可能写成 0） */
+  function isAllyUnit(c) {
+    if (!c || !c.get) return false;
+    if ((c.get(9) | 0) >= 10) return true;
+    if (c.__ally || c.__pet) return true;
+    return !!(Elona.Party && Elona.Party.isAlly && Elona.Party.isAlly(c));
+  }
+
+  /** 7 格内最近的敌对角色（*label_2836 候选表的射程近似） */
+  function findNearestHostileWithin(g, c, range) {
+    let best = -1, bestD = 1e9;
+    const lim = Math.max(0, range | 0);
+    for (const other of g.charas) {
+      if (!other || other.index === c.index || !other.get) continue;
+      if ((other.get(0) | 0) !== 1) continue;
+      if (!hostileTowards(c, other)) continue;
+      const d = Math.max(Math.abs((other.x | 0) - (c.x | 0)),
+        Math.abs((other.y | 0) - (c.y | 0)));
+      if (d > lim) continue;
+      if (d < bestD) { bestD = d; best = other.index; }
+    }
+    return best;
+  }
+
+  function aliveC(g, idx) {
+    const t = (g.charas || [])[idx | 0];
+    return (t && (t.get(0) | 0) === 1) ? t : null;
+  }
+
+  /**
+   * 0-Z9b：友军索敌 —— 忠实实现源码 592646-592700（`var_58(9)>=10` 分支）。
+   *   ① 最近攻击 PC 的敌人（`var_1883`，本项目记在 g.pcLastEnemy）在视线内 → 锁定，警戒 5
+   *   ② PC 有锁定目标 → 跟随锁定（592668-592673 / 592688-592697）
+   *   ③ 仍无目标且（index<16 或 `var_58(58)==100`）且非防御/交涉 → `*label_2836` 的 7 格就近索敌
+   *   ④ 目标非敌对 / 自己求饶 → 清空；隐身目标 80% 丢失；被搬运/寄生 → 清空
+   * @returns {number} 目标槽位；-1 = 无
+   */
+  function allyAcquireTarget(g, c) {
+    const p = g.player;
+    const R = (n) => (g.rng && g.rng.rnd ? g.rng.rnd(n) : 0);
+    // 592647：警戒计时递减
+    c.set(201, Math.max(0, (c.get(201) | 0) - 1));
+    let lock = c.get(29) | 0;
+    let t = lock ? aliveC(g, lock) : null;
+    // 592651：目标正在求饶 → 放弃
+    if (t && Elona.Status && Elona.Status.cbit(t, 1049)) { lock = 0; t = null; }
+    if (!t) {
+      lock = 0;
+      // ① 最近攻击 PC 的敌人（var_1883）
+      const attacker = aliveC(g, g.pcLastEnemy | 0);
+      if (attacker && (attacker.get(9) | 0) <= -3 && hasLos(g, c, attacker)) {
+        c.set(201, 5); lock = attacker.index | 0; t = attacker;
+      }
+      // ② 跟随 PC 的锁定
+      if (!t && p) {
+        const pl = p.get(29) | 0;
+        const pt = pl ? aliveC(g, pl) : null;
+        if (pt && (pt.get(9) | 0) <= -3
+          && !(Elona.Status && Elona.Status.cbit(pt, 1049))
+          && hasLos(g, c, pt)) {
+          c.set(201, 5); lock = pl; t = pt;
+        }
+      }
+      // ③ 自主索敌（592675-592679）
+      if (!t && ((c.index | 0) < 16 || (c.get(58) | 0) === 100)) {
+        const mode = c.get(266) | 0;
+        if (mode !== 1 && mode !== 3) {
+          const idx = findNearestHostileWithin(g, c, sightRange());
+          if (idx > 0) { lock = idx; t = aliveC(g, idx); }
+        }
+      }
+    }
+    // 592682：目标不是敌对 → 清空
+    if (t && (t.get(9) | 0) > -3) { lock = 0; t = null; }
+    // 592685：自己求饶 → 不索敌
+    if (Elona.Status && Elona.Status.cbit(c, 1049)) { lock = 0; t = null; }
+    // 592701-592708：隐身目标，无反隐且非濡湿 → 80% 丢失
+    if (t && Elona.Status && Elona.Status.cbit(t, 6)
+      && !Elona.Status.cbit(c, 7) && (t.get(259) | 0) === 0 && R(5)) {
+      lock = 0; t = null;
+    }
+    // 592710：被搬运 / 寄生 → 清空
+    if (t) {
+      const ro = t.get(140) | 0;
+      if (ro === 30 || ro === 31) { lock = 0; t = null; }
+    }
+    c.set(29, t ? (t.index | 0) : 0);
+    return t ? (t.index | 0) : -1;
+  }
+
   /**
    * 0-Z9a：怪物是否「察觉到玩家」—— `*label_2222`（215643-215674）
    *   与调用点 593409-593422。
@@ -1009,12 +1099,18 @@
       tIdx = adjacentCheck(g, c, dir, 0);
       if (tIdx >= 0) break;
     }
-    // ④ 扫描失败：敌对怪物只察觉 8 格内的玩家（*label_2222），不再全图找玩家；
-    //   同伴/其他单位沿用原有索敌（迎撃態勢等依赖玩家传递的远距离目标）。
+    // ④ 扫描失败：
+    //   敌对怪物只察觉 8 格内的玩家（*label_2222），不再全图找玩家；
+    //   友军按 592646-592700 的同步规则（最近攻击 PC 者 → 跟随 PC 锁定 → 7 格自主索敌）。
     if (tIdx < 0) {
       if ((c.get(9) | 0) === -3) {
         tIdx = detectPlayer(g, c);
-        if (tIdx >= 0) c.set(201, 30);      // 593412-593417：警戒 30 回合
+        if (tIdx >= 0) {
+          c.set(201, 30);                   // 593412-593417：警戒 30 回合
+          g.pcLastEnemy = c.index | 0;      // 594436：var_1883（对 PC 有敌意的行动者）
+        }
+      } else if (isAllyUnit(c)) {
+        tIdx = allyAcquireTarget(g, c);
       } else {
         tIdx = findNearestHostile(g, c);
       }
@@ -1096,10 +1192,11 @@
     return { acted: false, target, mercy, mounted };
   }
 
-  /** 视线判定（fov_los） */
+  /** 视线判定（fov_los）—— 地图/视线模块不完整时按「可见」处理，避免 AI 抛错 */
   function hasLos(g, c, target) {
-    if (Elona.Spell && Elona.Spell.fovLos) {
-      return Elona.Spell.fovLos(g, c.x, c.y, target.x, target.y) !== 0;
+    if (Elona.Spell && Elona.Spell.fovLos && g.map && typeof g.map.cell === 'function') {
+      try { return Elona.Spell.fovLos(g, c.x, c.y, target.x, target.y) !== 0; }
+      catch (e) { return true; }
     }
     return true;
   }
@@ -1433,7 +1530,7 @@
     tryHealPotion, tryIdle, tryUseItem, findInvItem, sightRange, tryPetPickup,
     mercyCheck, mountSync, greetTalk, tamerIdle, TAMER_ABILITY, TAMER_SPECIES,
     isHostile, hostileTowards, stepToward, stepAway, randomStep, combatMove,
-    detectPlayer,
+    detectPlayer, isAllyUnit, allyAcquireTarget,
     preferredDistance, combatStatusSkip, idleModeBlocked, idleGate, drunkCatIdle,
     nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, specialIdle,
     DIRS8, DIR,

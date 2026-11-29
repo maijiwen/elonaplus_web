@@ -1030,6 +1030,11 @@
         e.preventDefault();
         UI.dropContinue = false;      // 299437：退出列表时清零 var_2263
         UI.closeInventory();
+      } else if ((mode === 'use' || mode === 'spell') && quickSlotFromKey(e) >= 0) {
+        // 0-Z9b：物品 / 法术列表里按主键盘 0-9 → 把当前项登记到快捷槽
+        //   （源码 288884-288893 / 292040-292049）
+        const slot = quickSlotFromKey(e);
+        if (UI.bindQuickFromList(game, slot)) { e.preventDefault(); return; }
       } else if (mode === 'shop' && e.key === 'Tab') {
         e.preventDefault(); UI.toggleShopMode(game);
       } else if (mode === 'container' && (e.key === 'Tab' || e.key === '7' || e.key === '9')) {
