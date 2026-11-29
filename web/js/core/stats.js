@@ -843,6 +843,34 @@
   }
 
   /**
+   * txtskillchange（12479-12584）：属性/技能变化时的播报文案。
+   *   原版 `skillmod` / `skillexp` 在等级变化时用这条消息告诉玩家具体是哪一项变了。
+   *   井水事件 315114-315128 的 `skillmod var_400` 也走同一段文案。
+   * @param {object} c 角色
+   * @param {number} id 技能/属性 id
+   * @param {boolean} up true = 上升，false = 下降
+   */
+  function skillChangeText(c, id, up) {
+    const you = !c || (c.index | 0) === 0;
+    const who = you ? '你' : (c.name || '对方');
+    const n = id | 0;
+    if (n === 2) return `${who}感到生命力${up ? '增强' : '衰退'}了。`;
+    if (n === 3) return `${who}感到魔力${up ? '提升' : '衰退'}了。`;
+    if (n === 10) return up ? `${who}的肌肉变得更强壮了。` : `${who}的肌肉松弛了下来。`;
+    if (n === 11) return up ? `${who}体会到了忍耐的快感。` : `${who}再也无法忍耐了。`;
+    if (n === 12) return up ? `${who}变得灵巧了。` : `${who}变得笨拙了。`;
+    if (n === 13) return up ? `${who}觉得世界变得更亲切了。` : `${who}感到感官出现了偏差。`;
+    if (n === 14) return up ? `${who}突然想学习各种东西了。` : `${who}的学习意愿下降了。`;
+    if (n === 15) return up ? `${who}的意志变得坚定了。` : `${who}变得容易放弃了。`;
+    if (n === 16) return `${who}感到魔力${up ? '提升' : '衰退'}了。`;
+    if (n === 17) return up ? `${who}很享受周围的目光。` : `${who}突然讨厌在人前露面了。`;
+    if (n === 18) return up ? `${who}觉得周围的动静变慢了。` : `${who}变慢了。`;
+    if (n === 19) return up ? `${who}变得幸运了。` : `${who}变得不幸了。`;
+    // 其它技能：只给通用文案（井水事件只会落在 10..17，不会走到这里）
+    return `${who}感到某项技术${up ? '提升' : '衰退'}了。`;
+  }
+
+  /**
    * 等级变化后的重算（`gosub *label_2174`）。
    *
    * 源码在 skillgain(31855) / skillmod(31886, 31921) / skillexp(32176, 32212)
@@ -1113,7 +1141,7 @@
   Elona.Stats = {
     calcMaxStats, idiv, limit, ATTR, skillInit, syncSkillValues, sorg, applyEquipment,
     applySkillCorrections, refreshSpeed, EQ_FIELDS: EQ,
-    sexp, sgrowth, modGrowth, skillMod, skillExp, skillGain,
+    sexp, sgrowth, modGrowth, skillMod, skillExp, skillGain, skillChangeText,
     applyInnateBits,
     expNeeded, recalcStats, levelUp, checkLevelUp,
     setCreatureBits(t) { CREATURE_BITS = t; },

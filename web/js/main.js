@@ -1311,26 +1311,17 @@
    * @param {boolean} quiet true = 失败时写进消息窗（用于快捷键 / 自动读档），不弹 alert
    */
   async function doLoad(slot, quiet) {
-    let id = slot || 'slot1';
+    const id = slot || 'slot1';
     if (titleScreen) titleScreen.stop();
     UI.setLoading(true);
     try {
       let data = null;
-      let fellBack = false;
       try {
         data = await Elona.Save.load(id);
       } catch (errLoad) {
-        // 0-HD：F2 快速读档只看 quick 槽；没有 quick 档时自动读取**最近的存档**，
-        //   而不是把 File System Access 的 NotFoundError 原样抛给玩家。
-        if (id !== 'quick' || !Elona.Save.list) throw errLoad;
-        const list = await Elona.Save.list();
-        const newest = (list || [])
-          .filter((s) => s && s.slot && s.slot !== 'quick')
-          .sort((a, b) => (Number(b.time) || 0) - (Number(a.time) || 0))[0];
-        if (!newest) throw new Error('没有可读取的存档。');
-        id = newest.slot;
-        data = await Elona.Save.load(id);
-        fellBack = true;
+        // F2 快速读档：没有 quick 档就只提示「没有快速存档」，不自动读别的槽位。
+        if (id === 'quick') { UI.pushMessage('没有快速存档。'); return false; }
+        throw errLoad;
       }
       // 读档会替换整份游戏状态，先把上一个存档留下的窗口全部关掉
       UI.closeInventory();
@@ -1340,7 +1331,6 @@
       await renderer.loadCharacterSheet();
       UI.clearMessages();
       UI.rebuildMessages(game.messages);
-      if (fellBack) UI.pushMessage(`快速读档：没有快速存档，已读取最近的存档 ${id}。`);
       UI.show('game');
       renderer.lastMove = performance.now();
       // 读档后把 BGM 切到存档所在地图（与 onMapChange 一致）

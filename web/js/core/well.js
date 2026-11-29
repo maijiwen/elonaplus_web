@@ -151,7 +151,11 @@
       if (Elona.Stats && Elona.Stats.skillMod) {
         Elona.Stats.skillMod(p, sk, p.index | 0, up ? 1000 : -1000, g);
       }
-      out.messages.push(up ? '感觉身体的机能更顺畅了。' : '感觉身体的机能变得迟钝了……');
+      // txtskillchange（12479-12584）：原版会明确说出是哪一项属性变化，
+      //   不是笼统的「身体机能」。井水这里 rnd(8)+10 只会落在 10..17。
+      out.messages.push((Elona.Stats && Elona.Stats.skillChangeText)
+        ? Elona.Stats.skillChangeText(p, sk, up)
+        : (up ? '感觉身体的机能更顺畅了。' : '感觉身体的机能变得迟钝了……'));
       out.effects.skillmod = { id: sk, up };
       return tail(g, item, out, id);
     }
@@ -176,8 +180,12 @@
           const lv = Elona.ItemDB && Elona.ItemDB.calcObjLv
             ? Math.max(1, Elona.ItemDB.calcObjLv(idiv((p.level | 0) * 3, 2) + 3, g))
             : Math.max(1, p.level | 0);
+          // 原版 `characreate -1, 0, 玩家x, 玩家y` 会由 *label_2236 自动找空格，
+          //   不会让怪物和玩家挤在同一格。这里同样先找可站立、无人、无阻挡的格子。
+          const spot = g.findFreeCharaCell ? g.findFreeCharaCell(p.x, p.y) : { x: p.x, y: p.y };
+          if (!spot) continue;
           try {
-            const m = fac.create(g, 0, lv, p.x, p.y, {});
+            const m = fac.create(g, 0, lv, spot.x, spot.y, {});
             if (m) made++;
           } catch (e) { /* 槽位不足等，跳过 */ }
         }

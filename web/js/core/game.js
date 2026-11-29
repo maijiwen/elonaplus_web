@@ -6833,6 +6833,48 @@
     }
 
     /**
+     * 找一个能放下角色的空格（对应 `*label_2236` 的落点搜索，219237-219330）。
+     *   先试指定格，再按 `±rnd(cnt+1)` 随机偏移，最后环形兜底。
+     *   `walkable()` 已把「有角色」「阻挡地形/特性」都算进去，所以不会重叠。
+     * @returns {{x:number,y:number}|null}
+     */
+    findFreeCharaCell(x, y) {
+      if (!this.map) return { x: x | 0, y: y | 0 };
+      const cx = x | 0, cy = y | 0;
+      const ok = (tx, ty) => {
+        if (!this.map.inBounds(tx, ty)) return false;
+        // 有角色占位（cell[1]）或阻挡地形 → 不能放
+        if (typeof this.map.walkable === 'function') {
+          if (!this.map.walkable(tx, ty)) return false;
+        } else if (typeof this.map.check === 'function') {
+          const r = this.map.check(tx, ty);
+          if (!(r && r.walkable)) return false;
+        }
+        // 再按角色坐标兜底（cell[1] 在换图/调试移动后可能还没同步）
+        for (const c of (this.charas || [])) {
+          if (c && (c.get(0) | 0) === 1 && (c.x | 0) === tx && (c.y | 0) === ty) return false;
+        }
+        return true;
+      };
+      if (ok(cx, cy)) return { x: cx, y: cy };
+      const R = (n) => (this.rng ? this.rng.rnd(Math.max(1, n | 0)) : 0);
+      for (let cnt = 1; cnt <= 40; cnt++) {
+        const tx = cx + R(cnt + 1) - R(cnt + 1);
+        const ty = cy + R(cnt + 1) - R(cnt + 1);
+        if (ok(tx, ty)) return { x: tx, y: ty };
+      }
+      for (let r = 1; r <= 12; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            if (ok(cx + dx, cy + dy)) return { x: cx + dx, y: cy + dy };
+          }
+        }
+      }
+      return null;
+    }
+
+    /**
      * 0-R0 / A519：已占用的地面槽数（`var_99(0, 5080..5479)` 中非空的堆）。
      * 上限见模块常量 `GROUND_SLOTS`（400）。
      */
@@ -8774,8 +8816,11 @@
       this.party = [];
       this.turn = data.turn || 0;
       this.messages = data.messages || [];
-      // 恢复随机数状态（与存档写入侧的说明一致）。
-      if (data.rng) this.rng.deserialize(data.rng);
+      // 0-FU2：**不恢复**随机数状态。
+      //   原版 HSP 的 rnd 状态不写进存档；恢复它会让同一存档每次读档后的
+      //   第一次随机结果完全相同（例如每次读档后第一口井水都召唤怪物）。
+      //   存档里仍保留 rng 字段只为兼容旧档，读档时重新播种。
+      this.rng.randomize((Date.now() ^ (Math.random() * 0xffffffff)) | 0);
       this.mef = data.mef ? Elona.Mef.fromJSON(data.mef) : new Elona.Mef();
       this.v65 = data.v65 || {};
       // 0-HD：世界地图步行模式的光标（旧存档没有该字段时按「不在世界地图」处理）

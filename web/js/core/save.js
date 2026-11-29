@@ -824,10 +824,14 @@
       const { coreData, floorSync } = stripFloorSync(data);
       const meta = metaOf(coreData);
       const previous = await this.cachedLatest();
-      if (previous && previous.slot !== slot) {
-        // 异槽保存：旧档必须已有磁盘副本，或此处先把缓存副本写进磁盘；
-        // 没有权限就抛 NEED_FOLDER，绝不丢掉旧档、也不允许另存。
-        await this.evictCachedSlot(previous.slot, opts);
+      // 0-FU2：异槽保存前要把旧缓存槽落盘。但**没有可写磁盘目录**时不能再弹
+      //   目录选择、也不能因此让本次保存失败 —— 否则按 F1 快速存档会先卡在
+      //   「另存到新槽位需要连接文件夹」，存档列表里也看不到 quick 档。
+      //   没有磁盘权限时保留旧缓存（IndexedDB 可存多个槽），本次存档照常写入。
+      const diskReady = !!(await getDir(false));
+      if (previous && previous.slot !== slot && diskReady) {
+        try { await this.evictCachedSlot(previous.slot, opts); }
+        catch (e) { /* 迁移失败不影响本次保存，旧缓存保留 */ }
       }
       let cached = await cachePut({ slot, time: now, meta, data: coreData });
       if (cached && floorSync) {
@@ -862,9 +866,8 @@
         }
       } catch (e) { /* 磁盘写失败不影响浏览器缓存里的存档 */ }
       // 历史遗留的多槽缓存：把非当前槽位逐个迁移落盘后清掉，最终缓存只剩 a。
-      // 同槽保存时做 best-effort（没有权限就不动旧缓存，避免阻断普通保存）；
-      // 异槽保存时前面已经要求过权限，这里可以彻底清理。
-      const allCached = await this.cachedLatestSlots();
+      // 没有磁盘目录时不做迁移（保留多个缓存槽，绝不因授权问题阻断保存）。
+      const allCached = diskReady ? await this.cachedLatestSlots() : [];
       for (const s of allCached) {
         if (s === slot) continue;
         try {
