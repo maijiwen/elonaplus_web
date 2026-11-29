@@ -5156,6 +5156,19 @@
       }
       if (it.eqSlot >= 0) { this.log('装备中的物品不能使用。'); return { ok: false, reason: 'equipped' }; }
 
+      // 井 / 圣井 / 马桶：用「使用」动作喝水（原版 *label_2954）。
+      //   地面上的井经 useGroundItem 会先临时放进背包再走这里，因此这条同时覆盖
+      //   「站在井上按回车」和「从使用道具列表选中井」两种入口。
+      if (Elona.Well && Elona.Well.isWellItem(it.id | 0)) {
+        const wr = Elona.Well.drink(this, it);
+        for (const m of (wr.messages || [])) this.log(m);
+        if (wr.requestWish && Elona.Panels && Elona.Panels.openWish) {
+          Elona.Panels.openWish(this);
+        }
+        this.endTurn();
+        return { ok: true, action: 'well-drink', requestWish: !!wr.requestWish, result: wr };
+      }
+
       // 0-Z47 / 源码 357248-357266：强化星维（item 1252）喂给活武器 +75 经验。
       if ((it.id | 0) === 1252 && Elona.LivingWeapon) {
         const inv = p.inv || [];
@@ -6980,6 +6993,52 @@
       return out;
     }
 
+    /**
+     * 目标格上的角色（原版 `var_704(x, y, 1) - 1`）。
+     * 偷窃窗口的第 2 页列的就是这个角色的背包（296211-296215）。
+     */
+    charaOnCell(x, y) {
+      const cell = (this.map && this.map.cell) ? this.map.cell(x | 0, y | 0) : null;
+      if (!cell || (cell[1] | 0) === 0) return null;
+      const c = this.charas[(cell[1] | 0) - 1];
+      return (c && (c.get(0) | 0) === 1) ? c : null;
+    }
+
+    /**
+     * 某角色身上可以偷的物品（`var_486 == 27` 的第 2 页，296206-296220）。
+     * 原版这一页直接 `inv_getheader(对象)` 列出全部非空堆，**不排除装备中**
+     * （`var_2258 = 1`，296223-296228）；装备中的物品偷到手时会先卸下
+     * （311651-311660）。
+     */
+    stealInvTargets(npc) {
+      const out = [];
+      if (!npc || !Array.isArray(npc.inv)) return out;
+      for (let k = 0; k < npc.inv.length; k++) {
+        const it = npc.inv[k];
+        if (it && (it.f[0] | 0) > 0) out.push(it);
+      }
+      return out;
+    }
+
+    /**
+     * `itemusingfind(item, 1)`（29443-29462）：是否有其他角色正在使用该物品。
+     * 只看“有剩余回合的 rowact”，并排除 11/13/15… 这些仅做姿态的行进类型；
+     * `prm_581 == 1` 表示排除玩家自己（偷窃不会被自己的行动挡住）。
+     */
+    itemUsingFind(item, excludePlayer) {
+      const EXCLUDED = [11, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 29, 30, 31, 32, 33];
+      for (let i = (excludePlayer ? 1 : 0); i < 245; i++) {
+        const c = this.charas[i];
+        if (!c || (c.get(0) | 0) !== 1) continue;
+        const ra = c.get(140) | 0;
+        if (!ra || (c.get(141) | 0) <= 0) continue;
+        if (EXCLUDED.indexOf(ra) >= 0) continue;
+        const ref = (c.inv || [])[c.get(142) | 0];
+        if (ref === item) return i;
+      }
+      return -1;
+    }
+
     /** 偷窃能力 var_399（311435-311447） */
     stealPower(c, item) {
       const stealSkill = Elona.Stats && Elona.Stats.sorg ? (Elona.Stats.sorg(c, 300) | 0) : 0;
@@ -6995,20 +7054,24 @@
     }
 
     /**
-     * 一轮目击判定（311478-311520）→ {discovered, by, shout}
+     * 一轮目击判定（311478-311520）→ {discovered, by, shouts}
      *
-     * 注意：源码这段目击判定**不读附魔 41**（cbit15）。附魔 41「防止财物被盗窃」
-     * 只出现在被偷者一侧的两个结算点：317907（偷金币 `*label_2960` 的 635 分支）
-     * 与 340299（胡吃海喝 651 偷食物）。那两处命中时是「守住财物、偷窃无效」，
-     * 不是「发现小偷」，所以不要把 cbit15 接在这里。
+     * 逐条对照源码：
+     *   · 循环 16..244，跳过睡眠（251!=0）、`var_58(256)>=60`、cbit 992；
+     *   · 距离 `dist()` > 5 跳过；
+     *   · 主人原本就敌对（var_58(69)==-3）时只判主人；
+     *   · 非主人站在「璐璐薇写真 1098」所在格时跳过（种族 306/356 例外，311471-311477）；
+     *   · `p = rnd(能力+1) * (80 + 看不见PC*50 + 距离*20) / 100`；冒险者槽(<57) ×2/3；
+     *   · `rnd(感覚+1) > p` → 发现：每条发现者各 modimp -5、`var_58(79)=520`。
+     *   源码**不会**在这里把发现者变成敌对 —— 只有物品主人与守卫会敌对（311526-311536）。
      */
     stealWitness(c, item) {
       const R = (n) => (this.rng ? this.rng.rnd(Math.max(1, n | 0)) : 0);
-      const out = { discovered: false, by: null, shout: '' };
+      const out = { discovered: false, by: null, shout: '', shouts: [], discoverers: [] };
       const power = this.stealPower(c, item);
       const ownerIdx = (this._steal && this._steal.owner) | 0;
-      const owner = (ownerIdx > 0 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
-      // 311430-311433：主人敌对时只判主人
+      const owner = (ownerIdx >= 16 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
+      // 311430-311433：主人原本就敌对时只判主人
       const ownerHostile = owner && (owner.get(69) | 0) === -3;
       for (let i = 16; i < 245; i++) {
         const n = this.charas[i];
@@ -7021,7 +7084,16 @@
         if (d > 5) continue;
         if (ownerHostile && i !== ownerIdx) continue;
         if (i !== ownerIdx) {
-          // 311466-311473：有 1098（监控?）物品的格子旁的角色不参与（简化跳过）
+          // 311470-311477：站在璐璐薇写真上的角色不参与目击（种族 306/356 例外）
+          if (this.groundItemAt(n.x | 0, n.y | 0)) {
+            let has1098 = false;
+            for (const it of (this.groundItems || [])) {
+              if (it && (it.f[0] | 0) > 0 && (it.id | 0) === 1098
+                && (it.f[5] | 0) === (n.x | 0) && (it.f[6] | 0) === (n.y | 0)) { has1098 = true; break; }
+            }
+            const sp = n.get(27) | 0;
+            if (has1098 && sp !== 306 && sp !== 356) continue;
+          }
         }
         const canSee = !(Elona.Spell && Elona.Spell.fovLos) || Elona.Spell.fovLos(this, n.x, n.y, c.x, c.y);
         let pr = idiv(R(power + 1) * (80 + (canSee ? 0 : 50) + d * 20), 100);
@@ -7029,41 +7101,76 @@
         const percep = Elona.Stats && Elona.Stats.sorg ? (Elona.Stats.sorg(n, 13) | 0) : 0;
         if (R(percep + 1) > pr) {
           out.discovered = true;
-          out.by = n;
+          out.discoverers.push(n);
+          if (!out.by) out.by = n;
           const role = n.get(150) | 0;
-          out.shout = (role === 14) ? `「貴様、何をしている！」（${n.name}）` : `「ガード！ガード！」（${n.name}）`;
+          // 311484-311512：被看见时是「窃盗を見咎めた」，只听到动静是「不審な物音」
+          const line = canSee
+            ? (role === 14
+              ? `「你这家伙，在干什么！」（${n.name}）`
+              : `「卫兵！卫兵！」（${n.name}）`)
+            : `${n.name}察觉到了可疑的动静。`;
+          out.shouts.push(line);
+          if (!out.shout) out.shout = line;
           if (Elona.NPC && Elona.NPC.modImp) Elona.NPC.modImp(n, -5, this);
           else n.set(17, (n.get(17) | 0) - 5);
           n.set(79, 20 + 100 * 5);
-          break;
         }
       }
       return out;
     }
 
-    /** 开始偷窃（rowact 10 建立，311077-311095）；x/y 为 *label_2893 选定的目标格 */
-    startSteal(c, pick, x, y) {
+    /**
+     * 开始偷窃（rowact 10 建立，311077-311095）。
+     * @param {object} c 玩家
+     * @param {object|null} pick 选中的物品（省略时取第一件）
+     * @param {number} [x] 目标格（地面物品用）
+     * @param {number} [y] 目标格
+     * @param {object|null} [ownerNpc] 从角色背包偷时的对象（var_486==27 第 2 页）
+     */
+    startSteal(c, pick, x, y, ownerNpc) {
       if (!c) return { ok: false, message: '没有对象。' };
       if ((c.get(140) | 0) !== 0) return { ok: false, message: '你正在忙别的事情。' };
-      const targets = this.stealTargets(c, x, y);
-      if (!targets.length) {
-        return { ok: false, reason: 'no-target', message: '那个方向没有可偷的东西。' };
+      let it = null;
+      let ownerIdx = 0;
+      let fromInv = false;
+      if (ownerNpc && (ownerNpc.get(0) | 0) === 1 && (ownerNpc.index | 0) !== 0) {
+        // 296206-296220：第 2 页 = 目标角色的背包
+        const inv = this.stealInvTargets(ownerNpc);
+        it = (pick && inv.indexOf(pick) >= 0) ? pick : null;
+        if (!it) return { ok: false, reason: 'no-target', message: '对方身上没有可以偷的东西。' };
+        ownerIdx = ownerNpc.index | 0;
+        fromInv = true;
+      } else {
+        const targets = this.stealTargets(c, x, y);
+        if (!targets.length) {
+          return { ok: false, reason: 'no-target', message: '那个方向没有可偷的东西。' };
+        }
+        // 319566：先 `var_486 = 27` 打开物品窗口，选中哪件就偷哪件；
+        //   未指定时退回第一件（兼容一次性调用与测试）。
+        it = (pick && targets.indexOf(pick) >= 0) ? pick : targets[0];
       }
-      // 0-DH：源码 319566-319596 是先 `var_486 = 27` 打开物品选择窗口（*label_3026），
-      //   选中哪件就偷哪件；这里接受外部指定，未指定时退回第一件。
-      const it = (pick && targets.indexOf(pick) >= 0) ? pick : targets[0];
-      const ownerIdx = it.f[21] | 0;
       c.set(140, 10);
       c.set(141, 2 + limit(idiv(it.f[7] | 0, 500), 0, 50));
       c.set(142, 0);
-      this._steal = { item: it, owner: ownerIdx, stolen: 0, discovered: false, by: null, shout: '' };
+      this._steal = {
+        item: it, owner: ownerIdx, fromInv, stolen: 0,
+        discovered: false, by: null, shout: '',
+      };
       const name = Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id);
-      return { ok: true, action: 'steal', item: name,
-        message: `${name}に目星をつけた。（你盯上了 ${name}，开始行窃……）` };
+      return {
+        ok: true, action: 'steal', item: name, rowact: 10,
+        message: `你盯上了 ${name}，开始行窃……`,
+      };
     }
 
     /**
      * 每回合推进（rowact 10，由 Actions.tickRowAct 调用）。
+     *
+     * 源码顺序（604654 先递减，再进 *label_2932）：
+     *   `var_58(141)--` → 若仍 > 0 才做「陷阱 / 声音 / 目击 / 有效性」检查，
+     *   否则直接进入结算。旧实现先检查再递减，等于多判一回合的目击。
+     *
      * @returns {{done?:boolean, interrupted?:boolean, stolen?:number, discovered?:boolean, message:string}}
      */
     tickSteal() {
@@ -7073,6 +7180,11 @@
         if (c) { c.set(140, 0); c.set(141, 0); }
         return null;
       }
+      // 604654：先扣剩余回合；到 0 直接结算（本轮不再做检查）
+      const left = (c.get(141) | 0) - 1;
+      c.set(141, Math.max(0, left));
+      if (left <= 0) return this.finishSteal(c);
+
       const it = st.item;
       const R = (n) => (this.rng ? this.rng.rnd(Math.max(1, n | 0)) : 0);
       const abort = (msg, extra) => {
@@ -7084,14 +7196,14 @@
       if ((it.id | 0) === 688 && R(15) === 0) {
         if (Elona.Battle && Elona.Battle.applyDamage) Elona.Battle.applyDamage(c, 9999);
         else c.hp = 0;
-        return abort('突然ふたが閉まった！（铁处女猛然合上！）');
+        return abort('铁处女突然合上了！');
       }
       if ((it.id | 0) === 689 && R(15) === 0) {
         if (Elona.Battle && Elona.Battle.applyDamage) Elona.Battle.applyDamage(c, 9999);
         else c.hp = 0;
-        return abort('突然ギロチンが落ちてきた！（断头台落下！）');
+        return abort('断头台突然落了下来！');
       }
-      // 311452：make_sound(x, y, 5, 8) —— 可能吵醒附近睡眠 NPC
+      // 311448：make_sound(x, y, 5, 8) —— 开始动手的瞬间发出响动，可能吵醒附近的人
       if (Elona.Status && Elona.Status.makeSound) {
         for (const m of Elona.Status.makeSound(this, c.x, c.y, 5, 8, 0, 0)) this.log(m);
       }
@@ -7099,89 +7211,167 @@
       const wit = this.stealWitness(c, it);
       if (wit.discovered) {
         st.discovered = true; st.by = wit.by; st.shout = wit.shout;
-        this.log(wit.shout);
-        this.log('盗みを見咎められた！（你偷东西被发现了！）');
-        c.set(49, (c.get(49) | 0) - 5);
+        for (const line of wit.shouts) this.log(line);
+        this.log('你偷东西被发现了！');
+        // 311525：modkarma 0, -5（含 feat 162/169 的修正）
+        if (Elona.Intimacy && Elona.Intimacy.modKarma) Elona.Intimacy.modKarma(this, -5);
+        else c.set(49, (c.get(49) | 0) - 5);
+        // 311526-311535：物品主人（不是每个目击者）转为敌对，好感 -20
         const ownerIdx = st.owner | 0;
-        const owner = (ownerIdx > 0 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
-        if (owner && (owner.get(0) | 0) === 1 && (it.id | 0) !== 202 && (owner.get(251) | 0) === 0) {
+        const owner = (ownerIdx >= 16 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
+        if (owner && (owner.get(0) | 0) === 1
+          && (owner.get(27) | 0) !== 202 && (owner.get(251) | 0) === 0) {
           owner.set(9, -2);
+          if (Elona.Intimacy && Elona.Intimacy.hostileAction) {
+            Elona.Intimacy.hostileAction(this, c, owner);   // 194439：瞪眼 → 激怒 → 锁定玩家
+          } else {
+            owner.set(9, -3);
+            owner.set(201, 80);
+            owner.set(29, c.index | 0);
+          }
           if (Elona.NPC && Elona.NPC.modImp) Elona.NPC.modImp(owner, -20, this);
           else owner.set(17, (owner.get(17) | 0) - 20);
         }
-        for (let i = 16; i < 245; i++) {              // gohostile
-          const n = this.charas[i];
-          if (!n || (n.get(0) | 0) !== 1) continue;
-          if (Elona.Party && Elona.Party.isAlly && Elona.Party.isAlly(n)) continue;
-          const dx = n.x - c.x, dy = n.y - c.y;
-          if (Math.max(Math.abs(dx), Math.abs(dy)) > 8) continue;
-          n.set(9, -3);
-        }
-        return abort('行動を中断した。（你中止了行窃。）',
+        // 311536：gohostile —— 只有守卫职业（14/16/24/1010/1026）转为敌对。
+        //   旧实现把 8 格内所有 NPC 都写成 -3，导致他们与城镇守卫互相敌对。
+        if (Elona.Intimacy && Elona.Intimacy.gohostile) Elona.Intimacy.gohostile(this);
+        else this.stealGohostile();
+        return abort('你中止了行窃。',
           { discovered: true, by: wit.by, shout: wit.shout });
       }
-      // 311545-311613：目标/物品有效性检查
-      // （0-CI 约定：城镇预设物品 f[21]=1 是「有主」标记而非角色槽；
-      //   主人有效性只对真实 NPC 槽（>=57）判定，311617 同源码语义）
+      // 311538-311612：目标/物品有效性检查（只显示第一条失败原因）
       const ownerIdx = st.owner | 0;
-      const owner = (ownerIdx >= 57 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
-      if (owner && (owner.get(0) | 0) !== 1) return abort('対象は死んでいる。（目标已经死了。）行動を中断した。');
-      if (owner && (owner.get(150) | 0) === 20) return abort('それは盗めない。（那东西偷不了。）行動を中断した。');
-      if ((it.f[0] | 0) <= 0) return abort('行動を中断した。（你中止了行窃。）');
+      const owner = st.fromInv && ownerIdx >= 16 && ownerIdx < 245 ? this.charas[ownerIdx] : null;
+      if (owner) {
+        if ((owner.get(0) | 0) !== 1) return abort('目标已经死了。你中止了行窃。');
+        if ((owner.get(150) | 0) === 20) return abort('那东西偷不了。你中止了行窃。');
+        // 311559-311568：主人离得太远（地面上看 losses sight）
+        const dx = (owner.x | 0) - (c.x | 0), dy = (owner.y | 0) - (c.y | 0);
+        if (Math.trunc(Math.sqrt(dx * dx + dy * dy)) >= 3) {
+          return abort('找不到目标。你中止了行窃。');
+        }
+      }
+      if ((it.f[0] | 0) <= 0) return abort('你中止了行窃。');
       if (Elona.ItemDB && Elona.ItemDB.ibit && Elona.ItemDB.ibit(5, it)) {
-        return abort('それは盗めない。（那东西偷不了。）行動を中断した。');
+        return abort('那东西偷不了。你中止了行窃。');
       }
-      // 311580：重量 >= 当前力量(var_82(10))*500 → 太重
+      // 311583：重量 >= 当前力量(var_82(10))*500 → 太重
       if ((it.f[7] | 0) >= (c.skill(10) | 0) * 500) {
-        return abort('重すぎて手に負えない。（太重了拿不动。）行動を中断した。');
+        return abort('太重了拿不动。你中止了行窃。');
       }
-      const left = (c.get(141) | 0) - 1;
-      c.set(141, left);
-      if (left > 0) return { keep: true, left, message: '' };
-      return this.finishSteal(c);
+      // 311593：其他人正在使用该物品 / 已设置的家具
+      const using = this.itemUsingFind(it, true);
+      const installedFurniture = Elona.ItemDB && Elona.ItemDB.ref
+        && (Elona.ItemDB.ref(it.id | 0, 5) | 0) === 25000 && (it.eqSlot | 0) >= 0;
+      if (using !== -1 || installedFurniture) {
+        return abort('那件物品正在被其他人使用。你中止了行窃。');
+      }
+      return { keep: true, left, message: '' };
     }
 
-    /** 结算（311614-311690） */
+    /** 31654 gohostile：守卫职业（150 = 14/16/24/1010/1026）全部转为敌对 */
+    stealGohostile() {
+      for (let i = 57; i < 245; i++) {
+        const c = this.charas[i];
+        if (!c || (c.get(0) | 0) !== 1) continue;
+        const job = c.get(150) | 0;
+        if (job !== 14 && job !== 16 && job !== 24 && job !== 1010 && job !== 1026) continue;
+        c.set(9, -3);
+        c.set(201, 80);
+        c.set(79, 18 + 100 * 2);
+      }
+    }
+
+    /** 结算（311614-311696） */
     finishSteal(c) {
       const st = this._steal;
       const it = st && st.item;
       if (!it) { c.set(140, 0); c.set(141, 0); return { done: true, stolen: 0, message: '' }; }
       const R = (n) => (this.rng ? this.rng.rnd(Math.max(1, n | 0)) : 0);
       const ownerIdx = st.owner | 0;
-      const owner = (ownerIdx >= 57 && ownerIdx < 245) ? this.charas[ownerIdx] : null;
+      const owner = st.fromInv && ownerIdx >= 16 && ownerIdx < 245 ? this.charas[ownerIdx] : null;
       if (owner && (owner.get(0) | 0) !== 1) {
         c.set(140, 0); c.set(141, 0); this._steal = null;
-        return { interrupted: true, message: '行動を中断した。（目标已经不在了。）' };
+        return { interrupted: true, message: '目标已经不在了。你中止了行窃。' };
       }
-      // 背包满 → 提示但不结束（原版 return 不 rowactend，下回合重试）
+      // 311631-311638：背包没有空位 → 提示，但不结束（下回合重试）
       let slot = -1;
       for (let k = 0; k < c.inv.length; k++) {
         if (!c.inv[k] || (c.inv[k].f[0] | 0) <= 0) { slot = k; break; }
       }
       if (slot === -1 && c.inv.length >= 40) {
-        return { keep: true, message: 'バックパックには、もうアイテムを入れる余裕がない。（背包满了。）' };
+        return { keep: true, message: '背包里已经没有地方放东西了。' };
       }
-      // 311626-311660：金钱(54) 转 gold；其余整件入包（ibit 9 赃物、f[21]=0）
+      // 311640-311649：难度 Abnormal（var_65(273)==1）时背包按 20 件判满
+      if ((this.getV65(273) | 0) === 1) {
+        let used = 0;
+        for (const x of c.inv) if (x && (x.f[0] | 0) > 0) used++;
+        if (used > 20) return { keep: true, message: '背包已经满了。' };
+      }
       const name = Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id);
-      if ((it.id | 0) === 54) {
-        c.set(30, (c.get(30) | 0) + (it.f[0] | 0));
-        it.f[0] = 0;
-        this.groundItems = this.groundItems.filter((x) => x !== it);
-      } else {
-        it.f[21] = 0;
-        it.townOwned = false;
-        if (Elona.ItemDB && Elona.ItemDB.ibitmod) Elona.ItemDB.ibitmod(9, it, 1);
-        if (slot === -1) { c.inv.push(it); slot = c.inv.length - 1; } else { c.inv[slot] = it; }
-        if (Elona.ItemDB && Elona.ItemDB.stack) Elona.ItemDB.stack(c, slot);
-        this.groundItems = this.groundItems.filter((x) => x !== it);
+      const amount = (it.id | 0) === 54 ? (it.f[0] | 0) : 1;
+      const gx = it.f[5] | 0, gy = it.f[6] | 0;
+      // 311650-311660：清「使用中」旗标；装备中的物品先卸下并重算主人
+      if (Elona.ItemDB && Elona.ItemDB.ibitmod) Elona.ItemDB.ibitmod(12, it, 0);
+      if (owner && (it.eqSlot | 0) >= 0) {
+        const eqIdx = owner.inv.indexOf(it);
+        if (eqIdx >= 0 && Elona.ItemDB && Elona.ItemDB.unequipItem) {
+          Elona.ItemDB.unequipItem(owner, eqIdx);
+        }
+        it.eqSlot = -1;
+        if (Elona.Stats && Elona.Stats.recalcStats) {
+          try { Elona.Stats.recalcStats(owner, this); } catch (e) { /* 缺表时忽略 */ }
+        }
       }
-      this.refreshGroundCell(c.x, c.y);
-      // 经验 300（311677）
+      let got = null;
+      let movedWhole = false;
+      if ((it.id | 0) === 54) {
+        // 311628-311629 / 311674-311678：金钱整叠进钱包
+        c.set(30, (c.get(30) | 0) + amount);
+        it.f[0] = (it.f[0] | 0) - amount;
+      } else {
+        // 311661-311663：item_copy → 新物品（赃物 ibit 9、无主 f[21]=0）
+        if (amount >= (it.f[0] | 0)) {
+          // 整叠拿走（常见：地面家具/单个物品）——直接移动实例
+          got = it;
+          it.f[0] = amount;
+          movedWhole = true;
+        } else if (Elona.Shop && Elona.Shop.cloneItem) {
+          got = Elona.Shop.cloneItem(it, amount);
+          it.f[0] = (it.f[0] | 0) - amount;
+        } else {
+          got = Elona.Item.fromJSON(JSON.parse(JSON.stringify(it.toJSON())));
+          got.f[0] = amount;
+          it.f[0] = (it.f[0] | 0) - amount;
+        }
+        got.eqSlot = -1;
+        got.f[21] = 0;
+        got.townOwned = false;
+        if (Elona.ItemDB && Elona.ItemDB.ibitmod) Elona.ItemDB.ibitmod(9, got, 1);
+        if (slot === -1) { c.inv.push(got); slot = c.inv.length - 1; } else { c.inv[slot] = got; }
+        if (Elona.ItemDB && Elona.ItemDB.stack) Elona.ItemDB.stack(c, slot);
+      }
+      // 311665-311668：源容器减量；归零时清格子（地面）/清槽位（角色背包）
+      if (st.fromInv && owner) {
+        if (movedWhole || (it.f[0] | 0) <= 0) {
+          const k = owner.inv.indexOf(it);
+          if (k >= 0) owner.inv[k] = null;
+        }
+      } else if (movedWhole || (it.f[0] | 0) <= 0) {
+        this.groundItems = this.groundItems.filter((x) => x !== it);
+        this.refreshGroundCell(gx, gy);
+      }
+      if ((it.id | 0) !== 54) this.playSnd(14 + R(2));
+      // 311683：label_2225 —— 重算负重
+      if (Elona.Feat && Elona.Feat.applyWeight) {
+        try { Elona.Feat.applyWeight(c, this); } catch (e) { /* 缺表时忽略 */ }
+      }
+      // 经验 300（311684）
       if (Elona.Stats && Elona.Stats.skillExp) {
         Elona.Stats.skillExp(c, 300, c.index | 0, limit(idiv(it.f[7] | 0, 25), 0, 450) + 50, 0, 0, this);
       }
       this.setV65(345, (this.getV65(345) | 0) + 1);   // var_65(250+45) 偷窃计数
-      // 良心呵责（311681-311689）
+      // 良心呵责（311686-311695）
       let conscience = false;
       if ((c.get(49) | 0) >= -30 && R(3) === 0) {
         conscience = true;
@@ -7192,7 +7382,7 @@
       return {
         done: true, stolen: 1, name,
         discovered: st.discovered, by: st.by, shout: st.shout, conscience,
-        message: `${name}を盗んだ。（你偷到了 ${name}。）`,
+        message: (it.id | 0) === 54 ? `你偷到了 ${amount} 枚金币。` : `你偷到了 ${name}。`,
       };
     }
 

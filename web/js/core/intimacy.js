@@ -550,6 +550,10 @@
   const Intimacy = {
     STAGES, FLAVOR, GASP, AFTER, manages,
     beginPair, tickFor, finishFor, endPair, applyAphrodisiac, aiTry, hostileAction,
+    // 314xxx 偷窃被发现时直接复用这两个原版过程：
+    //   modkarma 0,-5（含 feat 162/169 修正、-30 犯罪化）
+    //   gohostile（只有守卫职业 14/16/24/1010/1026 转敌对）
+    modKarma, gohostile: goHostile,
 
     /** 玩家侧（Actions.tickRowAct 调用；完成段在本模块内收尾） */
     tick(g, type) {

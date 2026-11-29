@@ -538,6 +538,9 @@ html, body {
 .pui-hint { color: #6a573a; font-size: 11px; }
 .pui-body { padding: 8px 10px; overflow-y: auto; }
 .pui-note { color: #4d3c22; font-size: 12px; margin-bottom: 6px; white-space: pre-line; }
+/* 窃盗物品窗口的两页标签（地面 / 持有物） */
+.pui-tab { color: #5a482c; padding: 0 6px; }
+.pui-tab.on { color: #1a0e04; font-weight: bold; text-decoration: underline; }
 .pui-sep {
   margin: 10px 0 4px; color: #3a2712; border-bottom: 1px dashed rgba(90, 70, 40, 0.5); padding-bottom: 2px;
 }

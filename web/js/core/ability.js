@@ -315,24 +315,44 @@
       }
 
       // 4.55 窃盗（300，319566-319596 → var_486=27 → 299168 → *label_3026 → 311077）
-      //   原版：在能力窗口选「窃盗」→ 通用 `*label_2893`（305110-305231）弹出 8 方向箭头：
-      //     回车/确认 = 玩家当前格（var_1311/1312 = 玩家坐标），方向键 = 对应邻格；
-      //   → 对目标格的有主物品建立 rowact 10（var_58(140)=10、141=2+limit(重量/500,0,50)）。
-      //   0-Z4：此前本实现直接偷脚下，现改为先返回 need-steal-direction 让 UI 开方向层，
-      //   回调带 tile 再进来完成偷窃（resume 跳过二次睡眠/体力判定）。
+      //   原版：选「窃盗」→ 通用 `*label_2893` 弹出 8 方向箭头（回车=脚下）；
+      //   选定目标格后（319576-319590）先扣 SP，再打开 `var_486=27` 的物品窗口：
+      //     第 1 页 = 目标格上有主的地面物品，第 2 页 = 目标角色的背包。
+      //   这里返回 action:'steal-select'，由表现层打开窗口；玩家取消不产生任何动静。
       if (aid === 300) {
         if (!g.startSteal) { g.log('偷窃模块未加载。'); return { ok: false, reason: 'no-steal' }; }
         if (!o.tile) {
           return { ok: false, reason: 'need-steal-direction', dirs: true, allowSelf: true };
         }
-        const st = g.startSteal(p, null, o.tile.x, o.tile.y);
-        if (!st || !st.ok) {
-          g.log((st && st.message) || '那里没有可偷的东西。');
-          return { ok: false, reason: (st && st.reason) || 'no-target' };
+        // 319576-319590：玩家疲劳判定与 SP 消耗（能力 300 的 var_83(2)=20）
+        const spCost = this.cost(300) | 0;
+        const sp = p.get(52) | 0;
+        if (sp < 50 && sp < g.rng.rnd(75)) {
+          if (Elona.Status && Elona.Status.dmgsp) Elona.Status.dmgsp(p, idiv(spCost, 2) + 1);
+          g.log('疲劳过度，失败了！');
+          return { ok: false, reason: 'tired', message: '疲劳过度，失败了！' };
         }
-        g.log(st.message);
-        if (g.endTurn) g.endTurn();
-        return Object.assign({ ok: true, action: 'steal' }, st);
+        if (Elona.Status && Elona.Status.dmgsp) {
+          Elona.Status.dmgsp(p, idiv(spCost, 2) + 1 + g.rng.rnd(idiv(spCost, 2) + 1));
+        }
+        // 若调用方已经指定了物品（旧接口/测试），直接开始；
+        // 否则交给 UI 打开选择窗口。
+        if (o.pick) {
+          const st = g.startSteal(p, o.pick, o.tile.x, o.tile.y, o.npc || null);
+          if (!st || !st.ok) {
+            g.log((st && st.message) || '那里没有可偷的东西。');
+            return { ok: false, reason: (st && st.reason) || 'no-target' };
+          }
+          g.log(st.message);
+          if (g.endTurn) g.endTurn();
+          return Object.assign({ ok: true, action: 'steal' }, st);
+        }
+        const npc = g.charaOnCell ? g.charaOnCell(o.tile.x, o.tile.y) : null;
+        return {
+          ok: true, action: 'steal-select',
+          x: o.tile.x | 0, y: o.tile.y | 0,
+          npc: (npc && (npc.index | 0) !== 0) ? npc : null,
+        };
       }
 
       // 4.55b 呼び寄せ／待機（684，330718-330809）

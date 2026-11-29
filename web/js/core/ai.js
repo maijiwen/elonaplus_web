@@ -93,7 +93,13 @@
       const ci = chk.charaIndex;                      // var_788
       if (ci >= 0 && ci !== c.index) {
         const other = g.charas[ci];
-        if (other && hostileTowards(c, other)) { c.set(29, ci); return ci; }
+        // 592136-592151 ai_check：只有「同伴(10) ↔ 敌对(-3)」互为目标。
+        //   原版并不把中立 NPC 当成敌对目标；旧实现用 hostileTowards（-3 对 -1 以上皆敌）
+        //   会让被偷窃激怒的 NPC 连同城镇守卫一起打，这里按源码收紧。
+        const rc = c.get(9) | 0, ro = other ? (other.get(9) | 0) : 0;
+        if (other && ((rc === 10 && ro === -3) || (rc === -3 && ro === 10))) {
+          c.set(29, ci); return ci;
+        }
       }
     }
     c.set(29, -1);
@@ -103,10 +109,20 @@
   /** 在 8 邻域中寻找最近的敌对角色（原版由 *label_4310/4311 + ai_check 组合完成） */
   function findNearestHostile(g, c) {
     let best = -1, bestD = 1e9;
+    // 592300-593395：友军/同伴按**当前关系**（9）索敌；中立单位只把
+    //   「原始关系 var_58(69) <= -3」的真怪物当目标。
+    //   否则镇民会把刚被偷窃激怒的守卫（当前 -3、原始 0）当成敌人互相攻击。
+    const ally = isAllyUnit(c);
     for (const other of g.charas) {
       if (!other || other.index === c.index) continue;
       if (other.get(0) !== 1) continue;
-      if (!hostileTowards(c, other)) continue;
+      if (ally) {
+        if (!hostileTowards(c, other)) continue;
+      } else {
+        if ((other.get(69) | 0) > -3) continue;
+        if (Elona.Status && Elona.Status.cbit
+          && (Elona.Status.cbit(other, 985) || Elona.Status.cbit(other, 979))) continue;
+      }
       const d = Elona.Battle.dist(c.x, c.y, other.x, other.y);
       if (d < bestD) { bestD = d; best = other.index; }
     }

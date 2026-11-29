@@ -1700,11 +1700,6 @@
             this.close();
             return true;
           }
-          // 0-DH：窃盗(300) 先弹物品选择窗（var_486 = 27 → *label_3026，319566-319596）
-          if (target.id === 300 && g.stealTargets && g.stealTargets(g.player).length) {
-            this.openStealSelect(g);
-            return true;
-          }
           const r = g.useAbility(target.id);
           // `request` 是「还要再选一次」的约定，之前完全没处理 ——
           // 684（呼び寄せ/待機）就是这样「按下去什么都不发生」的。
@@ -1736,18 +1731,21 @@
             return true;
           }
           // 0-Z4：窃盗(300) —— 319566 *label_3026 → *label_2893 的 8 方向箭头
-          //   回车 = 当前格，方向键 = 邻格；对选定格的有主物品建立 rowact 10。
+          //   回车 = 当前格，方向键 = 邻格；选定后先扣 SP，再打开 var_486=27 的
+          //   物品窗口（第 1 页地面有主物品 / 第 2 页目标角色的背包）。
           if (r && r.reason === 'need-steal-direction' && Elona.DirSel) {
             this.close();
             Elona.DirSel.startCmd(g, '窃盗', (gg, dx, dy) => {
               const p = gg.player;
               const x = (p.x | 0) + (dx | 0), y = (p.y | 0) + (dy | 0);
-              const st = gg.startSteal(p, null, x, y);
-              if (!st || !st.ok) {
-                return { ok: false, message: (st && st.message) || '那里没有可偷的东西。' };
+              const r2 = gg.useAbility(300, { tile: { x, y }, resume: true });
+              if (r2 && r2.message) this.pushMessage(r2.message);
+              if (!r2 || !r2.ok) return r2 || { ok: false };
+              if (r2.action === 'steal-select') {
+                this.openStealSelectAt(gg, x, y, r2.npc || null);
+                return { ok: true, action: 'steal-select' };
               }
-              if (gg.endTurn) gg.endTurn();
-              return { ok: true, action: 'steal', message: st.message };
+              return r2;
             }, { allowSelf: true });
             this.pushMessage('偷哪个方向？（方向键 / 小键盘 1-9 选格子，回车 = 脚下，Esc 取消）');
             return true;
@@ -5067,47 +5065,98 @@
     },
 
     /**
-     * 0-DH：窃盗の対象選び（源码 `var_486 = 27`，299168 → *label_3026 311077）。
-     *   列出脚下所有「有主物品」；选中哪件就偷哪件。难度用 stealPower 与重量提示。
+     * 0-DH：窃盗の対象選び（源码 `var_486 = 27`，319566-319596 → *label_2824）。
+     *
+     * 原版窗口有两页（`var_486 = 27, 0/1`，298866 允许 7 / 9 / Tab 切换）：
+     *   第 1 页 = 目标格上 **有主**（f[21]==1）的地面物品（296259-296264 / 296772-296777）；
+     *   第 2 页 = 目标角色的背包（296206-296220，装备中的也列出）。
+     * 目标为同伴时直接拒绝（296845-296855「仲間からは盗みたくない」）。
+     * 打开/取消窗口本身不消耗回合、不发出声音（只有开始行窃后才会 make_sound）。
+     *
+     * @param {object} g
+     * @param {number} x 目标格
+     * @param {number} y
+     * @param {object|null} npc 目标格上的角色（可为 null）
      */
-    openStealSelect(g) {
+    openStealSelectAt(g, x, y, npc) {
       const p = g.player;
-      const list = g.stealTargets(p).slice(0, 16);
-      if (!list.length) {
-        this.pushMessage('脚下没有可偷的有主物品。');
+      const px = x | 0, py = y | 0;
+      const npcOk = !!(npc && (npc.get(0) | 0) === 1 && (npc.index | 0) !== 0);
+      if (npcOk && (npc.get(9) | 0) === 10) {
+        this.pushMessage('你不想从同伴那里偷东西。');
         return;
       }
-      const rows = list.map((it, i) => {
-        const pw = g.stealPower ? (g.stealPower(p, it) | 0) : 0;
-        const w = (it.f[7] | 0);
-        return {
-          it, key: 'abcdefghijklmnop'[i],
-          label: Elona.ItemDB.name(it.id),
-          sub: `重量 ${w}　窃盗力 ${pw}`,
+      const ground = g.stealTargets(p, px, py);
+      const invItems = npcOk ? g.stealInvTargets(npc) : [];
+      // 两页都空 → 源码 296814-296830 的提示
+      if (!ground.length && !invItems.length) {
+        this.pushMessage(npcOk ? `${npc.name}没有可以偷的东西。` : '那里没有可以偷的东西。');
+        return;
+      }
+      const tabs = [{ key: 'ground', label: '地面', rows: ground, npc: null }];
+      if (npcOk) tabs.push({ key: 'npc', label: `持有物（${npc.name}）`, rows: invItems, npc });
+
+      const render = (ti, pi) => {
+        const tabIdx = Math.max(0, Math.min(tabs.length - 1, ti | 0));
+        const tab = tabs[tabIdx];
+        // 296191：`var_893 = 16` —— 一页 16 行，超出用 PgUp/PgDn 翻页
+        const pages = Math.max(1, Math.ceil(tab.rows.length / 16));
+        const page = Math.max(0, Math.min(pages - 1, (pi === undefined ? 0 : pi) | 0));
+        const list = tab.rows.slice(page * 16, page * 16 + 16);
+        const rows = list.map((it, i) => {
+          const pw = g.stealPower ? (g.stealPower(p, it) | 0) : 0;
+          const n = (it.f[0] | 0);
+          return {
+            it, npc: tab.npc, key: 'abcdefghijklmnop'[i],
+            label: Elona.ItemDB.name(it) + (n > 1 ? ` ×${n}` : ''),
+            sub: `重量 ${it.f[7] | 0}　窃盗力 ${pw}`,
+          };
+        });
+        const tabLine = tabs.map((t, i) =>
+          `<span class="pui-tab${i === tabIdx ? ' on' : ''}">${esc(t.label)}</span>`).join(' ');
+        const pageLine = pages > 1 ? `　Page.${page + 1}/${pages}` : '';
+        const body = rows.length
+          ? rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
+            + `<span class="pui-key">${r.key}</span>`
+            + `<span class="pui-name">${esc(r.label)}</span>`
+            + `<span class="pui-dim">${esc(r.sub)}</span></div>`).join('')
+          : '<div class="pui-note">这一页没有可以偷的东西。</div>';
+        const html = `<div class="ci-sec">◆ 要偷什么？　${tabLine}${pageLine}</div>${body}`
+          + '<div class="pui-note">被人看见会掉 karma；夜间与高「窃盗」技能更容易得手。'
+          + '（切换页：Tab / 7 / 9，翻页：PgUp / PgDn）</div>';
+        this.rows = rows;
+        this.open('steal-select', '窃盗', html,
+          { hint: 'a~p 选择　Tab/7/9 切页　PgUp/PgDn 翻页　Esc 关闭' });
+        this.onPick = (row) => {
+          const i = rows.indexOf(row);
+          if (i >= 0) pick(rows[i]);
         };
-      });
-      const html = '<div class="ci-sec">◆ 何を盗む？</div>'
-        + rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
-          + `<span class="pui-key">${r.key}</span>`
-          + `<span class="pui-name">${esc(r.label)}</span>`
-          + `<span class="pui-dim">${esc(r.sub)}</span></div>`).join('')
-        + '<div class="pui-note">被人看见会掉 karma；夜间与高「窃盗」技能更容易得手。</div>';
-      this.rows = rows;
-      this.open('steal-select', '窃盗', html, { hint: 'a~p 选择　Esc 关闭' });
-      const pick = (i) => {
-        const r = rows[i];
+        this.onKeyFn = (e) => {
+          const key = e.key || '';
+          if (key === 'Tab' || key === '9') { render((tabIdx + 1) % tabs.length, 0); return true; }
+          if (key === '7') { render((tabIdx - 1 + tabs.length) % tabs.length, 0); return true; }
+          if (key === 'PageDown' || key === '+') { render(tabIdx, page + 1); return true; }
+          if (key === 'PageUp' || key === '-') { render(tabIdx, page - 1); return true; }
+          const i = 'abcdefghijklmnop'.indexOf(key.toLowerCase());
+          if (i >= 0 && i < rows.length) { pick(rows[i]); return true; }
+          return false;
+        };
+      };
+      const pick = (r) => {
         if (!r) return;
         this.close();
-        const res = g.startSteal(p, r.it);
+        const res = g.startSteal(p, r.it, px, py, r.npc || null);
         if (res && res.message) this.pushMessage(res.message);
         if (res && res.ok && g.endTurn) g.endTurn();
       };
-      this.onPick = (row) => pick(rows.indexOf(row));
-      this.onKeyFn = (e) => {
-        const i = 'abcdefghijklmnop'.indexOf((e.key || '').toLowerCase());
-        if (i >= 0 && i < rows.length) { pick(i); return true; }
-        return false;
-      };
+      // 默认停在第 1 页；地面页为空而角色有物品时直接显示第 2 页
+      render(ground.length ? 0 : (tabs.length > 1 ? 1 : 0));
+    },
+
+    /** 兼容旧入口：只列脚下的有主地面物品 */
+    openStealSelect(g) {
+      const p = g.player;
+      this.openStealSelectAt(g, p.x | 0, p.y | 0, null);
     },
 
     /**
