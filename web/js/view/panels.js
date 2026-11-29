@@ -26,7 +26,7 @@
   // 0-Z50：这些 kind 都是「从物品里选一件」的窗口，统一改用 X 背包的 Canvas 外观；
   // 各方法里的 rows/filter 逻辑不动，只在 open() 这一层换皮。
   const CANVAS_ITEM_KINDS = {
-    'container-pick': 1, container: 1,
+    'container-pick': 1,
   };
 
   // 0-Z0：ペットとの再会 / 隠れていたもの（事件 12 / 38）的选项台词表。
@@ -2905,13 +2905,9 @@
 
       const list = C.listContainers(g);
       if (!list.length) { g.log('背包和脚下都没有可以打开的容器。'); return; }
-      // 344752-344753：进入提包界面时扣一次善恶（刷新窗口不重复扣）
-      if (list.length === 1) {
-        if (C.beforeOpen) C.beforeOpen(g, list[0].item);
-        this.openContainerPanel(g, list[0].item);
-        return;
-      }
-
+      // 源码 296368-296375 → 298813-298818：按 o 一律先进入容器选择列表
+      //   （var_486 == 15 的过滤结果）。即使背包里只有一个小宝箱（734），
+      //   也必须先选容器再开锁，不能因为「只有一件」就跳过选择直接开锁。
       this.rows = list;
       const html = list.map((r, i) => {
         const sm = C.summary(r.item);
@@ -2922,18 +2918,41 @@
       this.open('container-pick', '打开哪个容器？', html, {
         wide: true, hint: '↑↓ 选择　Enter 打开　Esc 关闭',
         onPick: (row) => {
-          if (C.beforeOpen) C.beforeOpen(g, row.item);
-          this.openContainerPanel(g, row.item);
+          const it = (row && row.item) ? row.item : row;
+          if (!it) return;
+          this.openContainerByItem(g, it);
         },
       });
     },
 
-    /** 容器的存取窗口 */
-    openContainerPanel(g, it) {
+    /**
+     * 0-Z95：按容器类型分派（`o` 选中容器 / 使用容器道具都走这里）。
+     *   宝箱类 → 直接开锁生成内容；其余 → 「取出 / 存入」双标签道具列表窗。
+     */
+    openContainerByItem(g, it) {
       const C = Elona.Container;
-      // 0-FB：344910-344940 —— 宝箱类容器第一次打开时先开锁（f[26] 锁等级），
-      //   再按 *label_3000 生成内容（落在脚下），随后 f[25]=0 变成普通空容器。
-      //   f[25]==0 的普通容器（冰箱/书架等）不受影响。
+      if (!C || !it) return;
+      // 344752-344753 / 297569：商人的提包扣善恶、形見のカバン检查继承权
+      if (C.beforeOpen) {
+        const b = C.beforeOpen(g, it);
+        if (b && b.ok === false) return;
+      }
+      // 344910-344940：宝箱类（小宝くじ箱 734、金庫 241、宝箱 240…）不打开道具列表，
+      //   选中后直接开锁并生成内容。旧存档里若已把东西存进宝箱 inv（旧实现允许），
+      //   仍按列表窗显示，避免那些物品打不开。
+      if (C.isChest && C.isChest(it) && C.contents(it).length === 0) {
+        this.openChestDirect(g, it);
+        return;
+      }
+      if (Elona.UI && Elona.UI.openContainerWindow) Elona.UI.openContainerWindow(g, it);
+    },
+
+    /**
+     * 宝箱类的直接开启（344910-344940 → *label_3000）。
+     *   先按 f[26] 开锁，成功后按 f[25] 生成内容并落在脚下；不弹道具列表。
+     */
+    openChestDirect(g, it) {
+      const name = Elona.ItemDB.name(it.id);
       if (Elona.DungeonFx && Elona.DungeonFx.openChest) {
         const r = Elona.DungeonFx.openChest(g, g.player, it);
         if (r && r.locked) {
@@ -2943,58 +2962,15 @@
           else if (u.reason === 'beyond') msg = '这个锁的构造超出了你的技术。';
           else if (u.reason === 'fail') msg = '开锁失败了。';
           Elona.UI.pushMessage(msg);
-          return;
+          return;                                     // 开锁失败不消耗回合
         }
         if (r && r.result && r.result.spawned > 0) {
-          Elona.UI.pushMessage(`从${Elona.ItemDB.name(it.id)}里散落出 ${r.result.spawned} 件东西。`);
+          Elona.UI.pushMessage(`从${name}里散落出 ${r.result.spawned} 件东西。`);
+        } else {
+          Elona.UI.pushMessage(`${name}里面是空的。`);   // 344948-344952
         }
       }
-      const items = C.contents(it);
-      const sm = C.summary(it);
-      this.rows = items.map((x, i) => ({ idx: i, item: x }));
-
-      const head = `<div class="pui-note">${esc(Elona.ItemDB.name(it.id))}`
-        + `　${sm.kinds} 种 / ${sm.count} 件 / 重 ${sm.weight}</div>`;
-      const rowsHtml = this.rows.length
-        ? this.rows.map((r, i) => {
-          const n = r.item.f[0] | 0;
-          const w = (r.item.weight | 0) * n;
-          return `<div class="pui-row" data-i="${i}">`
-            + `<span class="pui-name">${esc(Elona.ItemDB.name(r.item.id))}</span>`
-            + `<span class="pui-num">×${n}</span>`
-            + `<span class="pui-dim">重 ${w}</span></div>`;
-        }).join('')
-        : '<div class="pui-note">（空）</div>';
-
-      this.open('container', `${Elona.ItemDB.name(it.id)}`, head + rowsHtml, {
-        wide: true, hint: 'Enter 取出　p 放入　Esc 关闭',
-        onPick: (row) => {
-          const r = C.take(g, it, row.idx);
-          Elona.UI.pushMessage(r.message);
-          if (r.ok) g.endTurn();
-          this.openContainerPanel(g, it);
-        },
-      });
-      this.onKeyFn = (e) => {
-        if (e.key !== 'p') return false;
-        this.pickPutInto(g, it);
-        return true;
-      };
-    },
-
-    /** 从背包里挑一件放进容器 */
-    pickPutInto(g, it) {
-      const C = Elona.Container;
-      this.openItemPicker(g, {
-        title: `把什么放进${Elona.ItemDB.name(it.id)}？`,
-        filter: (x) => x.eqSlot < 0 && x !== it,
-        onPick: (idx) => {
-          const r = C.put(g, it, idx);
-          Elona.UI.pushMessage(r.message);
-          if (r.ok) g.endTurn();
-          this.openContainerPanel(g, it);
-        },
-      });
+      if (g && typeof g.endTurn === 'function') g.endTurn();
     },
 
     // ======================================================================

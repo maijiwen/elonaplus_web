@@ -498,6 +498,11 @@
         const dx = vx * TILE;
         const dy = vy * TILE + TILE - ih;      // 底对齐格底
         ctx.drawImage(this.itemSheet, sx, sy, TILE, ih, dx, dy, TILE, ih);
+        // 0-Z97：标本先把怪物贴图叠进箱内，再把箱体图标盖回去（源码 33822-33977）
+        if ((gid | 0) === 531 && (it.f[22] | 0) > 0) {
+          this.drawSpecimenSprite(ctx, it, dx, dy, TILE, ih);
+          ctx.drawImage(this.itemSheet, sx, sy, TILE, ih, dx, dy, TILE, ih);
+        }
         const n = (gid === 363) ? 1 : (it.f[0] | 0);
         if (n > 1) {
           ctx.save();
@@ -1895,9 +1900,15 @@
           : `${shopBuy ? '购买物品' : '出售物品'}（${Elona.Shop ? Elona.Shop.roleName(shopSess.role) : '商店'}）`)
         : UI.invMode === 'picker'
           ? ((UI.invPicker && UI.invPicker.title) || '选择物品')
-          : (IC && UI.invMode === 'use')
-            ? IC.pickTitle(useCmd || 14)
-            : (INV_TITLE[UI.invMode] || 'Items');
+          : UI.invMode === 'exchange'
+            // 0-Z96：截图「渡すアイテムの選択 / もらうアイテムの選択」
+            ? ((UI.invExchange && UI.invExchange.tab === 'take') ? '收下物品' : '交出物品')
+            : UI.invMode === 'container'
+              // 0-Z95：对应截图「取るアイテムの選択 / 入れるアイテムの選択」
+              ? ((UI.invContainer && UI.invContainer.tab === 'put') ? '存入物品' : '取出物品')
+              : (IC && UI.invMode === 'use')
+                ? IC.pickTitle(useCmd || 14)
+                : (INV_TITLE[UI.invMode] || 'Items');
       const pages = Math.max(1, Math.ceil(rows.length / INV_ROWS));
       let sel = UI.invSel | 0;
       if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
@@ -1950,6 +1961,62 @@
         ctx.font = K.FONT(10);
         ctx.fillStyle = '#cfc3b2';
         ctx.fillText('Tab[切换买卖]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
+        ctx.restore();
+      }
+      // 0-Z95：容器存取窗顶部标签「取出 / 存入」（截图的 取る / 入れる，
+      //   提示 7,9,Tab 切换菜单）。选中页高亮，与商店买卖切换条同一套画法。
+      if (UI.invMode === 'container') {
+        const cTab = (UI.invContainer && UI.invContainer.tab) || 'take';
+        const tabs = [['取出', cTab === 'take'], ['存入', cTab === 'put']];
+        const tw = 64, th = 22, ty = INV_Y - 30;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let ti = 0; ti < tabs.length; ti++) {
+          const tx = INV_X + 34 + ti * tw;
+          const [lbl, on] = tabs[ti];
+          ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
+          ctx.fillRect(tx, ty, tw - 4, th);
+          ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 5, th - 1);
+          ctx.font = K.FONT(11);
+          K.btext(ctx, lbl, tx + (tw - 4) / 2, ty + th / 2, on ? '#2a2010' : '#d9d2c4', K.FONT(11));
+        }
+        ctx.textAlign = 'left';
+        ctx.font = K.FONT(10);
+        ctx.fillStyle = '#cfc3b2';
+        ctx.fillText('7/9/Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
+        ctx.restore();
+      }
+      // 0-Z96：同伴交出 / 收下窗顶部标签（截图的 渡す / もらう）
+      if (UI.invMode === 'exchange') {
+        const ex = UI.invExchange || {};
+        const isTake = ex.tab === 'take';
+        const tabs = (ex.allowTake === false)
+          ? [['交出', true]]
+          : [['交出', !isTake], ['收下', isTake]];
+        const tw = 64, th = 22, ty = INV_Y - 30;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let ti = 0; ti < tabs.length; ti++) {
+          const tx = INV_X + 34 + ti * tw;
+          const [lbl, on] = tabs[ti];
+          ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
+          ctx.fillRect(tx, ty, tw - 4, th);
+          ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 5, th - 1);
+          ctx.font = K.FONT(11);
+          K.btext(ctx, lbl, tx + (tw - 4) / 2, ty + th / 2, on ? '#2a2010' : '#d9d2c4', K.FONT(11));
+        }
+        ctx.textAlign = 'left';
+        ctx.font = K.FONT(10);
+        ctx.fillStyle = '#cfc3b2';
+        if (ex.allowTake !== false) {
+          ctx.fillText('7/9/Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
+        }
         ctx.restore();
       }
 
@@ -2062,6 +2129,12 @@
               ctx.imageSmoothingEnabled = true;
               ctx.imageSmoothingQuality = 'high';
               ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
+              // 0-Z97：标本叠加怪物贴图后再盖上箱体（源码 33822-33977）
+              const rowIt = (row && typeof row === 'object') ? (row.f ? row : row.item) : null;
+              if (g === 531 && rowIt && (rowIt.f[22] | 0) > 0) {
+                this.drawSpecimenSprite(ctx, rowIt, INV_X + 19, rowY - 9, 36, 36);
+                ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
+              }
               ctx.imageSmoothingEnabled = sm;
             }
           }
@@ -2092,7 +2165,15 @@
       // 底部：总重 + 页码（display_note / showscroll）
       const p = game.player;
       let total = 0;
-      for (const it of p.inv) if (it) total += (it.f[7] | 0) * (it.f[0] | 0);
+      if (UI.invMode === 'container' || UI.invMode === 'exchange') {
+        // 0-Z95 / 0-Z96：容器 / 同伴交换窗统计的是**当前列表**的重量
+        for (const r0 of rows) {
+          const it = (r0 && typeof r0 === 'object' && r0.item && !r0.f) ? r0.item : r0;
+          if (it && it.f) total += (it.f[7] | 0) * (it.f[0] | 0);
+        }
+      } else {
+        for (const it of p.inv) if (it) total += (it.f[7] | 0) * (it.f[0] | 0);
+      }
       const maxW = p.get(44) | 0;
       const cargo = game.getV65 ? (game.getV65(80) | 0) : 0;
       const cargoMax = game.getV65 ? (game.getV65(82) | 0) : 0;
@@ -2113,12 +2194,22 @@
       const hint = isShop
         ? (medalShop
           ? '↑↓[选择]  ←→[翻页]  Enter[兑换1]  Shift+Enter[兑换5]  x[知识]  Esc[关闭]'
-          : '↑↓[选择]  ←→[翻页]  Tab[买卖]  Enter[交易1]  Shift+Enter[×5]  i[投资]  r[刷新]  x[知识]  Esc[关闭]')
+          : '↑↓[选择]  ←→[翻页]  Tab[买卖]  Enter[交易1]  Shift+Enter[×5]  r[刷新]  x[知识]  Esc[关闭]')
         : (UI.invMode === 'picker')
           ? '↑↓[选择]  Enter[决定]  Esc[取消]'
-          : (UI.invMode === 'bag')
-            ? '↑↓[选择]  x[知识]  z[情报切换]  *[保持]  Enter[决定]  Esc[关闭]'
-            : '↑↓[选择]  x[知识]  z[切换]  Enter[决定]  Esc[关闭]';
+          : (UI.invMode === 'container')
+            ? ((UI.invContainer && UI.invContainer.tab === 'put')
+              ? '↑↓[选择]  Tab[取出]  Enter[存入]  x[知识]  Esc[关闭]'
+              : '↑↓[选择]  Tab[存入]  Enter[取出]  x[知识]  Esc[关闭]')
+            : (UI.invMode === 'exchange')
+              ? ((UI.invExchange && UI.invExchange.tab === 'take')
+                ? '↑↓[选择]  Tab[交出]  Enter[收下]  x[知识]  Esc[关闭]'
+                : ((UI.invExchange && UI.invExchange.allowTake === false)
+                  ? '↑↓[选择]  Enter[交出]  x[知识]  Esc[关闭]'
+                  : '↑↓[选择]  Tab[收下]  Enter[交出]  x[知识]  Esc[关闭]'))
+              : (UI.invMode === 'bag')
+              ? '↑↓[选择]  x[知识]  z[情报切换]  *[保持]  Enter[决定]  Esc[关闭]'
+              : '↑↓[选择]  x[知识]  z[切换]  Enter[决定]  Esc[关闭]';
       ctx.fillText(hint, INV_X + 30, INV_Y + 386);
       const pageText = `Page.${page + 1}/${pages}`;
       ctx.textAlign = 'right';
@@ -2497,6 +2588,33 @@
       }
       if (raw >= 694 && raw <= 724) return raw;
       return (raw % 1000) + css * 1000;
+    }
+
+    /**
+     * 0-Z97：标本（物品 503 / 图标 531）的贴图叠加 —— 源码 33822-33977。
+     *   原版把怪物贴图（gcopy 5，取自 `var_597` 的角色图）画进标本箱内，
+     *   再用箱体图标盖一层。这里用 f[22]（222867：graphic%1000 + css*1000）取怪物贴图。
+     */
+    drawSpecimenSprite(ctx, item, dx, dy, w, h) {
+      if (!item || !item.f || (item.f[22] | 0) <= 0) return false;
+      const sheet = this.sheets && this.sheets.character;
+      if (!sheet) return false;
+      const f22 = item.f[22] | 0;
+      const raw = f22 % 1000, css = Math.floor(f22 / 1000);
+      if (raw <= 0) return false;
+      const idx = (raw >= 694 && raw <= 724) ? raw : raw + css * 1000;
+      const bx = dx + w * 0.12, by = dy + h * 0.10;
+      const bw = w * 0.76, bh = h * 0.72;
+      // 怪物贴图按正方形缩放，避免非等比拉伸
+      const s = Math.min(bw, bh);
+      const ix = bx + (bw - s) / 2, iy = by + (bh - s) / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bx, by, bw, bh);
+      ctx.clip();
+      this.drawCharaSprite(ctx, sheet, idx, ix, iy, s, s);
+      ctx.restore();
+      return true;
     }
 
     drawTile(sheet, tileId, dx, dy) {

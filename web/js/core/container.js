@@ -64,6 +64,31 @@
     return isContainer(it.id);
   }
 
+  /**
+   * 「会打开道具列表窗」的容器 id（344802 的 f[9]!=0 分支）。
+   *
+   * 源码判据是 `var_99(9)`（f[9]）非 0 —— 内容物存在 `tmp/shop<f[9]>.s2` 里。
+   * f[9] 只在生成物品时对下面这些 id 赋值（224735-224786）：
+   *   641 クーラーボックス、510 形見のカバン、561 店の金庫、547 給料箱、
+   *   579 冷蔵庫、991 / 100 / 124 / 773 / 318 / 151 / 78（不在 22 种 72000 容器内）。
+   * 另外 361 商人的提包（344754）、560 主の納入箱（var_486=24）、
+   * 616 納税箱（var_486=24）也各自打开窗口。
+   *
+   * 其余 72000 容器（宝箱 239/240、金庫 241、落とし物 283/284、素材箱 394、
+   * ガシャポン 415/416、小宝くじ箱 734、お年玉 744/752、カードパック 784、
+   * 茶封筒 1105、巨人の足枷 600）在 f[9]==0 时走 344908 以后的分支：
+   * 先开锁（344911-344934），再直接生成/取出内容，不弹道具列表。
+   */
+  const STORAGE_IDS = new Set([361, 510, 547, 560, 561, 579, 616, 641]);
+
+  /** 是否是「宝箱类」：选中后直接开锁/开箱，不打开道具列表窗 */
+  function isChest(it) {
+    if (!it) return false;
+    if ((it.f[19] | 0) === 74) return false;    // 书架类走列表窗
+    if (!isContainer(it.id)) return false;
+    return !STORAGE_IDS.has(it.id | 0);
+  }
+
   /** 取内容物数组（懒创建） */
   function contents(it) {
     if (!it) return [];
@@ -214,6 +239,14 @@
     if (!x || (x.f[0] | 0) <= 0) return { ok: false, message: '那一格是空的。' };
     if (x === it) return { ok: false, message: '不能把容器放进它自己。' };
     if (x.eqSlot >= 0) return { ok: false, message: '装备中的物品不能放进容器。' };
+    // 0-Z96 / 296726-296727：原版「放入」窗（var_486 == 24）先按
+    //   `refitem(id,5) == 72000` 过滤掉所有容器，容器不能塞进容器。
+    if (isContainer(x.id)) return { ok: false, message: '不能把容器放进容器里。' };
+    // 344754 / 297569：商人的提包（361）与形見のカバン（510）只能取、不能放 ——
+    //   它们的内容物各有独立载体（抢来的商品 / 遗产记录），塞进去会下次打开时消失。
+    if ((it.id | 0) === 361 || (it.id | 0) === 510) {
+      return { ok: false, message: '不能把东西放进这个容器。' };
+    }
     // 0-FZ / 344804+344893-344903：641 小冰箱的容量 = 地面物品总重量 + 2500
     const cap = capacityOf(g, it);
     if (cap > 0) {
@@ -273,8 +306,8 @@
   }
 
   Elona.Container = {
-    CONTAINER_CAT,
-    isContainer, canOpen, contents, weight, count, summary, capacityOf,
-    take, put, listContainers, blockedOnWorldMap, beforeOpen,
+    CONTAINER_CAT, STORAGE_IDS,
+    isContainer, canOpen, isChest, contents, weight, count, summary, capacityOf,
+    take, put, placeIntoInventory, listContainers, blockedOnWorldMap, beforeOpen,
   };
 })(window);

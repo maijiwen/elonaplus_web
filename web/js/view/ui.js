@@ -62,6 +62,19 @@
     invPicker: null,
     /** 0-Z94：丢弃列表的「连续放置」开关（源码 var_2263，299352-299381） */
     dropContinue: false,
+    /**
+     * 0-Z95：`o` 容器存取窗的状态（源码 *label_2824 的 var_486 == 22）：
+     *   { item: 容器物品实例, tab: 'take' | 'put' }。
+     *   take = 容器内物品（取出），put = 自己背包（存入），Tab / 7 / 9 切换。
+     */
+    invContainer: null,
+    _containerTurnPending: false,
+    /**
+     * 0-Z96：同伴「交出 / 收下物品」窗（源码 *label_2824 的 var_486 == 10 / 25）。
+     *   { npc, tab: 'give' | 'take', allowTake, onClose }。
+     *   give = 自己背包（交给同伴），take = 同伴背包（收下），Tab / 7 / 9 切换。
+     */
+    invExchange: null,
     /** 道具的知识窗（*label_2833）：正在看的物品 = var_579；null = 没开 */
     invInfo: null,
     invInfoPage: 0,
@@ -104,6 +117,10 @@
       this.invOpen = true;
       // 0-Z87：拾取列表的「关窗才结算回合」标记随新窗口重置
       this._pickupTurnPending = false;
+      // 0-Z95：容器存取窗同理；切到其它窗口时清掉容器引用
+      this._containerTurnPending = false;
+      if (mode !== 'container') this.invContainer = null;
+      if (mode !== 'exchange') this.invExchange = null;
       this.invalidateInventory();
     },
 
@@ -223,6 +240,69 @@
       this.openInventory(game, 'identify');
     },
 
+    /**
+     * 0-Z95：打开容器存取窗（对应截图里「取る / 入れる」双标签 + 物品列表）。
+     * 源码 344802-344832（f[9]!=0 分支 → var_486=22,2）、*label_2824。
+     * 原版还有 7/9/Tab 切换菜单，这里用 Tab / 7 / 9 在「取出」「存入」间切换。
+     */
+    openContainerWindow(game, it) {
+      if (!game || !it) return false;
+      this.openInventory(game, 'container');
+      this.invContainer = { item: it, tab: 'take' };
+      this.invSel = 0;
+      this.invalidateInventory();
+      return true;
+    },
+
+    /** 0-Z95：容器窗切换标签页（截图的 7,9,Tab 菜单切换） */
+    toggleContainerTab() {
+      const c = this.invContainer;
+      if (!c) return false;
+      c.tab = (c.tab === 'take') ? 'put' : 'take';
+      this.invSel = 0;
+      this.invalidateInventory();
+      return true;
+    },
+
+    /**
+     * 0-Z96：打开同伴「交出 / 收下物品」窗（源码 *label_2820 → var_486 = 10，
+     *   var_553 的 10 / 25 标签组；Tab 在「交出」「收下」间切换）。
+     *   与容器窗共用同一套 Canvas 列表外观。
+     * @param {object} game
+     * @param {object} npc   对话对象
+     * @param {boolean} allowTake 是否允许「收下」（只有同伴 / 队友为 true）
+     */
+    openExchangeWindow(game, npc, allowTake) {
+      if (!game || !npc) return false;
+      this.openInventory(game, 'exchange');
+      this.invExchange = {
+        npc,
+        tab: 'give',
+        allowTake: allowTake !== false,
+        // 关窗回到 NPC 操作菜单（原版 Esc 回 *label_3031 的对话菜单）
+        onClose: () => {
+          if (this.npcOpen && this.npcTarget) this.openActionMenu(game, this.npcTarget);
+        },
+      };
+      this.invSel = 0;
+      this.invalidateInventory();
+      return true;
+    },
+
+    /** 0-Z96：交出 ↔ 收下切换（7 / 9 / Tab） */
+    toggleExchangeTab() {
+      const ex = this.invExchange;
+      if (!ex) return false;
+      if (ex.allowTake === false) {
+        this.pushMessage('对方没有可以让你收下的物品。');
+        return false;
+      }
+      ex.tab = (ex.tab === 'take') ? 'give' : 'take';
+      this.invSel = 0;
+      this.invalidateInventory();
+      return true;
+    },
+
     closeInventory() {
       // 源码 605336-605339（*label_4363）：装备窗里换过装备会置 var_65(808)，
       //   **关闭窗口时**才播「装備を変更した。」并 goto *label_4358 —— 一次开窗只消耗 1 回合。
@@ -240,19 +320,30 @@
         this._pickupTurnPending = false;
         if (g && g.endTurn && g.state === Elona.Game.STATE.PLAY) g.endTurn();
       }
+      // 0-Z95：容器存取窗里取 / 放过东西 → 关窗时统一结算一次回合
+      //   （同 *label_2824：窗口内连续存取不消耗回合，退出时才 goto *label_4358）
+      if (this._containerTurnPending) {
+        this._containerTurnPending = false;
+        if (g && g.endTurn && g.state === Elona.Game.STATE.PLAY) g.endTurn();
+      }
       if (this.invMode === 'shop' && Elona.Shop && g) {
         Elona.Shop.close(g);
       }
       const cancelPicker = (this.invMode === 'picker' && this.invPicker
         && !this.invPicker.done) ? this.invPicker.onCancel : null;
+      const exAfter = this.invExchange;
       this.invOpen = false;
       this.invMode = 'bag';
       this.equipSlotN = -1;
       this.invInfo = null;
       this.invInfoPage = 0;
       this.invPicker = null;
+      this.invContainer = null;
+      this.invExchange = null;
       this._invRows = null;
       if (typeof cancelPicker === 'function') cancelPicker();
+      // 0-Z96：同伴交出/收下窗关闭后回到 NPC 操作菜单
+      if (exAfter && typeof exAfter.onClose === 'function') exAfter.onClose();
     },
 
     // ---------- 道具的知识窗（*label_2833 300264-300330） ----------
@@ -365,6 +456,41 @@
           else if (it._worldId) continue;
           if ((it.f[5] | 0) !== gpx || (it.f[6] | 0) !== gpy) continue;
           rows.push(it);
+        }
+      } else if (this.invMode === 'container') {
+        // 0-Z95：容器存取（*label_2824 的 var_486 == 22）
+        //   take = 容器内容物；put = 自己背包（排除装备中的与容器本身）
+        const c = this.invContainer;
+        const C = Elona.Container;
+        if (c && c.item && c.tab === 'put') {
+          for (const it of (game.player.inv || [])) {
+            if (!it || (it.f[0] | 0) <= 0) continue;
+            if (it.eqSlot >= 0) continue;
+            if (it === c.item) continue;
+            // 0-Z96 / 296726-296727：容器不能放进容器
+            if (C && C.isContainer && C.isContainer(it)) continue;
+            rows.push(it);
+          }
+        } else if (c && c.item && C) {
+          for (const it of C.contents(c.item)) {
+            if (it && (it.f[0] | 0) > 0) rows.push(it);
+          }
+        }
+      } else if (this.invMode === 'exchange') {
+        // 0-Z96：同伴交出 / 收下（*label_2824 的 var_486 == 10 / 25）
+        //   give = 自己背包（装备中的不列），take = 同伴背包
+        const ex = this.invExchange;
+        const npc = ex && ex.npc;
+        if (npc && ex.tab === 'take') {
+          for (const it of (npc.inv || [])) {
+            if (it && (it.f[0] | 0) > 0) rows.push(it);
+          }
+        } else if (npc) {
+          for (const it of (game.player.inv || [])) {
+            if (!it || (it.f[0] | 0) <= 0) continue;
+            if (it.eqSlot >= 0 || (it.f[18] | 0)) continue;
+            rows.push(it);
+          }
         }
       } else if (this.invMode === 'equip') {
         // 装备窗本身画的是部位表（renderer.drawEquipWindow），不是物品列表
@@ -589,6 +715,46 @@
         this.closeInventory();          // 取空 → 关闭并结算这一回合
         return;
       }
+      // 0-Z95：容器存取窗 —— 回车 = 取出 / 存入当前行，窗口保持打开；
+      //   回合在关窗时统一结算（同 *label_2824）。
+      if (this.invMode === 'container') {
+        const c = this.invContainer;
+        const C = Elona.Container;
+        if (!c || !c.item || !C) { this.closeInventory(); return; }
+        let r = null;
+        if (c.tab === 'put') {
+          const idx = (game.player.inv || []).indexOf(row);
+          if (idx >= 0) r = C.put(game, c.item, idx);
+        } else {
+          const idx = C.contents(c.item).indexOf(row);
+          if (idx >= 0) r = C.take(game, c.item, idx);
+        }
+        if (r && r.message) this.pushMessage(r.message);
+        if (!r || !r.ok) return;
+        this._containerTurnPending = true;
+        this.invalidateInventory();
+        const left = this.inventoryRows(game);
+        this.invSel = Math.max(0, Math.min(this.invSel | 0, Math.max(0, left.length - 1)));
+        return;
+      }
+      // 0-Z96：同伴交出 / 收下窗 —— 回车 = 交出 / 收下当前行，窗口保持打开
+      if (this.invMode === 'exchange') {
+        const ex = this.invExchange;
+        if (!ex || !ex.npc) { this.closeInventory(); return; }
+        let r = null;
+        if (ex.tab === 'take') {
+          const idx = (ex.npc.inv || []).indexOf(row);
+          if (idx >= 0) r = Elona.NPC.perform(game, ex.npc, 'take', idx);
+        } else {
+          const idx = (game.player.inv || []).indexOf(row);
+          if (idx >= 0) r = Elona.NPC.perform(game, ex.npc, 'give', idx);
+        }
+        if (r && r.message) this.pushMessage(r.message);
+        this.invalidateInventory();
+        const left = this.inventoryRows(game);
+        this.invSel = Math.max(0, Math.min(this.invSel | 0, Math.max(0, left.length - 1)));
+        return;
+      }
       if (this.invMode === 'spell') {
         const r = game.castPlayerSpell(row);
         // 【A115】方向系（`var_938 == 8000`）法术：源码 315663-315707 先
@@ -741,9 +907,10 @@
           return;
         }
         // 书架 → 容器窗口（*label_3016 effect 74，356065-356088）
+        // 0-Z95：宝箱类（734 等）直接开锁，其余容器走双标签列表窗
         if (r && r.action === 'container' && Elona.Panels) {
           this.closeInventory();
-          Elona.Panels.openContainerPanel(game, r.item);
+          Elona.Panels.openContainerByItem(game, r.item);
           return;
         }
         // 坐具 → 坐下菜单（*label_3016 effect 44，349999-350071）
@@ -1142,7 +1309,7 @@
 
     /**
      * 打开商店窗口（0-Z92：参照 x 键物品列表重做为 640×432 Canvas 窗口）。
-     * @param {string} [mode] 'buy'（默认）/ 'sell' / 'invest'（0-BX：从 NPC 菜单进入）
+     * @param {string} [mode] 'buy'（默认）/ 'sell'
      */
     openShop(game, keeper, mode) {
       if (!Elona.Shop) return;
@@ -1154,7 +1321,6 @@
       this.shopSel = -1;
       this.shopPage = 0;
       this.shopCursor = 0;
-      if (mode === 'invest' && !medalShop) this.pushMessage('按 i 进行小额投资，Shift+i 投资 50 规模。');
       const shopPanel = this.el('shop');
       if (shopPanel) shopPanel.classList.add('hidden');
       this.invOpen = true;
@@ -1211,24 +1377,6 @@
       this.shopSel = -1;
       this.pushMessage('店家重新整理了货架。');
       this.renderShop(game);
-    },
-
-    /** 商店投资（kind=1 小额，kind=2 +50 规模） */
-    shopInvest(game, kind) {
-      const s = game && game.shopSession;
-      if (!s || !Elona.Shop) return;
-      if ((s.role | 0) === 1016) {
-        this.pushMessage('这里只接受小奖章交换，无法投资。');
-        return;
-      }
-      const r = Elona.Shop.invest(game, s.keeper, game.player, kind || 1);
-      if (r.ok) {
-        this.pushMessage(`投资了 ${r.cost} gp，店等级提升到 ${r.rank}。`);
-        this.invSel = 0;
-        this.renderShop(game);
-      } else {
-        this.pushMessage(r.reason === 'money' ? `金币不足（需要 ${r.cost} gp）。` : '投资失败。');
-      }
     },
 
     /** 键盘 ↑↓：在整个商品表里循环移动 */
@@ -1755,10 +1903,12 @@
           if (game.attackTarget) game.attackTarget(npc);
           return;
 
-        // 2 / 4 何かを渡す（4 是「渡す/もらう」，本项目只有交出侧）
+        // 2 / 4 何かを渡す（4 是「渡す/もらう」；0-Z96 起都用同一套双标签道具窗）
         case 2:
+          this.openExchangeWindow(game, npc, false);
+          return;
         case 4:
-          this.renderGiveList(game);
+          this.openExchangeWindow(game, npc, true);
           return;
 
         // 3 名前をつける → *label_2750（改名窗关闭后回操作弹窗）
@@ -2304,7 +2454,8 @@
             this.renderPickList(game, 'reserve-book', '预订哪本魔法书（下次盘点进货）', entries);
             return;
           }
-          if (s.id === 'give') { this.renderGiveList(game); return; }
+          // 0-Z96：「给予物品」也走双标签道具窗（非同伴只开「交出」页）
+          if (s.id === 'give') { this.openExchangeWindow(game, npc, false); return; }
           // 0-CM：万圣节 Trick-or-Treat —— 先弹菜单（事件 1025）
           if (s.id === 'trick-or-treat') {
             const tr = Elona.NPC.perform(game, npc, 'trick-or-treat');
@@ -2389,6 +2540,27 @@
             if (r.message) this.pushMessage(r.message);
             this.closeNPC();
             Elona.StoryWarp.caravanTravel(game, r.dest).catch(() => { });
+            return;
+          }
+          // 0-Z97 / 源码 *label_3066（425236-425316）：店主报价后给出两个投资档位。
+          //   买不起的档位不显示（对应 425239 / 425244 的持金判定）。
+          if (r.action === 'invest-menu') {
+            const S = Elona.Shop;
+            const p = game.player;
+            const gold = p.get(30) | 0;
+            const cost1 = S.investValue(game, r.keeper, p, 1);
+            const cost2 = S.investValue(game, r.keeper, p, 20);
+            const entries = [];
+            if (gold >= cost1) entries.push({ label: `投资（${cost1} gold）`, meta: '店规模 +2~+3', arg: 1 });
+            if (gold >= cost2) entries.push({ label: `50 规模投资（${cost2} gold）`, meta: '店规模 +50', arg: 2 });
+            entries.push({ label: '取消', arg: 0 });
+            this.renderPickList(game, 'invest', r.message, entries, (kind) => {
+              if (!kind) { this.renderNPC(game); return; }
+              const res = Elona.NPC.perform(game, r.keeper, 'invest', kind);
+              this.pushMessage(res.message);
+              this.npcText = res.message;
+              this.renderNPC(game);
+            });
             return;
           }
           if (r.action === 'shop') {
@@ -2533,26 +2705,6 @@
       if (index < 0 || index >= services.length) return false;
       this.runNPCAction(this.npcGame, services[index]);
       return true;
-    },
-
-    /** 给予物品：列出背包物品（0-Z22：原版 label_3068 的对话内 a-p 菜单） */
-    renderGiveList(game) {
-      const inv = game.player.inv || [];
-      const entries = [];
-      for (let i = 0; i < inv.length; i++) {
-        const it = inv[i];
-        if (!it || (it.f[0] | 0) <= 0) continue;
-        const name = Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id);
-        if (it.eqSlot >= 0) continue;
-        entries.push({ label: name, meta: `×${it.f[0] | 0}`, arg: i });
-      }
-      if (!entries.length) { this.pushMessage('背包里没有可以给予的物品。'); return; }
-      this.showPickMenu(game, '给谁？选一件物品送出', entries, (idx) => {
-        const r = Elona.NPC.perform(game, this.npcTarget, 'give', idx);
-        this.pushMessage(r.message);
-        this.npcText = r.message;
-        this.renderNPC(game);
-      });
     },
 
     /**

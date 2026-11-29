@@ -714,7 +714,7 @@
      *   356076  按物品 id 指定内容编号 `var_99(9)`：100→10 / 124→11 / 773·318·151·78→12
      *   356085  `goto *label_2998` —— 打开容器（原版读 `tmp/shop<f9>.s2`）
      * 本项目由 `Container` 把内容物挂在物品实例上，因此这里只做前置判定与槽位写入，
-     * 真正的窗口由 `Panels.openContainerPanel()` 打开。
+     * 真正的窗口由 `Panels.openContainerByItem()` 打开。
      */
     shelfStart(g, it, o) {
       const onWorld = !!(g && (g.worldMap || (g.map && g.map.header && (g.map.header[6] | 0) === 1)));

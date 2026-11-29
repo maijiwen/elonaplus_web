@@ -50,6 +50,19 @@
     }
   }
 
+  /** map_randomtile id,pct —— 227972-228010：随机 W*H*pct/100 + 1 格写成 id */
+  function randomTile(g, cells, id, pct) {
+    const H = cells.length, W = cells[0].length;
+    const n = idiv(W * H * (pct | 0), 100) + 1;
+    for (let i = 0; i < n; i++) {
+      const x = R(g, W), y = R(g, H);
+      if (cells[y] && cells[y][x]) cells[y][x] = mk(id);
+    }
+  }
+
+  /** 原版 *label_2416 的作物表 var_1556（231376-231381） */
+  const FARM_CROPS = [180, 181, 197, 192, 183, 188, 200];
+
   /** 中央大厅 + 少量随机墙柱；返回入口/出口 */
   /**
    * 生成一片「开阔场地」。
@@ -128,24 +141,29 @@
    */
   function buildHunt(g, q) {
     const W = 28 + R(g, 6), H = 20 + R(g, 6);
-    // 231100-231111：全图铺符号 3（map_tileset(300) 下 → 可通行的岩地），
-    //   再随机把 W*H/30 格改成符号 1（var_1619 = 砖墙，阻挡）。
-    //   符号方向容易搞反：3 是**地面**、1 才是**障碍**。
-    const cells = blank(W, H, FLOOR);
+    // 231113-231116 map_tileset(300)：var_1618=475 / var_1619=475 / var_1620=0,6,6。
+    //   231100 全图写符号 3 → converttile 成 `0 + (rnd(6)==0)*rnd(6)`（草地 0，偶有 1..5 变体）；
+    //   231104-231108 随机 W*H/30 格写符号 1 → converttile 成 475（阻挡的深色灌木）。
+    const cells = blank(W, H, 0);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        cells[y][x] = mk(R(g, 6) === 0 ? R(g, 6) : 0);
+      }
+    }
     const wallCount = R(g, Math.max(1, Math.floor(W * H / 30)));
     for (let i = 0; i < wallCount; i++) {
       // 边界一圈不放障碍：保证玩家总能走到地图边缘离图（343336-343419）
       const x = 1 + R(g, Math.max(1, W - 2));
       const y = 1 + R(g, Math.max(1, H - 2));
       if (!cells[y] || !cells[y][x]) continue;
-      cells[y][x] = mk(WALL);
+      cells[y][x] = mk(475);
     }
     // 落点与出口：必须是可通行格
-    const list = floorCells(cells);
+    const list = floorCells(cells).filter((p) => (cells[p.y][p.x][0] | 0) !== 475);
     const entry = list[R(g, list.length)] || { x: 2, y: 2 };
     const exit = list[R(g, list.length)] || { x: 2, y: 2 };
-    cells[entry.y][entry.x] = mk(FLOOR);
-    cells[exit.y][exit.x] = mk(FLOOR);
+    cells[entry.y][entry.x] = mk(0);
+    cells[exit.y][exit.x] = mk(0);
 
     // 231118-231125：10 + rnd(6) 只随机怪
     const monsters = [];
@@ -160,8 +178,11 @@
     const itemN = 10 + R(g, 10);
     for (let i = 0; i < itemN; i++) items.push({ t638: 80000, x: 0, y: 0 });
 
+    const header = headerFor(W, H, entry, exit);
+    header[12] = 300;                        // 230805：var_126(12)=300
+    header[14] = 2;                          // 230809：室外
     return {
-      json: { name: '战场', width: W, height: H, tileset: 1, header: headerFor(W, H, entry, exit), cells, objects: [] },
+      json: { name: '战场', width: W, height: H, tileset: 1, header, cells, objects: [] },
       entry, exit, monsters, npcs: [], items, traps: [],
     };
   }
@@ -198,37 +219,75 @@
    */
   function buildFarm(g, q) {
     const W = 58 + R(g, 16), H = 50 + R(g, 16);
-    const cells = blank(W, H, GRASS);
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) cells[y][x] = mk(R(g, 5) === 0 ? DIRT : GRASS);
+    const snow = (q.mapId | 0) === 33;                  // 231303：var_65(66)==33 → tileset 13
+    // 231304-231312：var_1618 = 0（草地）/ 45（雪地），整片铺满
+    const cells = blank(W, H, snow ? 45 : 0);
+    // 231314-231331：map_randomtile 装饰（converttile 后 1→462 石、3→13 土、4→0 草）
+    if (snow) {
+      randomTile(g, cells, 46, 2); randomTile(g, cells, 47, 2);
+      randomTile(g, cells, 48, 3); randomTile(g, cells, 49, 2);
+      randomTile(g, cells, 50, 2); randomTile(g, cells, 51, 3);
+      randomTile(g, cells, 52, 2);
+    } else {
+      randomTile(g, cells, 9, 10); randomTile(g, cells, 10, 10);
+      randomTile(g, cells, 0, 30); randomTile(g, cells, 462, 4);   // 符号 1 → 462
+      randomTile(g, cells, 0, 2); randomTile(g, cells, 13, 2);     // 符号 4→0、3→13
+      randomTile(g, cells, 0, 2); randomTile(g, cells, 5, 2);
     }
-    const entry = { x: 2, y: 2 };
-    const exit = { x: W - 3, y: H - 3 };
-    const list = floorCells(cells);
+    // 231333-231384：30 块田（var_1663 = 30/31，城镇 33 为 53/54）+ 10% 概率的作物
     const items = [];
-    // 作物：原版 30 块田；这里按目标重量铺足（含堆叠），保证可达标
-    const stack = 1 + Math.min(4, Math.floor((q.targetData | 0) / 50000));
-    let totalWeight = 0;
-    for (let i = 0; i < 300 && totalWeight < (q.targetData | 0) * 1.2; i++) {
-      const p = list[R(g, list.length)];
-      const id = FOOD_IDS[R(g, FOOD_IDS.length)];
-      if (!Elona.ItemDB) break;
-      const it = Elona.ItemDB.createItem(id, stack);
-      if (!it) continue;
-      it.f[5] = p.x; it.f[6] = p.y;
-      it.f[21] = 4;                       // 原版「未收获作物」标记
-      totalWeight += (it.f[7] | 0) * (it.f[0] | 0);
-      items.push(it);
+    const occupied = new Set();                         // var_704(x,y,4)：已有地面物品
+    for (let n = 0; n < 30; n++) {
+      const pw = R(g, 5) + 5, ph = R(g, 4) + 4;
+      const x0 = R(g, W), y0 = R(g, H);
+      const plotTile = snow ? (R(g, 2) ? 53 : 54) : (R(g, 2) ? 30 : 31);
+      // var_1756 = limit(dist(左上, 地图中心)/8, 0, 8)：越靠中心品质越高
+      const qBase = Math.max(0, Math.min(8,
+        idiv(Math.floor(Math.hypot(x0 - W / 2, y0 - H / 2)), 8)));
+      const plotCrop = FARM_CROPS[R(g, FARM_CROPS.length)];
+      for (let y = y0; y < y0 + ph && y < H; y++) {
+        for (let x = x0; x < x0 + pw && x < W; x++) {
+          cells[y][x] = mk(plotTile);
+          if (R(g, 10) !== 0 || occupied.has(x + ',' + y) || !Elona.ItemDB) continue;
+          const cid = R(g, 4) ? plotCrop : FARM_CROPS[R(g, FARM_CROPS.length)];
+          const it = Elona.ItemDB.createItem(cid, 1);
+          if (!it) continue;
+          it.f[5] = x; it.f[6] = y;
+          it.f[21] = 4;                                // 未收获作物
+          // 231379-231382：品质 limit(var_1756 + rnd(rnd(4)+1), 0, 9)，重量按 (80+q²*100)%
+          const q2 = Math.min(9, qBase + R(g, R(g, 4) + 1));
+          it.f[7] = idiv((it.f[7] | 0) * (80 + q2 * q2 * 100), 100);
+          it.f[23] = q2;
+          occupied.add(x + ',' + y);
+          items.push(it);
+        }
+      }
     }
-    // 少量随机怪物（原版 30 只）
+    // 231386-231422：70 + rnd(20) 个 80000 类物品；1/8 概率改为草丛 feat（var_1624 = 242）
+    const itemN = 70 + R(g, 20);
+    for (let i = 0; i < itemN; i++) {
+      const x = R(g, W), y = R(g, H);
+      const t = cells[y][x][0] | 0;
+      if (t === 30 || t === 31 || t === 53 || t === 54) continue;
+      if (occupied.has(x + ',' + y)) continue;
+      if (R(g, 8) !== 0) items.push({ t638: 80000, x, y });
+      else cells[y][x][6] = 242;
+    }
+    const list = floorCells(cells);
+    const entry = list[R(g, list.length)] || { x: 2, y: 2 };
+    const exit = list[R(g, list.length)] || { x: W - 3, y: H - 3 };
+    // 231424-231427：30 只随机怪
     const monsters = [];
-    const spots = pickSpots(g, list, 12, [entry, exit]);
-    for (const s of spots) {
+    for (let i = 0; i < 30; i++) {
+      const p = list[R(g, list.length)];
       const id = monsterId(g, Math.max(1, q.difficulty | 0));
-      if (id) monsters.push({ id, level: Math.max(1, q.difficulty | 0), x: s.x, y: s.y });
+      if (id) monsters.push({ id, level: Math.max(1, q.difficulty | 0), x: p.x, y: p.y });
     }
+    const header = headerFor(W, H, entry, exit);
+    header[12] = snow ? 13 : 4;                 // 231297-231303
+    header[14] = 2;                             // 231297：室外
     return {
-      json: { name: '农田', width: W, height: H, tileset: 1, header: headerFor(W, H, entry, exit), cells, objects: [] },
+      json: { name: '街周辺の畑', width: W, height: H, tileset: 1, header, cells, objects: [] },
       entry, exit, monsters, npcs: [], items, traps: [], turns: 120,
     };
   }
@@ -478,9 +537,12 @@
       if (story >= 440 && R(g, 5) === 0) addFixed(711);              // 232112-232120
     }
 
+    // 227495-227501：var_126(12)=11 只是「调色板类型」；图块图形集仍是 var_126(2)=1。
+    const pheader = headerFor(W, H, entry, exit);
+    pheader[12] = 11;
     return {
-      json: { name: '派对会场', width: W, height: H, tileset: 11,
-        header: headerFor(W, H, entry, exit), cells, objects: [] },
+      json: { name: '派对会场', width: W, height: H, tileset: 1,
+        header: pheader, cells, objects: [] },
       entry, exit, monsters: [], npcs, items, traps: [], turns: 60,   // 231648 var_65(84)=60
     };
   }
@@ -493,18 +555,62 @@
    */
   function buildTrap(g, q) {
     const W = 65 + R(g, 16), H = 50 + R(g, 16);
-    const a = arena(g, W, H, GRASS, 0.03);
-    const list = floorCells(a.cells);
-    const subs = [7, 9, 15, 16, 23, 24, 25, 26, 27, 28];
-    const traps = [];
-    const count = Math.max(20, (q.targetData | 0) + 10);
-    const spots = pickSpots(g, list, count, [a.entry, a.exit]);
-    for (const s of spots) {
-      traps.push({ x: s.x, y: s.y, sub: subs[R(g, subs.length)] });
+    const snow = (q.mapId | 0) === 33;                  // var_65(66)==33 → tileset 13
+    const mine = (q.subtype | 0) !== 0;                 // var_434(4)：0 近町 / 非 0 地雷原
+    // 231143-231148：map_tileset 19（近町，38 褐土）/ 20（地雷原，23 沙地）/ 13（雪地 45）
+    const base = snow ? 45 : (mine ? 23 : 38);
+    const cells = blank(W, H, base);
+    // 231150-231195：随机装饰
+    if (snow) {
+      if (!mine) {
+        randomTile(g, cells, 56, 2); randomTile(g, cells, 57, 2);
+        randomTile(g, cells, 58, 3); randomTile(g, cells, 59, 3);
+      } else {
+        for (const id of [82, 83, 84, 85, 86, 87]) randomTile(g, cells, id, 2);
+      }
+    } else if (!mine) {
+      for (const id of [39, 40, 41, 42]) randomTile(g, cells, id, 3);
+    } else {
+      for (const id of [24, 25, 26, 27, 28]) randomTile(g, cells, id, 4);
     }
+    const list = floorCells(cells);
+    const entry = list[R(g, list.length)] || { x: 2, y: 2 };
+    const exit = list[R(g, list.length)] || { x: W - 3, y: H - 3 };
+    const diff = Math.max(1, q.difficulty | 0);
+    // 231199-231235：地雷原专属怪物 1097..1100（按难度阈值出）
+    const monsters = [];
+    const addMon = (id, lv) => {
+      const p = list[R(g, list.length)];
+      monsters.push({ id, level: lv, x: p.x, y: p.y });
+    };
+    if (mine) {
+      for (let i = 0, n = 2 + R(g, 2); i < n; i++) if (diff > 50) addMon(1100, diff * 2 + 30);
+      for (let i = 0, n = 2 + R(g, 3); i < n; i++) if (diff > 40) addMon(1099, diff * 2 + 20);
+      for (let i = 0, n = 2 + R(g, 4); i < n; i++) if (diff > 30) addMon(1098, diff * 2 + 10);
+      for (let i = 0, n = 2 + R(g, 5); i < n; i++) if (diff > 20) addMon(1097, diff * 2);
+    }
+    // 231237-231260：70 + rnd(20) 个 80000 类物品（1/8 概率）
+    const items = [];
+    for (let i = 0, n = 70 + R(g, 20); i < n; i++) {
+      if (R(g, 8) !== 0) items.push({ t638: 80000, x: 0, y: 0 });
+    }
+    // 231262-231274：难度 + 20 次、50% 概率的 59000 类物品
+    for (let i = 0, n = diff + 20; i < n; i++) {
+      if (R(g, 2) === 0) items.push({ t638: 59000, x: 0, y: 0 });
+    }
+    // 231275-231292：W*H/20 个陷阱；近町 9/16，地雷原 7/15（90% / 10%）
+    const traps = [];
+    for (let i = 0, n = idiv(W * H, 20); i < n; i++) {
+      const p = list[R(g, list.length)];
+      const sub = mine ? (R(g, 10) === 0 ? 15 : 7) : (R(g, 10) === 0 ? 16 : 9);
+      traps.push({ x: p.x, y: p.y, sub });
+    }
+    const header = headerFor(W, H, entry, exit);
+    header[12] = snow ? 13 : (mine ? 20 : 19);
+    header[14] = 2;
     return {
-      json: { name: '陷阱地带', width: W, height: H, tileset: 1, header: headerFor(W, H, a.entry, a.exit), cells: a.cells, objects: [] },
-      entry: a.entry, exit: a.exit, monsters: [], npcs: [], items: [], traps, turns: 500,
+      json: { name: '陷阱地带', width: W, height: H, tileset: 1, header, cells, objects: [] },
+      entry, exit, monsters, npcs: [], items, traps, turns: 500,
     };
   }
 

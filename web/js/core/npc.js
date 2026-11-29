@@ -1910,6 +1910,52 @@
       message: `你把 ${name} 交给了 ${npc.name}（好感度 ${npc.get(17) | 0}）。` };
   }
 
+  /**
+   * 「收下物品」（原版 *label_2824 的 var_486 == 25，299397-299460）。
+   *   列表显示同伴背包，确定后走 *label_2978 的取物流程：
+   *   · 装备中的物品先卸下（`charac_unequip`）
+   *   · 诅咒装备（f[17] < 0）取不下来
+   *   · 其余整件移入玩家背包
+   * @returns {{ok:boolean, reason?:string, message:string, item?:string}}
+   */
+  function take(g, player, npc, idx) {
+    const inv = (npc && npc.inv) || [];
+    const it = inv[idx | 0];
+    if (!it || (it.f[0] | 0) <= 0) {
+      return { ok: false, reason: 'no-item', message: '没有可以收下的物品。' };
+    }
+    const nm = Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id);
+    if ((it.eqSlot | 0) >= 0) {
+      if ((it.f[17] | 0) < 0) {
+        return { ok: false, reason: 'cursed',
+          message: `${npc.name} 装备着的 ${nm} 被诅咒了，取不下来。` };
+      }
+      // 299405：装备中的先卸下（槽位还原为空）
+      if (Elona.ItemDB && Elona.ItemDB.unequipItem) Elona.ItemDB.unequipItem(npc, idx | 0);
+      else it.eqSlot = -1;
+    }
+    // 341876-341893：金貨(54)/白金貨(55) 整疊收下；其余物品 341892 之后按 1 件处理
+    const id = it.id | 0;
+    const total = it.f[0] | 0;
+    const n = (id === 54 || id === 55) ? total : 1;
+    let got = it;
+    if (n < total) {
+      got = Elona.Item ? Elona.Item.fromJSON(it.toJSON()) : null;
+      if (!got) { got = it; }
+      else {
+        got.f[0] = n;
+        it.f[0] = total - n;
+      }
+    }
+    if (got === it) inv.splice(idx | 0, 1);
+    if (Elona.Container && Elona.Container.placeIntoInventory) {
+      Elona.Container.placeIntoInventory(player, got);
+    } else {
+      (player.inv || (player.inv = [])).push(got);
+    }
+    return { ok: true, item: nm,
+      message: `你从 ${npc.name} 那里收下了 ${nm} ×${n}。` };
+  }
   /** 情报屋（角色 8）：200 gold 出售当前委托/地下城情报 */
   const RUMORS = [
     '「听说镇子中央的掲示板上贴了不少委托。」',
@@ -2127,7 +2173,23 @@
       case 'shop': return { ok: true, action: 'shop', keeper: npc, message: '' };
       case 'shop-buy': return { ok: true, action: 'shop', shopMode: 'buy', keeper: npc, message: '' };
       case 'shop-sell': return { ok: true, action: 'shop', shopMode: 'sell', keeper: npc, message: '' };
-      case 'invest': return { ok: true, action: 'shop', shopMode: 'invest', keeper: npc, message: '' };
+      // 0-Z97 / 源码 415169-415172 + 425236-425316：投资是**对话选项**，
+      //   选中「想投资」后由店主报价，再给出「投资 / 50 规模投资 / 拒绝」三项。
+      case 'invest': {
+        if (arg === 1 || arg === 2) {
+          if (!Elona.Shop) return { ok: false, message: '商店模块未加载。' };
+          const r = Elona.Shop.invest(g, npc, player, arg | 0);
+          if (!r.ok) {
+            return { ok: false, message: r.reason === 'money'
+              ? `金币不足（需要 ${r.cost} gp）。` : '投资失败。' };
+          }
+          return { ok: true, invest: true,
+            message: `投资了 ${r.cost} gp，店规模提升到 ${r.rank}。` };
+        }
+        if (!Elona.Shop) return { ok: false, message: '商店模块未加载。' };
+        return { ok: true, action: 'invest-menu', keeper: npc,
+          message: `「想投资我的店吗？需要 ${Elona.Shop.investValue(g, npc, player, 1)} 金币，可以吗？」` };
+      }
       case 'potion-plug': {
         // 421798-421814：cbit(974) 为 0 → 「现在没有多余的」；
         //   否则给 `5 + limit(店等级,1,200)/10` 个瓶塞并清位
@@ -2170,6 +2232,8 @@
       case 'meal': return meal(g, npc, player);
       case 'drink': return drink(g, npc, player);
       case 'give': return give(g, player, npc, arg);
+      // 0-Z96：同伴「收下物品」（var_486 == 25）
+      case 'take': return take(g, player, npc, arg);
       case 'cuddle': return Elona.Love ? Elona.Love.cuddle(g, npc)
         : { ok: false, message: '恋爱模块未加载。' };
       case 'receive-material': {
@@ -2368,7 +2432,7 @@
   Elona.NPC = {
     ROLE_NAMES, SHOP_ROLES, loadTable, setSkillNames, setSkillShop, skillName,
     roleOf, roleName, isShop, services, actionMenu, talk, meal, drink, identify,
-    implevel, implevel2, impLabel, dialogInfo, faceMood, IMP_LABELS, modImp, give, intel,
+    implevel, implevel2, impLabel, dialogInfo, faceMood, IMP_LABELS, modImp, give, take, intel,
     // 0-Z27：兴趣（var_58(14)）读取与闲聊结算（414135-414153）
     interestOf, chatImp,
     trainableSkills, trainCost, train, heal, infoText, perform, aside,

@@ -1123,7 +1123,6 @@
     q.type = 0;
     q.progress = 0;
     q.refreshAt = nowH(g) + R(g, 4) * DAY_H;
-    if (g.clearQuestMapSnapshot) g.clearQuestMapSnapshot(q.id);
     return { failed: true, quest: q, type: type, clientName: client, messages };
   }
 
@@ -1289,7 +1288,6 @@
     q.type = 0;
     q.progress = 0;
     q.refreshAt = nowH(g) + R(g, 4) * DAY_H;
-    if (g.clearQuestMapSnapshot) g.clearQuestMapSnapshot(q.id);
     syncActive(g);
     return { ok: true, quest: q, gold: gold, platinum: plat, fame: fameGain,
       message: `${q.clientName} 的委托完成了！获得 ${gold} gold、${plat} 白金、${fameGain} 名声。有什么东西滚到了脚边。` };

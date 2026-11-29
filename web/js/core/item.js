@@ -219,19 +219,36 @@
     /** 去掉 ego/品质前缀后的本体名（原 instanceName 的逻辑） */
     _instanceBody(it, lang) {
       if (!it) return '';
-      // 卵(573)/乳(574)/フン(575)：名称 = 「<生物名>の<物品名>」（itemname 30198-30224）
-      if ((it.id | 0) === 573 || (it.id | 0) === 574 || (it.id | 0) === 575) {
+      // 0-Z97 / itemname 30189-30256（itemowner）：带「物种名」（f[23]）的派生物品。
+      //   源码条件 = f[23] != 0 且属于以下任一：
+      //     · 类别 57000（食物：尸体 204 / 卵 573…）或 62000（标本 503 / 卡片 504 / 皮 337…）
+      //     · 指定 id 574 奶 / 575 粪便 / 930 / 1214 黄金像 / 1248 袜子 / 1265 尸体部件
+      //   中文、日文：<物种名>的<物品名>（卡片另加 "No.<物种id> " 前缀，源码 30216）；
+      //   英文：<物品名> of <物种名>。源码 30219 还要求 f[21] != 4（未收获的田里作物
+      //   其 f[23] 是品质而非物种，不能拼物种名）；已烹饪（f[26]>0，如肉人偶 f[26]=10）
+      //   仍走后面的 foodname 分支显示料理名。
+      {
+        const iid = it.id | 0;
         const cid = it.f[23] | 0;
-        const base = this.name(it.id, lang);
-        if (cid > 0 && Elona.CharaFactory && Elona.CharaFactory.ref) {
-          const rec = Elona.CharaFactory.ref(cid);
-          const nm = rec ? pick3(rec.nameCh, rec.nameJp, rec.nameEn, lang) : '';
-          if (nm) {
-            if (lang === 'en') return `${base} of ${nm.toLowerCase()}`;
-            return lang === 'jp' ? `${nm}の${base}` : `${nm}的${base}`;
+        if (cid > 0 && (it.f[26] | 0) <= 0 && (it.f[21] | 0) !== 4) {
+          let cat = it.field657 | 0;
+          if (!cat) { try { cat = this.ref(iid, 5) | 0; } catch (e) { cat = 0; } }
+          if (cat === 57000 || cat === 62000
+            || [503, 504, 574, 575, 930, 1214, 1248, 1265].indexOf(iid) >= 0) {
+            const base = this.name(iid, lang);
+            let nm = '';
+            if (Elona.CharaFactory && Elona.CharaFactory.ref) {
+              const rec = Elona.CharaFactory.ref(cid);
+              nm = rec ? pick3(rec.nameCh, rec.nameJp, rec.nameEn, lang) : '';
+            }
+            if (nm) {
+              const no = (iid === 504) ? `No.${cid} ` : '';
+              if (lang === 'en') return `${no}${base} of ${nm.toLowerCase()}`;
+              return lang === 'jp' ? `${no}${nm}の${base}` : `${no}${nm}的${base}`;
+            }
+            return base;
           }
         }
-        return base;
       }
       // 暗の棺 (903)：名称后缀显示死灵种类（31085-31131）
       //   「闇の棺(猫ゾンビ)」；材质 12000..18000 时追加「-欺繕」

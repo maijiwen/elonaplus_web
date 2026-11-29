@@ -445,13 +445,14 @@
     );
     if (mapId !== 6 && job !== 20 && (dead.index | 0) >= 16) {
       // itemcreate -1, 504 / 503：指定物品 id（カード / 標本本体），不是类别随机
+      // 222867/222875：`var_58(7) \ 1000` 是**取余**，f[22] = 贴图序号 + 调色板*1000
       if (cardCond()) {
         const it = spawnItem(g, 504, x, y);
-        if (it) { it.f[22] = idiv(dead.get(7) | 0, 1000) + (dead.get(435) | 0) * 1000; it.f[23] = sp; }
+        if (it) { it.f[22] = ((dead.get(7) | 0) % 1000) + (dead.get(435) | 0) * 1000; it.f[23] = sp; }
       }
       if (v372 <= 0 && v386 === 0 && cardCond()) {
         const it = spawnItem(g, 503, x, y);
-        if (it) { it.f[22] = idiv(dead.get(7) | 0, 1000) + (dead.get(435) | 0) * 1000; it.f[23] = sp; }
+        if (it) { it.f[22] = ((dead.get(7) | 0) % 1000) + (dead.get(435) | 0) * 1000; it.f[23] = sp; }
       }
     }
 
@@ -499,8 +500,8 @@
             if (v132Is(g, 16, 74)) it.f[31] = 1;
           }
           remainMake(it, dead);
-          // 222921：源码取 var_58(7/435, var_244)（行动者），不是死者
-          it.f[22] = idiv(actor.get(7) | 0, 1000) + (actor.get(435) | 0) * 1000;
+          // 222921：源码取 var_58(7/435, var_244)（行动者），`\ 1000` = 取余
+          it.f[22] = ((actor.get(7) | 0) % 1000) + (actor.get(435) | 0) * 1000;
           it.f[23] = sp;
         }
       }

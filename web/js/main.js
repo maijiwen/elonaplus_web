@@ -1032,10 +1032,14 @@
         UI.closeInventory();
       } else if (mode === 'shop' && e.key === 'Tab') {
         e.preventDefault(); UI.toggleShopMode(game);
+      } else if (mode === 'container' && (e.key === 'Tab' || e.key === '7' || e.key === '9')) {
+        // 0-Z95：容器存取窗 —— 7 / 9 / Tab 在「取出」「存入」两个标签间切换（截图提示）
+        e.preventDefault(); UI.toggleContainerTab();
+      } else if (mode === 'exchange' && (e.key === 'Tab' || e.key === '7' || e.key === '9')) {
+        // 0-Z96：同伴交出 / 收下窗 —— 7 / 9 / Tab 在「交出」「收下」间切换
+        e.preventDefault(); UI.toggleExchangeTab();
       } else if (mode === 'shop' && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault(); UI.shopRefresh(game);
-      } else if (mode === 'shop' && (e.key === 'i' || e.key === 'I')) {
-        e.preventDefault(); UI.shopInvest(game, e.shiftKey ? 2 : 1);
       } else if (mode === 'shop' && (e.key === 'ArrowLeft' || e.key === '4')) {
         e.preventDefault(); UI.moveSelection(game, -16);
       } else if (mode === 'shop' && (e.key === 'ArrowRight' || e.key === '6')) {

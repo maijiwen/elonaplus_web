@@ -176,9 +176,6 @@
       this.activeQuests = [];          // status 1/3 的委托（上限 5，见 Quest.MAX_ACTIVE）
       this._questSeq = 0;
       this.questMap = null;            // 委托专用地图（原版 var_65(64)=13）
-      // 原版地图 13 的地面敌人/物品/地形在走出后又回来时不会重新生成
-      // （var_65(73) 只标记完成状态，地图内容留在原槽位里）。按 questId 存快照。
-      this.questMapSnapshots = {};
       // 0-HM：城镇子地图（map 5 sub 4「盗贼的巢穴」）的现场快照。
       //   源码 map_initcustom("sqRogue") 把敌人/物品写进 tmp/mdata_5_104.s2，
       //   出图再进来不会重新生成；此前 Web 每次 enterTownSubMap 都 loadMap +
@@ -754,7 +751,6 @@
       this.activeQuests = [];
       this._questSeq = 0;
       this.questMap = null;
-      this.questMapSnapshots = {};
       this.townSubMap = 0;
       this.townSubMapSnapshots = {};
       this.townPos = {};
@@ -2027,6 +2023,8 @@
       this.tickEncounterCancel();
       // 进入格子的地形特性 / 陷阱（*label_2911 的 306076+）
       this.onEnterCell(p, nx, ny);
+      // 0-Z96 / 343834-343848：踩到有物品的格子时在消息栏提示（*label_2992）
+      this.footItemNotice(p);
       this.endTurn();
       return true;
     }
@@ -2077,6 +2075,41 @@
         }
       }
       return r;
+    }
+
+    /**
+     * 0-Z96：踩到地面物品时的消息（原版 `*label_2992` 343834-343848）。
+     *   源码 `if ( var_704(x,y,4) != 0 )`：
+     *     · 未失明 → `txtitemoncell`：≤3 种时逐个报名字「Xが落ちている」，
+     *       >3 种时「ここには N 種類のアイテムがある」；
+     *     · 失明 → 「地面に何かがあるようだ」。
+     *   本项目只在普通地图上提示（世界地图的格子物品按 `_worldId` 区分）。
+     */
+    footItemNotice(p) {
+      if (!p || (p.index | 0) !== 0 || this.worldMap) return null;
+      if ((p.get(254) | 0) !== 0) return null;        // 343812：混乱时不提示
+      const items = [];
+      for (const it of (this.groundItems || [])) {
+        if (!it || (it.f[0] | 0) <= 0) continue;
+        if (it._worldId) continue;                     // 世界地图物品不参与本地图提示
+        if ((it.f[5] | 0) !== (p.x | 0) || (it.f[6] | 0) !== (p.y | 0)) continue;
+        items.push(it);
+      }
+      if (!items.length) return null;
+      const nm = (it) => (Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id));
+      let text;
+      if ((p.get(253) | 0) !== 0) {
+        // 343835-343837：失明时只能说「地面に何かがあるようだ」
+        text = '地面上好像有什么东西。';
+      } else if (items.length > 3) {
+        // 283003-283005「ここには N 種類のアイテムがある。」
+        text = `这里有 ${items.length} 种物品。`;
+      } else {
+        // 282101-282105「〈name〉が落ちている / がある。」
+        text = `${items.slice(0, 3).map(nm).join('、')}在这里。`;
+      }
+      this.log(text);
+      return text;
     }
 
     // ---------- 地形交互（Enter / Space） ----------
@@ -3465,14 +3498,15 @@
      * 进入委托专用地图 —— 对应原版 425158-425162（var_65(64)=13, var_1777=2）。
      * 地图内容由 core/questmap.js 按委托类型生成。
      */
-    async enterQuestMap(q, opts) {
+    async enterQuestMap(q) {
       if (this.transitioning || !q || !Elona.QuestMap) return false;
-      opts = opts || {};
       this.transitioning = true;
       try {
         if (!this.tileAttrs) this.tileAttrs = (await Elona.Data.tileAttributes()).tilesets;
         if (!Elona.ItemDB.data) await this.loadAllTables();
-        if (!opts.fromLoad && !this.questMap) {
+        // 委托地图是一次性的：离开时整张图就丢弃（见 leaveQuestMap），
+        // 再次进入会重新生成；因此这里只记录回城所需的来源地图与坐标。
+        if (!this.questMap) {
           this.stashPersistMapLive();
           const p = this.player;
           // 快照的「来源地图」必须是城镇；若当前不在城镇（例如刚从野外/世界地图回来），
@@ -3484,70 +3518,6 @@
             charas: this.charas.slice(), items: this.groundItems.slice(),
           };
         }
-        // 原版地图 13 不会因进出而刷新：已生成的敌人（含已击杀的空槽）、
-        // 地面物品与地形都留在同一张图上。这里按 questId 还原上次离图时的快照。
-        const snap = (!opts.fromLoad && this.questMapSnapshots)
-          ? this.questMapSnapshots[q.id | 0] : null;
-        if (snap && snap.map) {
-          this.worldMap = null;
-          this.stashGroundItems();
-          this.map = new Elona.GameMap(snap.map, this.tileAttrs);
-          this.mef = new Elona.Mef();
-          this.groundItems = (snap.items || []).map((o) => Elona.Item.fromJSON(o)).filter(Boolean);
-          // 旧版本（buildTown 返回 items: [] 时期）留下的快照里没有任何地面物品，
-          // 直接还原会让「市街地 / 盗贼巢穴」永远空无一物。这里按地图物件的
-          // `o[4] == 0` 重新实例化一次（与 loadMap / buildTown 同口径），
-          // 用 itemsReady 标记区分「真的被搬空了」与「旧快照没生成」。
-          if (!snap.itemsReady && !this.groundItems.length
-            && Elona.ItemDB && Elona.ItemDB.data && this.map && this.map.objects) {
-            // 快照里的 cell[4]（有物品）标记可能还是旧值，不能拿它当门禁，
-            // 改为「同一格只补一件」—— 与 loadMap 的 `cell[4] !== 0 → 跳过` 同效果。
-            const usedCells = new Set();
-            for (const o of this.map.objects) {
-              if (!o || (o[4] | 0) !== 0 || !(o[0] | 0)) continue;
-              const cx = o[1] | 0, cy = o[2] | 0;
-              if (!this.map.cell(cx, cy)) continue;
-              const ck = cx + ',' + cy;
-              if (usedCells.has(ck)) continue;
-              try {
-                const it = Elona.ItemDB.createItem(o[0] | 0, 1);
-                if (!it) continue;
-                if ((it.f[0] | 0) <= 0) it.f[0] = 1;
-                it.f[5] = cx; it.f[6] = cy; it.f[21] = o[3] | 0;
-                if ((o[3] | 0) >= 0) it.townOwned = true;
-                if (this.pushGroundItem(it)) { usedCells.add(ck); this.refreshGroundCell(cx, cy); }
-              } catch (_) { /* 单件失败不影响地图 */ }
-            }
-            if (this.groundItems.length) this.log('现场还散落着一些东西。');
-          }
-          this.resetCharasForMap();
-          for (const o of (snap.charas || [])) {
-            try {
-              const c = Elona.Chara.fromJSON(o);
-              if (!c) continue;
-              // 必须按 c.index 放回原槽位：check_quest / findcharaaz 都按
-              // 57..244 的槽位下标取值，若用 push 压成紧凑数组，
-              // 还原后所有委托敌人都落在数组前段，全灭判定会直接读不到。
-              const idx = c.index | 0;
-              if (idx > 0) this.charas[idx] = c;
-              else this.charas.push(c);
-            } catch (_) { /* 单个坏档角色忽略 */ }
-          }
-          this.player.x = snap.x | 0;
-          this.player.y = snap.y | 0;
-          this.syncCharaCells();
-          this.restoreParty();
-          this.questMap = Object.assign({}, snap.questMap);
-          this.syncQuestMapVars(q);
-          this.setV65(66, this.map.name);
-          this.setV65(20, 0);
-          this.dungeonDepth = 0;
-          this.setV65(22, 0);
-          if (this.onMapChange) this.onMapChange(this.map);
-          this.log('你回到了委托现场。');
-          return true;
-        }
-
         this.worldMap = null;          // 进入委托地图 = 离开世界地图
         const built = await this.buildQuestMapFor(q);
         if (!built) { this.transitioning = false; return false; }
@@ -3682,32 +3652,12 @@
       if (this.transitioning) return;
       this.transitioning = true;
       try {
-        // 保存委托现场（地图 13）的完整状态，下次进入时按 questId 还原。
-        const qm = this.questMap;
-        if (qm && (qm.questId | 0) && this.questMapSnapshots && this.map) {
-          this.questMapSnapshots[qm.questId | 0] = {
-            map: {
-              name: this.map.name, width: this.map.width, height: this.map.height,
-              tileset: this.map.tileset,
-              header: (this.map.header || []).slice(),
-              cells: (this.map.cells || []).map((row) => row.map((c) => c.slice())),
-              objects: (this.map.objects || []).slice(),
-            },
-            items: (this.groundItems || []).filter((it) => it && (it.f[0] | 0) > 0)
-              .map((it) => it.toJSON()),
-            // 标记「地面物品已按当前口径生成过」，用于区分旧版空快照（见 enterQuestMap）
-            itemsReady: 1,
-            // 只存任务地图的敌人；同伴由 restoreParty() 按队伍列表还原，
-            // 一并存会重复生成。
-            charas: (this.charas || []).filter((c) => c && (c.index | 0) >= 16
-              && (c.get(0) | 0) === 1 && (c.get(69) | 0) <= -1).map((c) => c.toJSON()),
-            x: this.player.x | 0, y: this.player.y | 0,
-            questMap: Object.assign({}, qm),
-          };
-        }
+        // 委托地图是一次性地图：离开即销毁整张图的数据，不写任何现场快照。
+        // 若玩家在委托图内存档，那份存档自带 mapJson / groundItems / 地图角色；
+        // 离开后再覆盖存档，旧委托图数据就随本次存档一起消失。
         const snap = this.townSnapshot;
-        await this.loadMap(snap ? snap.map : 'vernis');
-        if (snap) {
+        await this.loadMap(snap && snap.map ? snap.map : 'vernis');
+        if (snap && snap.charas) {
           this.charas = snap.charas;
           this.player = snap.charas[0];
           this.groundItems = snap.items;
@@ -3722,6 +3672,8 @@
           this.questMap = null;
           this.dungeonDepth = 0;
         } else {
+          // 从「在委托图内存的档」读回时，城镇快照只剩来源地图与坐标，
+          // 城镇角色/物品走正常的持久图恢复流程重建。
           this.resetCharasForMap();
           this.mef = new Elona.Mef();
           this.questMap = null;
@@ -3729,6 +3681,10 @@
           const restoredPersist = await this.restorePersistMapLive(this.getV65(20) | 0, this.getV65(22) | 0);
           if (!restoredPersist) this.populateTown();
           this.restoreParty();        // 0-DG：同伴随行
+          if (snap && snap.x !== undefined && this.map && this.map.walkable
+            && this.map.walkable(snap.x | 0, snap.y | 0)) {
+            this.player.x = snap.x | 0; this.player.y = snap.y | 0;
+          }
         }
         this.setV65(22, 0);
         // 离开地图 13 时清掉 gQuest（否则 check_quest 会在城镇里拿旧槽位判定完成）
@@ -4848,21 +4804,16 @@
         ? (Elona.Quest.activeQuests(this) || []).find((x) => x.id === qm.questId)
         : null;
       // 343376-343411：歼灭委托离开时只是警告「会失败」，并不立刻调用失败结算；
-      // var_65(60/61) 保存落点后 goto *label_2459 回城，可再次从入口进图继续。
-      // 只有限时类（1006/1009/1013）才在离图时结束本次委托。
+      // var_65(60/61) 保存落点后 goto *label_2459 回城。本项目按一次性地图处理：
+      // 离图即销毁整张图，可以从入口再次进入，但会重新生成（不保留进度）。
       const timed = qm && (qm.type === 1006 || qm.type === 1009 || qm.type === 1013);
       if (timed && q && q.status === 1 && Elona.Quest.fail) {
         Elona.Quest.fail(this, q);
         this.log('委托结束了……');
       } else if (q && q.status === 1) {
-        this.log('你暂时离开了委托现场，可以从入口再次进入。');
+        this.log('你暂时离开了委托现场。');
       }
       await this.leaveQuestMap();
-    }
-
-    /** 委托领赏/失败后丢弃该委托的现场快照，避免下次接同一 NPC 的委托时复活旧地图 */
-    clearQuestMapSnapshot(questId) {
-      if (this.questMapSnapshots) delete this.questMapSnapshots[questId | 0];
     }
 
     /**
@@ -8278,7 +8229,10 @@
         //   var_58(80)，collectSavedCharas 会漏掉它，读档后死灵凭空消失。
         const keep = !!(c.__ally || c.__pet || c.__necro || stay || c.adventurer
           || (this.party && this.party.indexOf(c) >= 0)
-          || (c.get(80) | 0) !== 0);
+          || (c.get(80) | 0) !== 0
+          // 委托地图是一次性的：在地图内存档时把图上的敌人/客人一并写入本存档。
+          // 离开委托图后 charas 换回城镇数组，这些临时角色不会再进后续存档。
+          || (this.questMap && !this.questMap.arena && i >= 16 && (c.get(0) | 0) === 1));
         if (!keep) continue;
         out.push({
           i,
@@ -8420,8 +8374,13 @@
           questId: this.questMap.questId, type: this.questMap.type,
           turns: this.questMap.turns,
         } : null,
-        // 地图 13 的现场快照：进出不刷新，读档后也要接着上次的进度
-        questMapSnapshots: this.questMapSnapshots || {},
+        // 委托地图是一次性的：在委托图内存档时整张图已随 mapJson / groundItems /
+        // charas 落盘，这里只额外记下回城用的来源地图与坐标。
+        // 离开委托图后 questMap 与 townSnapshot 都被清空，之后再存档不会留下旧图数据。
+        questTown: (this.questMap && !this.questMap.arena && this.townSnapshot) ? {
+          map: this.townSnapshot.map,
+          x: this.townSnapshot.x | 0, y: this.townSnapshot.y | 0,
+        } : null,
         // map 5 sub 4「盗贼的巢穴」现场快照（原版 mdata_5_104.s2）
         townSubMap: this.townSubMap | 0,
         townSubMapSnapshots: this.townSubMapSnapshots || {},
@@ -8726,14 +8685,29 @@
       }
       // 城镇 NPC 不写入存档，读档后按原版固定表重建（否则委托人/委托都会消失）
       this.questMap = null;
-      this.questMapSnapshots = data.questMapSnapshots || {};
       this.townSubMap = data.townSubMap | 0;
       this.townSubMapSnapshots = data.townSubMapSnapshots || {};
       if (data.questMap && Elona.QuestMap) {
-        const qq = this.quests.find((x) => x && x.id === data.questMap.questId && x.status === 1);
+        const qq = this.quests.find((x) => x && x.id === data.questMap.questId
+          && (x.status === 1 || x.status === 3));
         if (qq) {
-          // 有现场快照时走普通的「再次进入」分支还原上次进度；没有才重新生成。
-          await this.enterQuestMap(qq, this.questMapSnapshots[qq.id] ? {} : { fromLoad: true });
+          // 委托地图是一次性的，但存档时若正身处其中，mapJson / groundItems / charas
+          // 已经保存了整张图的现场。这里直接沿用，既不重新生成也不读旧快照。
+          this.questMap = {
+            questId: qq.id, type: qq.type,
+            turns: data.questMap.turns | 0,
+            entry: null, exit: null, clientIndex: -1,
+          };
+          // 回城信息只保留来源地图与坐标；城镇角色/物品由持久图缓存恢复。
+          this.townSnapshot = data.questTown ? {
+            map: data.questTown.map,
+            x: data.questTown.x | 0, y: data.questTown.y | 0,
+          } : null;
+          this.syncQuestMapVars(qq);
+          this.setV65(66, this.map.name);
+          this.setV65(20, 0);
+          this.dungeonDepth = 0;
+          this.setV65(22, 0);
         }
       }
       // 0-HV：在竞技场里存的档 —— 恢复返回点并补一段上行楼梯
