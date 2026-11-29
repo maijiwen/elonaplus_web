@@ -6457,7 +6457,10 @@
           if (lock && lock.chara && (lock.chara.get(0) | 0) === 1 && (lock.chara.hp | 0) > 0) {
             target = lock.chara;
           } else {
-            target = Elona.Throw ? Elona.Throw.nearestEnemy(this, p, 20) : null;
+            // 300335-300366（*label_2836）：没有锁定 → 默认索敌（敌对 → 非同伴三轮），
+            //   写回 var_58(29)；再退到最近的敌人。这样直接施法不再提示「没有目标」。
+            target = (Elona.Aim && Elona.Aim.autoLock) ? Elona.Aim.autoLock(this, p) : null;
+            if (!target) target = Elona.Throw ? Elona.Throw.nearestEnemy(this, p, 20) : null;
           }
           if (!target) { this.log('没有可以瞄准的目标。'); return { ok: false, reason: 'no-target' }; }
         }

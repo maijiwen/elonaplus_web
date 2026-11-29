@@ -60,6 +60,8 @@
     invSel: 0,
     /** 0-Z50：共用 X 背包 Canvas 列表的通用物品选择器（替代 DOM .pui-row 窗口） */
     invPicker: null,
+    /** 0-Z94：丢弃列表的「连续放置」开关（源码 var_2263，299352-299381） */
+    dropContinue: false,
     /** 道具的知识窗（*label_2833）：正在看的物品 = var_579；null = 没开 */
     invInfo: null,
     invInfoPage: 0,
@@ -75,6 +77,18 @@
       const want = mode || 'bag';
       if (this.invOpen && this.invMode === want) { this.closeInventory(); return false; }
       this.openInventory(game, want);
+      return true;
+    },
+
+    /**
+     * 0-Z94：`*` 键 —— 丢弃列表下开启「连续放置」（源码 299373-299381）。
+     *   原版只在 var_2263 == 0 时置 1 并提示，再次按 `*` 不再关闭；
+     *   退出列表时（299437）才清零。
+     */
+    toggleDropContinue() {
+      if (this.dropContinue) return false;
+      this.dropContinue = true;
+      this.pushMessage('你可以连续放下物品了。（按 Esc 结束）');
       return true;
     },
 
@@ -130,6 +144,7 @@
         decorate: o.decorate || null,
         onPick: o.onPick || null,
         onCancel: o.onCancel || null,
+        contDrop: !!o.contDrop,        // 0-Z94：丢弃列表允许 `*` 连续放置
         rows, done: false,
       };
       this.invMode = 'picker';

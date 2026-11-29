@@ -131,6 +131,34 @@
   }
 
   /**
+   * `*label_2836`（300333-300382）：校验/生成默认锁定目标 `var_58(29)`。
+   *   1. 已有锁定且目标仍在场 → 直接沿用；
+   *   2. 否则取候选表（已按距离排序），按关系 `<= -3`（敌对）→ `<= -1` → `<= 0`
+   *      （非同伴）三轮依次挑第一个；
+   *   3. 挑中就写回 `var_58(29, 主角)` 并返回该角色。
+   * 主界面 `*`、法术/能力自动索敌都走这里（对应源码先跑 2836 再进 2670 光标）。
+   * @returns {object|null} 锁定角色（无目标时 null）
+   */
+  function defaultLock(g, me) {
+    const p = me || g.player;
+    const slot = p.get(F_LOCK) | 0;
+    if (slot > 0) {
+      const lc = (g.charas || [])[slot];
+      if (lc && (lc.get(0) | 0) === 1 && (lc.get(F_SN) | 0) === 1) return lc;
+      p.set(F_LOCK, 0);                     // 目标已离场 → 清零后重新挑
+    }
+    const cand = candidates(g, p);
+    if (!cand.length) return null;
+    const selfRel = p.get(F_REL) | 0;
+    const passes = ((p.index | 0) === 0 || selfRel >= 0) ? [-3, -1, 0] : [10, 0, 0];
+    for (const lim of passes) {
+      const hit = cand.find((e) => (e.chara.get(F_REL) | 0) <= lim);
+      if (hit) { p.set(F_LOCK, hit.chara.index | 0); return hit.chara; }
+    }
+    return null;
+  }
+
+  /**
    * `txttargetsp`（9642-9669）—— 目标的体力（SP）描述行。
    * 原版按 SP 占上限的比例给出「神情自若 / 呼吸略微凌乱 …」。
    */
@@ -247,6 +275,8 @@
   const Aim = {
     MODE,
     candidates,
+    /** `*label_2836` 默认索敌：校验/挑一个非同伴目标写进 var_58(29)，返回角色或 null */
+    autoLock: defaultLock,
     inspectCell: inspect,
 
     /** 当前是否有瞄准会话 */
@@ -267,28 +297,18 @@
       const o = opt || {};
       const me = o.me || g.player;
       const free = !!o.free;
+      const autoLock = !!o.autoLock;
       const list = free ? [] : candidates(g, me);
 
       // 283501-283507：光标起点跟随使用者的格子
       let cx = me.x | 0, cy = me.y | 0;
-      // 0-GW / *label_2836（300333-300382）：还没有锁定目标时，**先自动选一个**——
-      //   依次按关系 `var_58(9) <= -3`（敌对）→ `<= 10`（中立/友好）→ `<= 0` 三轮，
-      //   每轮取候选表（已按距离排序）里的第一个，选中就写进 `var_58(29)`。
-      //   玩家侧（自己是 0 号槽或非敌对）用 -3/10/0，敌对阵营的角色用 10/0/0。
-      let locked = (me.get(F_LOCK) | 0);
-      if (!free && !locked && list.length) {
-        const selfRel = me.get(F_REL) | 0;
-        const passes = (me.index === 0 || selfRel >= 0) ? [-3, 10, 0] : [10, 0, 0];
-        for (const lim of passes) {
-          const hit = list.find((e) => (e.chara.get(F_REL) | 0) <= lim);
-          if (hit) { me.set(F_LOCK, hit.chara.index | 0); locked = hit.chara.index | 0; break; }
-        }
-      }
-      // 283514-283534：已经有锁定目标时把光标挪过去
-      if (!free && locked > 0) {
-        const lc = (g.charas || [])[locked];
-        if (lc && (lc.get(0) | 0) === 1) { cx = lc.x | 0; cy = lc.y | 0; }
-      }
+      // 0-GW / *label_2836（300333-300382）：还没有锁定目标时，**先自动选一个**，
+      //   选中就写进 `var_58(29)`，并把光标挪到该目标格（283514-283534）。
+      //   0-Z94：主界面 `*` 走自由光标（var_1784=1），源码同样会先默认索敌；
+      //   `autoLock` 即用于把这一步补回来。
+      const locked = (autoLock || !free) ? defaultLock(g, me) : null;
+      let lockIdx = locked ? (locked.index | 0) : 0;
+      if (locked) { cx = locked.x | 0; cy = locked.y | 0; }
 
       const s = {
         g, me, free,
@@ -301,7 +321,7 @@
         lastMsg: '',
       };
       // 起点在候选表里时把序号对齐（283830）
-      const at = list.findIndex((e) => (e.chara.index | 0) === locked
+      const at = list.findIndex((e) => (e.chara.index | 0) === lockIdx
         || (e.x === cx && e.y === cy));
       if (at >= 0) { s.idx = at % s.per; s.page = idiv(at, s.per); }
       this.s = s;

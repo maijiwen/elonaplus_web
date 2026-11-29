@@ -425,7 +425,10 @@
         return { ok: false, reason: 'need-direction', dirs: true, range: Elona.DirSel.rangeOf(aid) };
       }
       if (!selfOnly && !o.target && !o.tile && target === p) {
-        target = Elona.Throw ? Elona.Throw.nearestEnemy(g, p, 20) : null;
+        // 300335-300366（*label_2836）：先走默认索敌（敌对 → 非同伴三轮）并写回
+        //   var_58(29)，再退到最近的敌人。与原版一致，能力也会自动选目标。
+        target = (Elona.Aim && Elona.Aim.autoLock) ? Elona.Aim.autoLock(g, p) : null;
+        if (!target) target = Elona.Throw ? Elona.Throw.nearestEnemy(g, p, 20) : null;
         if (!target) {
           // 没有锁定、视野内也没有敌人：交给 UI 打开瞄准（`*label_2670`），
           // 而不是只丢一句「没有目标」就结束 —— 这正是之前「什么都没发生」的来源。

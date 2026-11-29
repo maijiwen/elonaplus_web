@@ -100,14 +100,21 @@
     const s = String(text == null ? '' : text);
     if (!s) return [''];
     const out = [];
-    let cur = '', w = 0;
-    for (const ch of s) {
-      const cw = (ch.codePointAt(0) > 0x2000) ? 12 : 6;
-      if (w + cw > maxPx && cur) { out.push(cur); cur = ''; w = 0; }
-      cur += ch; w += cw;
+    // 0-Z94：文本里可能内嵌 `\n`（子任务 stage 的「(标题)\n正文」、英文
+    //   Income 段的 '\nDeadline:' 等）。必须在此处硬换行成两行：
+    //   若把 `\n` 留在同一个 `.bk-line` 里，CSS 的 `white-space:pre` 会在
+    //   16px 高的行内再画第二行并溢出到下一行，造成两行文字重影（日志截图蓝框）。
+    for (const para of s.split('\n')) {
+      if (para === '') { out.push(''); continue; }
+      let cur = '', w = 0;
+      for (const ch of para) {
+        const cw = (ch.codePointAt(0) > 0x2000) ? 12 : 6;
+        if (w + cw > maxPx && cur) { out.push(cur); cur = ''; w = 0; }
+        cur += ch; w += cw;
+      }
+      if (cur) out.push(cur);
     }
-    if (cur) out.push(cur);
-    return out;
+    return out.length ? out : [''];
   }
 
   const P = {
@@ -2632,8 +2639,10 @@
       const world = (g.map && g.map.header && (g.map.header[6] | 0) === 1);
       // 原版 `*label_2670`：方向键直接移动光标格（283685-283693），
       //   `+`/`-`（var_2188）才在目标表里往上/下一个角色跳。
-      //   此前按「视野内有候选目标」误用了角色模式，导致光标只能在几个 NPC 之间跳。
-      const s = Elona.Aim.start(g, { free: true });
+      //   0-Z94：源码 283509-283534 在进光标模式前会先跑 `*label_2836` 默认索敌
+      //   （挑附近一个非同伴 NPC 写进 var_58(29)），并把光标直接放到该目标上。
+      //   世界地图（var_126(6)=1）是「环顾四周」，不做战斗索敌，故 autoLock=!world。
+      const s = Elona.Aim.start(g, { free: true, autoLock: !world });
       if (this.kind) this.close();          // 能力窗等旧窗口不能挡住地图
       if (world) g.log('环顾四周 —— 方向键移动光标，回车确认。');
       else g.log('方向键移动光标，回车锁定，Esc 取消。');
@@ -2696,6 +2705,7 @@
           decorate: opt.decorate,
           onPick: opt.onPick,
           onCancel: opt.onCancel,
+          contDrop: opt.contDrop,        // 0-Z94：允许按 `*` 连续放置（丢弃列表）
         });
       }
       const p = g.player;
@@ -2819,12 +2829,20 @@
       this.openItemPicker(g, {
         title: '丢弃哪件物品？',
         filter: (it) => it.eqSlot < 0,
+        contDrop: true,                       // 299352-299381：可按 `*` 开启连续丢弃
         onPick: (idx, it) => {
           const p = g.player;
+          // 297469-297477：放置本身**不消耗回合**（没有 endTurn），只是 `gosub *label_2979`
           if (g.dropItem(p, idx, p.x, p.y)) {
             g.log(`你放下了 ${Elona.ItemDB.name(it.id)}。`);
-            g.endTurn();
           } else g.log('无法放下这件物品。');
+          // 297472-297476：连续丢弃模式下重新列出剩余物品（var_2263++ → goto *label_2824），
+          //   而不是关掉窗口只丢一个。
+          if (Elona.UI && Elona.UI.dropContinue) {
+            const left = (p.inv || []).some((x) => x && (x.f[0] | 0) > 0 && x.eqSlot < 0);
+            if (left) { this.openDrop(g); return; }
+            Elona.UI.dropContinue = false;
+          }
         },
       });
     },

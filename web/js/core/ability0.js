@@ -636,7 +636,8 @@
     if (morale(c) < 100) { say(g, '什么也没有发生……'); return { implemented: true, nothing: true }; }
     subMorale(c, 100);
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
-    if ((c.get(9) | 0) !== -3) return { implemented: true, nothing: true };
+    // 337301-337306 只根据 var_58(9) 决定光束的 var_1331 符号（-1/1），
+    // 并不是「非敌对就不发生」的守卫；之前误当成守卫会让玩家永远放不出 715。
     const R = rndOf(g);
     const d = limit((c.get(184) | 0) + idiv((c.skill(16) | 0) + 5, 2), 2, 2500)
       * Math.sqrt(idiv(c.skill(11) | 0, 2) + 1) + R((c.skill(11) | 0) + 1);

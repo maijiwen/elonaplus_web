@@ -871,9 +871,18 @@
     if (caster.get(266) === 1 || caster.get(266) === 2) r2378 = 0;
     if ((g.var65_172 || 0) === 100) r2378 = 0;
 
-    if (r2378 === 100 && caster.get(182) >= 100) {                    // 318164-318174
+    if (r2378 === 100 && caster.get(182) >= 100 && tg && tg.get(0) === 1) {   // 318164-318174
+      // 斗志满 + 积极方针 → 本次吐息改放斗志技「收束吐息 715」，消耗 100 斗志。
+      //   715 本体（ability0 T[715]，337278-337286）自己会扣 100，源码这里的
+      //   `var_58(182) -= 100` 与它对应，故不重复扣。原版是沿直线贯穿的 beam，
+      //   本项目 715 简化为对当前目标结算一次（见 ability0 注释）。
+      if (Elona.Ability0 && Elona.Ability0.run) {
+        if (g.log) g.log('你放出了收束的能量！');
+        const r715 = Elona.Ability0.run(g, caster, 715, tg);
+        return { ok: true, type: 8, implemented: true, convertedTo715: true, result: r715 };
+      }
       return { ok: true, type: 8, implemented: false, convertedTo715: true,
-        reason: 'var_2378=100 且气力≥100 → 转 715(Converge Breath, type 0 未实现)' };
+        reason: 'var_2378=100 且气力≥100 → 转 715，但 ability0 未加载' };
     }
 
     if (!tg || tg.get(0) !== 1) return { ok: true, type: 8, implemented: true, noTarget: true };
@@ -1823,8 +1832,9 @@
    * 移植范围：前置检查 2959 + 威力计算 + 效果分派 2960 的 **buff 系(f1>=1000)**、
    *   **type 0（纯逻辑子集）/1/2/3/4/6/7/8/10**（type 5 传送、type 7 召唤为简化/受限实现，见各函数注释）。
    * 【未实现，不得视为原版行为】type 0 中依赖 UI 的其余 id：返回 { implemented:false }。
-   * 【未移植的外层】2950/2952 的玩家 MP 消耗与失败率流程、var_2378(boss 强化 → 718/715) 后处理、
-   *   calcmagicrit 会心、dmghp 的完整抗性链（此处以 Battle.applyDamage 近似）。
+   * 【未移植的外层】2950/2952 的玩家 MP 消耗与失败率流程、calcmagicrit 会心、
+   *   dmghp 的完整抗性链（此处以 Battle.applyDamage 近似）。
+   *   var_2378 的斗志技转换已接：施法 → 718（见下）；吐息 → 715（见 effectType8）。
    * @returns {Object} { ok, type, target, implemented, ... }
    */
   function cast(g, caster, id, target, tile) {
@@ -1835,6 +1845,19 @@
     if (!pre.ok) return { ok: false, type: field(id, 1), reason: pre.reason };
     if (pre.nothing) return { ok: true, type: field(id, 1), nothing: true };
     const f1 = field(id, 1);
+    // 314537-314575（*label_2950）：斗志满 + 积极方针（var_2378==100）时，本次魔法
+    //   改放斗志技 718（魔仪迦）。动作类型 1/2，或 3（637/404 除外）才转换；
+    //   718 本体（ability0 T[718]）自己扣 100 斗志。
+    if (id !== 718 && (f1 === 1 || f1 === 2 || (f1 === 3 && id !== 637 && id !== 404))
+      && caster.get(182) >= 100
+      && Elona.Battle && Elona.Battle.var2378Of
+      && Elona.Battle.var2378Of(g, caster) === 100
+      && pre.target && pre.target.get && (pre.target.get(0) | 0) === 1
+      && Elona.Ability0 && Elona.Ability0.run) {
+      if (g.log) g.log('你放出了魔仪迦！');
+      const r718 = Elona.Ability0.run(g, caster, 718, pre.target);
+      return { ok: true, type: f1, implemented: true, convertedTo718: true, result: r718 };
+    }
     const raw = calcSpellPower(id, caster);
     // 314770-314771：var_578 与 var_2422 都先取 calcspellpower 的结果 ——
     //   骰「个数」用 var_2422（原始强度），骰「面数」用增幅后的 var_578。

@@ -1259,8 +1259,32 @@
   }
 
   /**
-   * 攻击总驱动 —— 忠实实现 *label_3006（345830-346016），玩家/怪物通用。
-   *
+   * `var_2378`（是否「积极」到可以自动放斗志技）。
+   *   345944-345975（攻击）与 314537-314566（施法 *label_2950）两处判定等价：
+   *     世界/剧情层级 var_65(252)、首领强化 var_65(273)、角色等级 var_58(38)、
+   *     低等级/全员友好(var_58(58)==100) 或主角 → 100；
+   *     NPC 血量过高且斗志 <200 且 var_1636 未确认 → 0；
+   *     行动方针 1/2（防御/迎撃）或 -1(带 185) → 0。
+   *   攻击路径额外看 `var_65(193)==888`（由 attackSeq 自行处理）。
+   * @returns {number} 100 或 0
+   */
+  function var2378Of(g, att) {
+    const V65 = (n) => (g && typeof g.getV65 === 'function') ? g.getV65(n) : 0;
+    let v = 0;
+    if (V65(252) < 350) { if (att.level >= 130) v = 100; }
+    if (V65(252) >= 350) { if (att.level >= 50) v = 100; }
+    if (att.index < 16 || att.get(58) === 100 || att.index === 0) v = 100;
+    if (V65(273) === 1) v = 100;
+    if (att.index >= 16 && att.get(25) > 3 && att.hp > idiv(att.hpMax, 2) && att.get(182) < 200) {
+      if (g.var1636 !== 100) v = 0;                        // var_1636 未确认 → 缺省 0
+    }
+    if (att.get(266) === -1 && att.get(185) !== 0) v = 0;
+    if (att.get(266) === 1 || att.get(266) === 2) v = 0;
+    return v;
+  }
+
+  /**
+   * 攻击总驱动 —— 忠实实现 *label_3006（345830-346016），玩家/怪物通用。   *
    * 流程（对照源码行号）：
    *   345831  cbit(1016) → 特殊攻击：取技能 50..60 中最高者对应的法术（414 / 485-490 / 415-418）
    *                       → gosub *label_2950（施法引擎，本项目走 Spell.dispatchEffect）
@@ -1313,25 +1337,18 @@
       return { magic: true, spell: 739, result: Elona.Spell.dispatchEffect(g, att, 739, def) };
     }
 
-    let var1374 = 0, var1322 = 106, var2378 = 0;
+    let var1374 = 0, var1322 = 106;
     // ---- 345944-345975：var_2378 ----
-    if (V65(252) < 350) { if (att.level >= 130) var2378 = 100; }
-    if (V65(252) >= 350) { if (att.level >= 50) var2378 = 100; }
-    if (att.index < 16 || att.get(58) === 100 || att.index === 0) var2378 = 100;
-    if (V65(273) === 1) var2378 = 100;
-    if (att.index >= 16 && att.get(25) > 3 && att.hp > idiv(att.hpMax, 2) && att.get(182) < 200) {
-      if (g.var1636 !== 100) var2378 = 0;                        // var_1636 未确认 → 缺省 0
-    }
-    if (V65(193) === 888) var2378 = 0;
-    if (att.get(266) === -1 && att.get(185) !== 0) var2378 = 0;
-    if (att.get(266) === 1 || att.get(266) === 2) var2378 = 0;
+    let var2378 = var2378Of(g, att);
+    if (V65(193) === 888) var2378 = 0;   // 345944 段攻击路径特有的「决斗」抑制
 
     const out = { magic: false, attacks: [], var2378 };
     // var_1380（本回合连续攻击数）在每次 `gosub *label_3007` 前复位（346007/346012）
     const one = (item, skill, n) => {
       const prev = g.var1380;
       g.var1380 = 0;
-      try { return attackOne(g, att, def, item, skill, n); }
+      // 把 var_2378 一并传入：347645 的斗志技分支只在 var_2378 == 100（积极方针）时触发
+      try { return attackOne(g, att, def, item, skill, n, 0, var2378); }
       finally { g.var1380 = prev; }
     };
     // ---- 345976-345987：749 気力吐息 ----
@@ -1384,8 +1401,10 @@
    *
    * 追加攻击沿用原版的 `goto *label_3007`：以 depth 控制递归。
    */
-  function attackOne(g, att, def, item, skillId, var1374, depth) {
+  function attackOne(g, att, def, item, skillId, var1374, depth, var2378) {
     depth = depth | 0;
+    // var_2378 缺省按 100（相当于「积极」方针）；由 attackSeq 传入真实值
+    if (var2378 === undefined) var2378 = 100;
     const prev = g.var1374;
     g.var1374 = var1374 === undefined ? 1 : var1374;
     const rng = g.rng;
@@ -1553,7 +1572,9 @@
       }
 
       // ---- 347717-347787：気力吐息 → 武器种类法术 ----
-      if (att.get(182) >= 100 && def.get(0) === 1 && item && WSPELLS
+      // 347645 起整段都包在 `var_2378 == 100` 里：防御/迎撃方针（var_58(266)=1/2）
+      // 或 temp 条件下 var_2378=0，此时不会自动放斗志技。
+      if (var2378 === 100 && att.get(182) >= 100 && def.get(0) === 1 && item && WSPELLS
         && Elona.Spell && Elona.Spell.dispatchEffect) {
         const loc = itemEquipLoc(item);
         for (const grp of WSPELLS.groups) {
@@ -1899,7 +1920,7 @@
     role, rolemax, dist, carmor, calcArmor, calcAttackHit, calcAttackDmg, attack, applyDamage,
     bumpAnalysis,
     onDeath, checkDeath,
-    attackSeq, attackOne, critCheck,
+    attackSeq, attackOne, critCheck, var2378Of,
     loadWeaponSpells, setWeaponSpells,
     findbuff, cbit, idiv, limit,
     getRanged, rangedAttack,

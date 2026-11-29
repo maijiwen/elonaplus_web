@@ -914,7 +914,7 @@ table tr.pui-row:hover > td, table tr.pui-opt:hover > td { background: rgba(120,
 .bk-line {
   position: absolute; height: 16px; line-height: 16px;
   font-size: 12px; white-space: pre; color: #14100a;
-  transform-origin: 0 0;
+  overflow: hidden; transform-origin: 0 0;
 }
 .bk-body { color: #14100a; }
 .bk-plain { color: #14100a; font-weight: bold; }

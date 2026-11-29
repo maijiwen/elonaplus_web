@@ -521,7 +521,10 @@
 
       // ---- 物品 ----
       case 'get': Act.get(game); return true;
-      case 'drop': P.openDrop(game); return true;
+      case 'drop':
+        // 0-Z94：每次从主界面按 `d` 开新窗口时，连续放置开关从关闭开始（var_2263=0）
+        UI.dropContinue = false;
+        P.openDrop(game); return true;
       case 'inventory': UI.toggleInventory(game, 'bag'); return true;
       case 'quickinv': UI.toggleInventory(game, 'bag'); return true;
       case 'eat': UI.openUse(game, 14); return true;      // var_486=5 → 食物
@@ -1024,7 +1027,9 @@
         || (mode === 'equip' && (e.key === 'w'))
         || (mode === 'equip-pick' && (e.key === 'w'))
         || (mode === 'spell' && (e.key === 'v'))) {
-        e.preventDefault(); UI.closeInventory();
+        e.preventDefault();
+        UI.dropContinue = false;      // 299437：退出列表时清零 var_2263
+        UI.closeInventory();
       } else if (mode === 'shop' && e.key === 'Tab') {
         e.preventDefault(); UI.toggleShopMode(game);
       } else if (mode === 'shop' && (e.key === 'r' || e.key === 'R')) {
@@ -1065,6 +1070,10 @@
         // 2971xx：* = 保持指定（ibit 13）
         e.preventDefault();
         UI.toggleKeep(game);
+      } else if (e.key === '*' && mode === 'picker' && UI.invPicker && UI.invPicker.contDrop) {
+        // 0-Z94 / 299352-299381：丢弃列表按 `*` 开启连续放置（var_2263），窗口不关
+        e.preventDefault();
+        UI.toggleDropContinue();
       } else if (mode === 'equip' && /^[a-n]$/i.test(e.key)) {
         // display_key（295760-295790）：按 a..n 等同「把光标移过去 + 按下确定」
         e.preventDefault();
