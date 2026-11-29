@@ -2936,17 +2936,23 @@
     },
 
     /**
-     * 0-Z49：掲示板上下键在整个委托列表里循环选择（可一直往下绕回第一行）。
-     * 原版用 a/b/c/d 字母键选取，这里保留字母快捷键，同时补上方向键与回车，
-     * 与用户提供的原版截图操作方式一致；列表不再设「接受」按钮。
+     * 0-Z99：掲示板上下键在**当前页内**循环选择。
+     *   原版光标移出本页第一行/最后一行时只在页内绕回，不会翻到上下页
+     *   （例如在第 2 页第一行按上 → 停在第 2 页最后一行）。
      */
     moveQuestSel(game, delta) {
       if (this.questConfirm) return;
       const n = this.questCount | 0;
       if (!n) return;
-      this.questIndex = ((((this.questIndex | 0) + (delta | 0)) % n) + n) % n;
       const size = Elona.Quest ? Elona.Quest.PAGE_SIZE : 4;
-      this.questPage = Math.floor(this.questIndex / size);
+      const page = this.questPage | 0;
+      const start = page * size;
+      const count = Math.min(size, n - start);
+      if (count <= 0) return;
+      let local = (this.questIndex | 0) - start;
+      if (local < 0 || local >= count) local = 0;
+      local = (((local + (delta | 0)) % count) + count) % count;
+      this.questIndex = start + local;      // 页码不变，只在页内循环
       this.renderQuestBoard(game);
     },
 
@@ -3124,18 +3130,30 @@
 
         const head = document.createElement('div');
         head.className = 'q-head';
+        // 0-Z99：字母键 / 放大镜 / 委托名放进 .q-title，选中时在它外面画红色方框
+        //   （原版截图：红框只围住标题，不罩住整行）。
+        const title = document.createElement('span');
+        title.className = 'q-title';
         const key = document.createElement('span');
         key.className = 'q-key';
         key.textContent = letter;
-        head.appendChild(key);
+        title.appendChild(key);
         const icon = document.createElement('span');
         icon.className = 'q-icon';
         icon.title = Q.TYPE_NAMES[q.type] || '委托';
-        head.appendChild(icon);
+        title.appendChild(icon);
         const name = document.createElement('span');
         name.className = 'q-name';
         name.textContent = Q.boardName ? Q.boardName(game, q) : Q.describe(q);
-        head.appendChild(name);
+        title.appendChild(name);
+        head.appendChild(title);
+        // 选中光标：原版在红色标题框右侧紧跟一个灰色小三角（截图所示）。
+        if (selected) {
+          const cursor = document.createElement('span');
+          cursor.className = 'q-cursor';
+          cursor.textContent = '▾';
+          head.appendChild(cursor);
+        }
         const stars = document.createElement('span');
         stars.className = 'q-stars ' + this._questStarClass(game, q);
         stars.textContent = Q.stars(q);

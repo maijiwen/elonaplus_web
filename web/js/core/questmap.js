@@ -220,19 +220,27 @@
   function buildFarm(g, q) {
     const W = 58 + R(g, 16), H = 50 + R(g, 16);
     const snow = (q.mapId | 0) === 33;                  // 231303：var_65(66)==33 → tileset 13
-    // 231304-231312：var_1618 = 0（草地）/ 45（雪地），整片铺满
+    // 231304-231312：整片铺基本地面。
+    //   map_tileset 4 → var_1618 = 0（草地）；13 → var_1618 = 45（雪地），都没有墙。
     const cells = blank(W, H, snow ? 45 : 0);
-    // 231314-231331：map_randomtile 装饰（converttile 后 1→462 石、3→13 土、4→0 草）
+    // 231314-231331：map_randomtile 是**直接写图块 ID**（228111-228114），不经过
+    //   map_converttile。原版的 1/3/4/5 是花草、泥土、草地变体，都不是障碍物
+    //   （图块属性表里没有阻挡位）。此前误写成 462/13（462 在 map1.bmp 是灰色砖墙），
+    //   才导致 1006 地图里出现墙壁方块。
     if (snow) {
       randomTile(g, cells, 46, 2); randomTile(g, cells, 47, 2);
       randomTile(g, cells, 48, 3); randomTile(g, cells, 49, 2);
       randomTile(g, cells, 50, 2); randomTile(g, cells, 51, 3);
       randomTile(g, cells, 52, 2);
     } else {
-      randomTile(g, cells, 9, 10); randomTile(g, cells, 10, 10);
-      randomTile(g, cells, 0, 30); randomTile(g, cells, 462, 4);   // 符号 1 → 462
-      randomTile(g, cells, 0, 2); randomTile(g, cells, 13, 2);     // 符号 4→0、3→13
-      randomTile(g, cells, 0, 2); randomTile(g, cells, 5, 2);
+      randomTile(g, cells, 9, 10);
+      randomTile(g, cells, 10, 10);
+      randomTile(g, cells, 0, 30);
+      randomTile(g, cells, 1, 4);
+      randomTile(g, cells, 4, 2);
+      randomTile(g, cells, 3, 2);
+      randomTile(g, cells, 4, 2);
+      randomTile(g, cells, 5, 2);
     }
     // 231333-231384：30 块田（var_1663 = 30/31，城镇 33 为 53/54）+ 10% 概率的作物
     const items = [];
@@ -274,8 +282,32 @@
       else cells[y][x][6] = 242;
     }
     const list = floorCells(cells);
-    const entry = list[R(g, list.length)] || { x: 2, y: 2 };
-    const exit = list[R(g, list.length)] || { x: W - 3, y: H - 3 };
+    // 231386-231388：var_1633 = rnd(W/3)+W/3、var_1634 = rnd(H/3)+H/3，
+    //   随后 map_placeplayer（var_65(26)=7 → map_placecharaonentrance 的 prm 7）
+    //   把玩家放到这个「地图中央三分之一」的点上；被占时就近找空地。
+    const centerW = idiv(W, 3), centerH = idiv(H, 3);
+    let entry = {
+      x: centerW + R(g, Math.max(1, centerW)),
+      y: centerH + R(g, Math.max(1, centerH)),
+    };
+    entry.x = Math.max(0, Math.min(W - 1, entry.x));
+    entry.y = Math.max(0, Math.min(H - 1, entry.y));
+    if (!cells[entry.y] || !cells[entry.y][entry.x] || (cells[entry.y][entry.x][0] | 0) === WALL) {
+      const spot = list[R(g, list.length)];
+      if (spot) entry = { x: spot.x, y: spot.y };
+    }
+    const exit = { x: entry.x, y: entry.y };
+    // 231389-231391：交货箱 item 560 放在玩家右一格（var_58(1,0)+1, var_58(2,0)），
+    //   var_99(21) = 1。
+    if (Elona.ItemDB && Elona.ItemDB.createItem) {
+      const box = Elona.ItemDB.createItem(560, 1);
+      if (box) {
+        box.f[5] = Math.min(W - 1, entry.x + 1);
+        box.f[6] = entry.y;
+        box.f[21] = 1;
+        items.push(box);
+      }
+    }
     // 231424-231427：30 只随机怪
     const monsters = [];
     for (let i = 0; i < 30; i++) {

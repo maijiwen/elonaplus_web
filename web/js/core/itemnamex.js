@@ -24,6 +24,33 @@
   /** 已由 ItemDB 其它分支接管的物品 id（避免同名片段重复出现） */
   const SKIP_IDS = [869];
 
+  /**
+   * 30164-30179：未收获的作物（var_99(21)==4、类别 57000）
+   *   按生长品质 var_99(23) 追加「生长程度」前缀（var_283 数组，源码 8785）。
+   *   30165-30175 的「已烹饪」分支（f25/f26 都非 0）走 foodname 直接 return，
+   *   那种情况 f21 已不是 4，所以这里只需判断 f21。
+   *   这条规则在 itemnamex.json 里缺失（源码用数组查表），在此直接实现。
+   *   品质同时决定作物重量，所以更重的作物名字前缀更大。
+   */
+  const GROWN_JP = ['超ミニに', '小振りに', '手ごろに', 'やや大きく', 'どでかく',
+    'かなり巨大に', '化け物サイズに', '人より大きく', '伝説的サイズに', '象より重く'];
+  const GROWN_ZH = ['超迷你', '小巧', '适中', '稍大', '巨大',
+    '相当巨大', '怪物级大小', '比人还大', '传说级大小', '比象还重'];
+  const GROWN_EN = ['extremely mini', 'small', 'medium', 'large', 'huge',
+    'gigantic', 'monstrous', 'larger than a man', 'legendary', 'heavier than an elephant'];
+
+  function grownCropPrefix(it, lang) {
+    if (!it) return '';
+    if (catOf(it) !== 57000) return '';
+    if ((field(it, 21) | 0) !== 4) return '';      // 只有未收获的作物
+    // 已烹饪（30165-30175）会由 foodname 接管并提前返回，不会再走到 30177
+    if ((field(it, 25) | 0) !== 0 && (field(it, 26) | 0) !== 0) return '';
+    const q = Math.max(0, Math.min(9, field(it, 23) | 0));
+    if (lang === 'en') return GROWN_EN[q] + ' grown ';
+    if (lang === 'jp') return GROWN_JP[q] + '育った';
+    return GROWN_ZH[q] + '的';
+  }
+
   function table() {
     if (!cached) {
       cached = (Elona.ItemNameExtraData && Elona.ItemNameExtraData.rules)
@@ -119,11 +146,13 @@
    * @returns {string} 片段；无命中 / 无表时返回 ''
    */
   function prefix(it, lang) {
-    const t = table();
-    if (!t || !it) return '';
+    if (!it) return '';
     const L = String(lang || 'ch').toLowerCase();
+    // 30177：未收获作物的生长程度前缀（源码不在 itemnamex.json 的规则表里）
+    let out = grownCropPrefix(it, L);
+    const t = table();
+    if (!t) return out;
     const ctx = { it, lang: L, missing: false };
-    let out = '';
     for (const r of t.rules) {
       if (SKIP_IDS.indexOf(it.id | 0) >= 0 && r.cond.some((c) => c.k === 'f3')) continue;
       let ok = true;

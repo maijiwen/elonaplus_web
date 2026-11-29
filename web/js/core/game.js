@@ -3644,6 +3644,14 @@
           return null;
         }
       }
+      // 0-Z99：原版 HSP 不保存 rnd 状态 —— 读档后随机序列沿当前进程继续，所以
+      //   反复 SL 再接同一份委托会得到不同的地图。本项目为保持读档确定性会恢复
+      //   存档里的 rng（见 deserialize），故这里在生成随机任务地图前混入当前时间，
+      //   等价于原版「读档后 rnd 继续往前走」，避免每次进入都是同一张图。
+      if (this.rng && this.rng.randomize && this.rng.serialize) {
+        const s = this.rng.serialize();
+        this.rng.randomize((Date.now() ^ (s.s0 | 0) ^ (s.s1 | 0)) >>> 0);
+      }
       return Elona.QuestMap.build(this, q);
     }
 
@@ -8282,6 +8290,10 @@
         // 0-GZ：角色池里的常驻角色（同伴 / 寄放者）与常驻同伴表的槽位索引
         charas: savedCharas,
         party: (this.party || []).map((c) => (c && (c.index | 0)) || 0).filter((i) => i > 0),
+        // 读档时必须恢复 rng：否则读同一份存档会因城镇 NPC / 委托随机重建
+        //   而产生不同的世界（tools/verify_save.js 的确定性断言）。
+        //   「反复 SL 接同一委托得到同一张图」由进入随机任务地图时的加盐解决，
+        //   见 buildQuestMapFor。
         rng: this.rng.serialize(),
         mef: this.mef ? this.mef.toJSON() : null,
         v65: this.v65,
@@ -8540,7 +8552,8 @@
       this.party = [];
       this.turn = data.turn || 0;
       this.messages = data.messages || [];
-      this.rng.deserialize(data.rng);
+      // 恢复随机数状态（与存档写入侧的说明一致）。
+      if (data.rng) this.rng.deserialize(data.rng);
       this.mef = data.mef ? Elona.Mef.fromJSON(data.mef) : new Elona.Mef();
       this.v65 = data.v65 || {};
       // 0-HD：世界地图步行模式的光标（旧存档没有该字段时按「不在世界地图」处理）
@@ -8549,6 +8562,13 @@
         // 存档在世界地图上：读档后要重新载入对应世界地图的位图/站点表
         await Elona.WorldMap.load((this.getV65(850) | 0) || 4);
       }
+      // 0-Z99：读档时先按存档内容还原「委托地图」标记，再做迷雾恢复。
+      //   读档可能发生在委托地图里（此时 this.questMap 还指着当前场景）；
+      //   若不先覆盖，Fov.restoreFromSave → MapTileset.isOpen 会把城镇也当成
+      //   「非开放地图」，读档回城镇后整张图都是迷雾。
+      this.questMap = data.questMap
+        ? { type: data.questMap.type | 0, questId: data.questMap.questId, arena: !!data.arena }
+        : null;
       // 0-HD：恢复迷雾记忆 —— 必须在 v65 就位之后（MapTileset 的 fogTile/isOpen 要用地图 id）
       if (Elona.Fov && Elona.Fov.restoreFromSave) Elona.Fov.restoreFromSave(this);
       // 0-EA：地产表与自建建筑（旧存档没有这两项时按「没有地产」处理）

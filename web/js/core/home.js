@@ -237,13 +237,15 @@
     const o = opts || {};
     const target = limit(toFloor | 0, 1, MAX_FLOOR);
     const file = mapFile(g);
+    // hasMap 依赖 Sites.mapNames 的异步加载结果：首次从世界地图进屋时它还没加载，
+    // 会误判「home0 尚未提取」。所以先加载，再检查地图是否存在。
+    if (Elona.Sites) { await Elona.Sites.load(); await Elona.Sites.mapNames(); }
     if (!hasMap(file)) {
       g.log(`自宅的地图（${file}）尚未提取。`);
       return false;
     }
     g.transitioning = true;
     try {
-      if (Elona.Sites) { await Elona.Sites.load(); await Elona.Sites.mapNames(); }
       // 离开的是自宅 → 先存本层的地面物品与 NPC
       if (inHome(g)) { stashFloor(g); stashNpcs(g); }
       ensureSite(g);
