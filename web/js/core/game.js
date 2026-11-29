@@ -550,9 +550,20 @@
       this._msgTurn = turn;
       // HSP txtef 状态机：若此前调用了 txtef(n)，把颜色标记随消息一起存入，
       //   渲染层解析后按色绘制（见 core/textcolor.js / renderer.messageLines）。
+      //   优先级：内联 g.txtef（pending）> msgcolor 数据表（静态消息兜底）> 白。
       const TC = Elona.TextColor;
-      const body = (TC && TC.apply) ? TC.apply(String(text)) : String(text);
-      const line = prefix + body;
+      const tstr = String(text);
+      // 颜色优先级：内联 g.txtef（pending）> msgcolor 数据表 > 白。
+      // 源码里 `[时:分] ` 是拼进 var_232 后整条用 var_209 绘制的，所以标记包住整行（含时间戳）。
+      let col = 0;
+      if (TC && TC.pending) {
+        col = TC.pending | 0;
+        TC.reset();
+      } else if (TC && TC.lookup) {
+        col = TC.lookup(tstr) | 0;
+      }
+      const full = prefix + tstr;
+      const line = (TC && col) ? TC.mark(full, col) : full;
       this.messages.push(line);
       if (this.messages.length > this.maxLog) this.messages.shift();
       if (this.onMessage) this.onMessage(line);

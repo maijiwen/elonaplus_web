@@ -251,11 +251,13 @@
       cbitmod(c, 968, true);
       c.__leash = true;
       g.log(`你用绳子把${nm(c)}捆住了。`);
+      if (g.txtef) g.txtef(9);
       g.log(`${nm(c)}发出了呻吟。「嗯啊……♪」`);
     } else {
       cbitmod(c, 968, false);
       c.__leash = false;
       g.log(`你解开了捆在${nm(c)}身上的绳子。`);
+      if (g.txtef) g.txtef(9);
       g.log(`${nm(c)}发出了呻吟。「呼……哈……」`);
     }
     return { end: 'turnWeight' };
@@ -796,6 +798,7 @@
 
     g.setV65(250 + 372, 1000);
     if ((c.index | 0) >= 16) {
+      if (g.txtef) g.txtef(3);
       g.log(`${nm(g.player)}把${nm(c)}变成了黄金，实质上……`);
     } else {
       g.log(`${nm(g.player)}夺走了${nm(c)}的自由，把它变成了黄金。`);
@@ -1039,6 +1042,7 @@
     consume(g, it);
     weight(g);
     // 351370：源码是 Phase 1 —— 第一阶段（遗传物质积累期）内可继续追加注射核心。
+    if (g.txtef) g.txtef(2);
     g.log(`${nm(c)}体内生成了新的生命核心。需要给予${nm(c)}以外的遗传因子。在第一阶段期间也可以追加注射。`);
     return { end: 'turnWeight' };
   }
@@ -1089,6 +1093,7 @@
     }
     g.log(`${nm(c)}「好痛！」`);
     c.set(77, G(c, 77) + 10);
+    if (g.txtef) g.txtef(2);
     g.log(`${nm(c)}的 DV 修正上升到了 ${G(c, 77)}。`);
     consume(g, st.it);
     weight(g);
@@ -1107,6 +1112,7 @@
     }
     g.log(`${nm(c)}「好痛！」`);
     c.set(76, G(c, 76) + 10);
+    if (g.txtef) g.txtef(2);
     g.log(`${nm(c)}的 PV 修正上升到了 ${G(c, 76)}。`);
     consume(g, st.it);
     weight(g);
@@ -1117,6 +1123,7 @@
   function eff142(g, st) {
     const c = st.target;
     if (!c) return { end: 'none' };
+    if (g.txtef) g.txtef(2);
     g.log(`${nm(c)}的魔力循环变好了。`);
     if (Elona.Status && Elona.Status.healmp) Elona.Status.healmp(c, idiv(G(c, 56), 10) + 1);
     if (Elona.Stats && Elona.Stats.skillExp) {
@@ -2111,6 +2118,7 @@
     const faith = p.get(62) | 0;
     const max = (p.skill ? (p.skill(181) | 0) : 0) * 100;
     const charge = limit(idiv((p.get(63) | 0) + 1, 10), 0, 100);
+    if (g.txtef) g.txtef(2);
     g.log(`信仰深度：${faith}/${max}，祈祷充能：${charge}%`);
     return { end: 'turnWeight', faith, charge };
   }
@@ -2757,10 +2765,12 @@
     for (let i = 0; i < 16 && i < (g.charas || []).length; i++) {
       const c = g.charas[i];
       if (!c || G(c, 0) !== 1) continue;
+      if (g.txtef) g.txtef(10);
       g.log(`曾是守护者的知识流进了${nm(c)}的脑海…`);
       if (S(c, skill) === 0 && Elona.Stats && Elona.Stats.skillGain) {
         try { Elona.Stats.skillGain(c, i, skill, 1); } catch (e) { /* 未就绪 */ }
         if (growth) { try { growth(c, skill, i, limit(power, 1, 300), g); } catch (e) { /* 未就绪 */ } }
+        if (g.txtef) g.txtef(2);
         g.log(`${nm(c)}习得了技能 ${skill}！`);
         learned++;
       } else {

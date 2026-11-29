@@ -603,6 +603,7 @@
     if (id === 491 && Elona.Status && Elona.Status.wet) Elona.Status.wet(tg, 5);
     if (tg.get(94) > 0 && (caster.index >= 16 || tg.index >= 16)) {
       const refl = limit(idiv(dmg * tg.get(94), 200) + 1, 1, idiv(caster.hpMax, 10));
+      if (g.txtef) g.txtef(8);
       if (g.log) g.log(`${tg.index === 0 ? '你' : tg.name}反射了一部分魔法。`);
       applyMagicDamage(g, tg, caster, refl, dice.elem, id);
     }
@@ -1153,6 +1154,7 @@
       if (id === 475) Elona.Status.wet(t, 5);                          // 316175-316177
       if (v175Clear && t.get(94) > 0 && (caster.index >= 16 || tIdx >= 16)) {        // 316222-316225 魔法反射
         const refl = limit(idiv(dmg * t.get(94), 200) + 1, 1, idiv(caster.hpMax, 10));
+        if (g.txtef) g.txtef(8);
         if (g.log) g.log(`${tIdx === 0 ? '你' : t.name}反射了一部分魔法。`);
         applyMagicDamage(g, t, caster, refl, dice.elem, id);   // 316225/316678 魔法反射
       }
@@ -1265,6 +1267,7 @@
         }
         if (t.get(94) > 0 && id !== 655 && (caster.index >= 16 || tIdx >= 16)) {   // 316678-316680 反射
           const refl = limit(idiv(dmg * t.get(94), 200) + 1, 1, idiv(caster.hpMax, 10));
+          if (g.txtef) g.txtef(8);
           if (g.log) g.log(`${tIdx === 0 ? '你' : t.name}反射了一部分魔法。`);
           applyMagicDamage(g, t, caster, refl, dice.elem, id);   // 316225/316678 魔法反射
         }

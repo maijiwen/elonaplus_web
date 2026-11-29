@@ -601,6 +601,7 @@
       let loss = idiv(R(gp), 100) + R(10) + 1;
       if (loss > gp) loss = gp;
       c.set(30, gp - loss);
+      if (g.txtef) g.txtef(8);
       if (c.index === 0 && g.log) g.log(`一只恶意的手从你的钱包里偷走了 ${loss} 枚金币。`);
       return { kind: 'curse-gold', loss };
     }
@@ -724,6 +725,7 @@
           c.set(idx, (c.get(idx) | 0) - (idiv(c.skill(n) | 0, 100) + 1));
         }
         recalcOwner(c, g);                                      // 215882 gosub *label_2174
+        if (g.txtef) g.txtef(19);
         if (c.index === 0) g.log(`${c.name}は瘴気の毒で弱くなった。`);
       }
       healcon(c, 1, 1);

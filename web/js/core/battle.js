@@ -1447,6 +1447,7 @@
         && (def.get(252) | 0) === 0 && (def.get(253) | 0) === 0
         && v65(801) === 0 && v65(663) === 0) {
         const qd = (def.skill(189) | 0) + rng.rnd(10) + 1;
+        if (g.txtef) g.txtef(8);
         if (g.log) g.log(`${def.name} 反射性地先制射击，${att.name} 畏缩了。`);
         g.var1452 = 100;
         if ((att.get(175) | 0) < 2) att.set(175, 2);

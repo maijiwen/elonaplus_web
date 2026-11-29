@@ -199,6 +199,7 @@
           if ((c.index | 0) !== 0 && !hasItem(c, OFFERING_ITEM) && (c.get(61) | 0) !== (p.get(61) | 0)) {
             c.set(61, p.get(61) | 0);
             res.converts++;
+            if (g.txtef) g.txtef(2);
             g.log(`${c.name} 深受感动，改信了${godName(p.get(61), 'jp')}！`);
             p.set(F_FAITHEXP, (p.get(F_FAITHEXP) | 0) + skillOf(c) * 2);      // 307953
             g.setV65(305, (g.getV65(305) | 0) + 1);                            // var_65(250+55)

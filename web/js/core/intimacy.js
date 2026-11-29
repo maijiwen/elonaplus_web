@@ -516,6 +516,7 @@
         continue;
       }
       t.set(79, 17 + 100);
+      if (g.txtef) g.txtef(10);
       if (g.log && seen(g, t)) g.log(`${t.name}的身体开始寻求快乐。`);
       hostileAction(g, user, t);
       if (beginPair(g, 24, t, user).ok) hit++;

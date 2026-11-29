@@ -105,9 +105,26 @@
     return n > 0 ? mark(text, n) : String(text);
   }
 
+  /**
+   * 数据表兜底：静态消息的 txtef 颜色（web/data/tables/msgcolor.json）。
+   * 表在启动预加载时进 cache；未加载时返回 0（白）且不缓存，等下次再取。
+   * 优先级：内联 g.txtef（pending）> 本表 > 白。
+   */
+  let tableCache = null;
+  function lookup(text) {
+    if (tableCache === null) {
+      const t = (Elona.Data && Elona.Data.tableSync) ? Elona.Data.tableSync('msgcolor') : null;
+      if (!t) return 0;                       // 尚未预加载：不缓存，下次重试
+      tableCache = t.byText || {};
+    }
+    return tableCache[String(text)] | 0;
+  }
+  /** 供测试/热更新：清掉表缓存 */
+  function invalidateTable() { tableCache = null; }
+
   Elona.TextColor = {
     COLOR_TABLE, DIALOGUE_COLOR, colorOf, mark, parse, plain,
-    txtef, reset, apply,
+    txtef, reset, apply, lookup, invalidateTable,
     get pending() { return pending; },
   };
 })(window);

@@ -910,6 +910,7 @@
           g.log(fx[g.rng ? g.rng.rnd(fx.length) : 0]);
         }
         if (type === 12 && g.log && g.rng && g.rng.rnd(30) === 0) {
+          if (g.txtef) g.txtef(4);
           g.log(g.rng.rnd(2) === 0 ? ' *こねこね* ' : ' *トントン* ');
         }
         // 0-FY：*label_2947 期间每回合都要走一次 *label_2217（313770-313813），
@@ -1181,6 +1182,7 @@
       }
       g.setV65(92, 0);
       g.setV65(635, 0);                                    // 312218
+      if (g.txtef) g.txtef(2);
       g.log(`睡得很舒服。潜在能力提升了（主能力 ${mainGain}%／技能 ${skillGain}%）。`);
       return { ok: true, hours, quality, points: total, mainGain, skillGain };
     },

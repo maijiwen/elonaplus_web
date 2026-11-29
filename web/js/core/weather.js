@@ -306,6 +306,7 @@
         g.setV65(700 + before + i, id);
         out.symptoms.push(id);
         const nm = Elona.Feat.name ? Elona.Feat.name(id) : '';
+        if (g.txtef) g.txtef(8);
         g.log(`你的以太病恶化了${nm ? '：' + nm : ''}。`);
         if (Elona.Status && Elona.Status.healsan) Elona.Status.healsan(p, 2);
       }

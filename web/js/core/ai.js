@@ -341,6 +341,7 @@
     if (Elona.Status.cbit(c, 985) === 1) return false;        // 592182
     c.set(255, g.rng.rnd(20) + 50);                           // 592183 恐惧
     Elona.Status.cbitmod(c, 1049, true);                      // 592191
+    if (g.txtef) g.txtef(9);
     if (g.log) g.log(`${c.name} 因恐惧开始求饶（命乞い）。`);
     return true;
   }
