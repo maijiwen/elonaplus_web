@@ -2398,14 +2398,14 @@
         for (let i = 0; i < shown.length; i++) {
           // shown 是「旧→新」顺序，倒序画到「底→顶」：最新一条落在 baseY
           const line = shown[shown.length - 1 - i];
-          this.text(line, left + 4, baseY - i * MSG_LINE_H, '#fff', font);
+          this.text(line.text, left + 4, baseY - i * MSG_LINE_H, line.color, font);
         }
         return;
       }
       const shown = lines.slice(-MSG_LINES);
       const startY = MSG_TOP + 6;
       for (let i = 0; i < shown.length; i++) {
-        this.text(shown[i], UI_LEFT + 6, startY + i * MSG_LINE_H, '#fff', font);
+        this.text(shown[i].text, UI_LEFT + 6, startY + i * MSG_LINE_H, shown[i].color, font);
       }
     }
 
@@ -2417,21 +2417,25 @@
       const ctx = this.ctx;
       ctx.font = FONT_MSG;
       const maxW = UI_W - UI_LEFT - 12;      // var_216 - var_204 - 6
+      const TC = Elona.TextColor;
       const lines = [];
       for (const msg of ((UI && UI.messages) || [])) {
-        for (const raw of String(msg).split('\n')) {
+        // HSP txtef：解析每条消息的颜色标记，折行后的各行沿用同一颜色
+        const parsed = TC ? TC.parse(msg) : { text: String(msg), color: '#fff' };
+        const color = parsed.color || '#fff';
+        for (const raw of parsed.text.split('\n')) {
           let cur = '';
           for (const ch of raw) {
             const test = cur + ch;
             if (cur && ctx.measureText(test).width > maxW) {
               const sp = cur.lastIndexOf(' ');
-              if (sp > 0) { lines.push(cur.slice(0, sp)); cur = cur.slice(sp + 1) + ch; }
-              else { lines.push(cur); cur = ch; }
+              if (sp > 0) { lines.push({ text: cur.slice(0, sp), color }); cur = cur.slice(sp + 1) + ch; }
+              else { lines.push({ text: cur, color }); cur = ch; }
             } else {
               cur = test;
             }
           }
-          lines.push(cur);
+          lines.push({ text: cur, color });
         }
       }
       this._msgCache = { v: version, lines };

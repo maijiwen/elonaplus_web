@@ -353,6 +353,7 @@
       this.var244 = npc;
       this.menu = [];
       this.text = { jp: '', en: '', ch: '' };
+      this.textEffect = 0;               // HSP txtef 当前颜色（8011-8018）
       this.loops = [];
       this.ret = [];             // call/ret 返回地址栈
       this.levels = [];      // flt 设定的下一件物品等级
@@ -981,10 +982,15 @@
             this.text = d.t;
             this.pc++;
             break;
-          case 'sayok':
+          case 'sayok': {
             this.text = d.t;
             this.pc++;
-            return { kind: 'say', text: pick(d.t, this.lang, (this.syncScope(), this.S)) };
+            // txtef 效果随台词带出（源码 mes 用 var_209 绘制，随后复位白）
+            const effect = this.textEffect | 0;
+            this.textEffect = 0;
+            return { kind: 'say', effect,
+              text: pick(d.t, this.lang, (this.syncScope(), this.S)) };
+          }
           case 'mreset':
             this.menu = [];
             this._scope.var701 = 0;
@@ -1044,7 +1050,17 @@
             this.buf1 = (d.v && (d.v.ch || d.v.jp || d.v.en)) || (typeof d.v === 'string' ? d.v : '');
             this.pc++;
             break;
-          case 'txtef':
+          case 'txtef': {
+            // HSP txtef（8011-8018）：设置后续文字颜色 var_209。
+            // 脚本里 txtef 通常紧跟 say/sayok，这里记录效果号，随台词返回给 talk.js
+            // 输出时用 TextColor.mark 附加到日志（渲染层按色绘制）。
+            let n = 0;
+            try { n = (d.e !== undefined ? (ev(d.e, S) | 0) : (d.v !== undefined ? (d.v | 0) : 0)); }
+            catch (e) { n = 0; }
+            this.textEffect = n;
+            this.pc++;
+            break;
+          }
           case 'tagend':
             this.pc++;
             break;

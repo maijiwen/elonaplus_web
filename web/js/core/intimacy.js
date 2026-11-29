@@ -395,12 +395,15 @@
     if (isAllyChar && uidx === 0) {
       // 194448：先写 79（警戒计时，仅提示用），再显示「嫌な顔をした」
       if ((t.get(9) | 0) !== -3) t.set(79, 18 + 100 * 4);
+      // 194452 txtef 8 → 「嫌な顔」淡紫 (185,155,215)；194457 后复位 255,255,255
+      if (g.txtef) g.txtef(8);
       if (g.log) g.log(`${t.name}露出了嫌弃的表情。`);        // 194457 原版提示
       return;                                                // 不进入敌对化分支
     }
 
     if ((t.get(9) | 0) !== -3) t.set(79, 18 + 100 * 4);      // 194448-194450
     if ((t.get(9) | 0) === 10) {
+      if (g.txtef) g.txtef(8);                               // 194452
       if (g.log) g.log(`${t.name}露出了嫌弃的表情。`);        // 194457
     } else {
       // 194461-194465：玩家（或同伴）打中关系 0 的中立者 → karma -2
@@ -408,15 +411,20 @@
       // 194466-194476：202 号职业（执法者）在未通缉时只警告不还手
       const wanted = (g.getV65 ? (g.getV65(258) | 0) : 0);
       if ((t.get(27) | 0) === 202 && wanted === 0) {
+        if (g.txtef) g.txtef(8);                             // 194473
         if (g.log) g.log(`${t.name}朝你瞪了过来。`);
         return;
       }
       const rel = t.get(9) | 0;
       if (rel > -2) {                                        // 194478-194487
+        if (g.txtef) g.txtef(8);                             // 194480
         if (g.log) g.log(`${t.name}朝你瞪了过来。`);
         t.set(9, -2);
       } else {
-        if (rel !== -3 && g.log) g.log(`${t.name}勃然大怒！`); // 194489-194497
+        if (rel !== -3) {
+          if (g.txtef) g.txtef(8);                           // 194490
+          if (g.log) g.log(`${t.name}勃然大怒！`);            // 194489-194497
+        }
         t.set(9, -3);
         t.set(201, 80);
         t.set(29, uidx);                                     // 锁定攻击者

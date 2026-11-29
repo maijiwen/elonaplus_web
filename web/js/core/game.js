@@ -548,10 +548,24 @@
       const prefix = (this._msgTurn !== turn)
         ? `[${this.getV65(13) | 0}:${this.getV65(14) | 0}] ` : '';
       this._msgTurn = turn;
-      const line = prefix + text;
+      // HSP txtef 状态机：若此前调用了 txtef(n)，把颜色标记随消息一起存入，
+      //   渲染层解析后按色绘制（见 core/textcolor.js / renderer.messageLines）。
+      const TC = Elona.TextColor;
+      const body = (TC && TC.apply) ? TC.apply(String(text)) : String(text);
+      const line = prefix + body;
       this.messages.push(line);
       if (this.messages.length > this.maxLog) this.messages.shift();
       if (this.onMessage) this.onMessage(line);
+    }
+
+    /**
+     * HSP `txtef n`（8011-8018）：设置下一条消息的文字颜色。
+     * 源码中 txtef 设置全局 var_209，后续 mes 用它绘制直到复位；网页用一次性
+     * 颜色标记实现（见 core/textcolor.js），因此这里只影响紧接着的一条 log。
+     */
+    txtef(n) {
+      if (Elona.TextColor && Elona.TextColor.txtef) Elona.TextColor.txtef(n);
+      return this;
     }
 
     /**

@@ -364,11 +364,14 @@
       out.text = r.text;
       out.tag = r.tag;
       out.quiet = r.quiet;
-      // 193141：非对话类会 `txtef 9`（喊叫），这里直接写进日志
+      // 193141：非对话类会 `txtef 9`（喊叫），源码 var_209=(155,205,205) 淡青。
+      //   QUIET_TYPES 是对话/低语类，不加喊叫色；其余按源码上色。
       if (!o.silent && g && g.log) {
         const who = (npc && npc.name) ? npc.name : '';
         const body = /^[「"『]/.test(r.text) ? r.text : `「${r.text}」`;
-        g.log(who ? `${who}${body}` : body);
+        const line = who ? `${who}${body}` : body;
+        if (!out.quiet && g.txtef) g.txtef(9);             // 193141
+        g.log(line);
       }
       return out;
     },
