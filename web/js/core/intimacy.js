@@ -386,6 +386,13 @@
     const uidx = user.index | 0, tidx = t.index | 0;
     if (uidx >= 16 || tidx === 0) return;                    // 194440
     if ((user.get(58) | 0) === 0 && uidx !== 0) return;      // 194443
+    // 原版中同伴（关系 10）在 194451 只显示「嫌な顔」、不写敌对字段。
+    // 本项目个别同伴创建路径历史上写过关系 0，会被下面的分支当成中立而敌对化；
+    // 这里按原版语义对同伴直接返回，保证「玩家做任何事都不会让同伴敌对」。
+    const isAllyChar = !!(t.__ally || t.__pet
+      || (Elona.Party && Elona.Party.isAlly && Elona.Party.isAlly(t))
+      || (t.get(9) | 0) === 10);
+    if (isAllyChar && uidx === 0) return;
 
     if ((t.get(9) | 0) !== -3) t.set(79, 18 + 100 * 4);      // 194448-194450
     if ((t.get(9) | 0) === 10) {

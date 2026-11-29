@@ -536,6 +536,77 @@
    * 仍未移植：var_65(250+2) 地形伤害等个别剧情分支。
    * @returns {Object} { poison, sleep, erosion, bleed } 各状态本回合的效果摘要
    */
+  /**
+   * 通用诅咒事件 —— 源码 *label_2291（223955-223990），由
+   * 604638-604641 的「每 25 个自身回合且 var_58(87, 角色) != 0」触发。
+   * var_58(87) 是装备品质累计的诅咒值（stats.js 的 EQ.QUAL：诅咒装备 +20、堕落 +100）。
+   *
+   * 判定顺序（照抄源码）：
+   *   ① rnd(4)==0 → 若 var_58(25)>3（非精英品质）则 return；
+   *      否则 dmghp(c, 当前HP * (5 + 诅咒值/5) / 100, -5) → 无属性伤害，然后 return。
+   *   ② 不在大地图（var_126(6)!=1）时，rnd(10 - limit(诅咒值/10,0,9))==0
+   *      且 var_58(150)==0（非特殊战斗状态）→ 法术 408（自身随机传送），然后 return。
+   *   ③ rnd(10)==0 且 var_58(30)>0（所持金）→
+   *      损失 rnd(gp)/100 + rnd(10) + 1 的金币（上限为 gp），播「悪意のある手」。
+   *
+   * 注：源码的「恶意的手」与日常随机事件 8 是不同文案，且不受防止盗窃附魔影响。
+   *
+   * @returns {object|null} 只在触发时返回 { kind, ... }
+   */
+  function curseTick(g, c) {
+    const curse = c.get(87) | 0;
+    if (curse <= 0) return null;
+    const R = (n) => g.rng.rnd(n);
+    const idiv = (a, b) => (b === 0 ? 0 : Math.trunc((a / b) | 0));
+    const limit = (v, a, b) => (v < a ? a : (v > b ? b : v));
+    const V = (n) => ((g && g.getV65) ? (g.getV65(n) | 0) : 0);
+
+    // ① 223955-223962：随机受伤（1/4，非精英品质）
+    if (R(4) === 0) {
+      if ((c.get(25) | 0) > 3) return null;
+      const dmg = idiv((c.hp | 0) * (5 + idiv(curse, 5)), 100);
+      if (dmg > 0) {
+        if (Elona.Battle && Elona.Battle.applyDamage) {
+          Elona.Battle.applyDamage(c, dmg, g, null, 0, 0);
+        } else {
+          c.hp = Math.max(0, (c.hp | 0) - dmg);
+        }
+      }
+      if (c.index === 0 && g.log) g.log('你身上的诅咒让你受了伤。');
+      return { kind: 'curse-damage', damage: dmg };
+    }
+
+    // ② 223963-223972：随机传送（不在大地图、非特殊状态）
+    // var_126(6) 在本项目等价于 Sites.field(0, var_65(20))；worldMap 打开时也视作大地图。
+    let mapKind = V(20 + 0); // 先取地图 id
+    if (Elona.Sites && Elona.Sites.field) {
+      try { mapKind = Elona.Sites.field(0, V(20)) | 0; } catch (e) { mapKind = 0; }
+    } else if (g.map && typeof g.map.mapType === 'number') {
+      mapKind = g.map.mapType | 0;
+    }
+    const inWorld = !!(g.worldMap || mapKind === 1);
+    if (!inWorld) {
+      if (R(10 - limit(idiv(curse, 10), 0, 9)) === 0 && (c.get(150) | 0) === 0) {
+        if (Elona.Spell && Elona.Spell.cast) {
+          try { Elona.Spell.cast(g, c, 408, c); } catch (e) { /* noop */ }
+        }
+        if (c.index === 0 && g.log) g.log('你被诅咒传送到了别处！');
+        return { kind: 'curse-teleport' };
+      }
+    }
+
+    // ③ 223973-223989：恶意的手（1/10，扣金币）
+    if (R(10) === 0 && (c.get(30) | 0) > 0) {
+      const gp = c.get(30) | 0;
+      let loss = idiv(R(gp), 100) + R(10) + 1;
+      if (loss > gp) loss = gp;
+      c.set(30, gp - loss);
+      if (c.index === 0 && g.log) g.log(`一只恶意的手从你的钱包里偷走了 ${loss} 枚金币。`);
+      return { kind: 'curse-gold', loss };
+    }
+    return null;
+  }
+
   function statusTick(g, c) {
     const rng = g.rng;
     // var_65(n)：全局变量（无 getV65 的桩对象按 0 处理）
@@ -610,6 +681,11 @@
           if (c.index === 0) for (const e of tk) if (e.text) g.log(e.text);
         }
       }
+    }
+    // 604638-604641：每 25 个自身回合，先判通用诅咒（*label_2291），再判负面附魔（*label_2294）
+    if (((c.get(26) | 0) % 25) === 0 && (c.get(87) | 0) !== 0) {
+      const ct = curseTick(g, c);
+      if (ct) out.curse = ct;
     }
     if (((c.get(26) | 0) % 25) === 0 && Elona.ItemDB && Elona.ItemDB.negativeEnchant) {
       const ne = Elona.ItemDB.negativeEnchant(g, c);
@@ -892,6 +968,7 @@
   Elona.Status = {
     loadTable, setTable, cbit, cbitmod, findbuff, addbuff, delbuff, healcon,
     healhp, healmp, dmgmp, manaBacklash, healsan, dmgsan, healsp, dmgsp, wet, statusTick, makeSound,
+    curseTick,
     cureAnorexia, foodTick, rotTick, clockHours,
     KIND_FIELD,
     get table() { return STATUS_TABLE; },

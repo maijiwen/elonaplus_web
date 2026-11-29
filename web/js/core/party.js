@@ -123,7 +123,11 @@
     c.__ally = true;
     c.__pet = true;
     c.set(150, 0);
-    c.set(9, 0);
+    // 源码 *label_4274（relocate_chara，589970-590152）在入队时统一把关系归一化为 10；
+    // 0 会被 hostileaction（194439）当成中立，导致玩家投掷 / 攻击同伴时反被敌对化。
+    c.set(9, 10);
+    c.set(69, 10);
+    c.set(58, 100);
     if (!(c.hp > 0)) c.hp = Math.max(1, c.hpMax | 0);
     addToParty(g, c);
     if (g.syncCharaCells) g.syncCharaCells();
@@ -475,7 +479,11 @@
     npc.set(150, 0);                       // 421409：清角色类型
     npc.set(80, 0);                        // 421410：清地图归属
     npc.set(17, 100);                      // 421411：好感重置 100
-    npc.set(9, 0);                         // 友好
+    // 源码 421393 `gosub *label_4274` 的 relocate_chara 会把关系归一化为 10。
+    // 这里补上（原写 0 会让 hostileaction 把同伴判成中立并敌对化）。
+    npc.set(9, 10);                        // 友好（源码 590142-590152）
+    npc.set(69, 10);
+    npc.set(58, 100);                      // 590149
     if (g.syncCharaCells) g.syncCharaCells();
     return { ok: true, slot,
       message: `${npc.name} 加入了队伍（${members(g).length}/${maxSize(g)}）。` };
@@ -520,7 +528,10 @@
     if (!(c.mp >= 0)) c.mp = Math.max(0, c.mpMax | 0);
     addToParty(g, c);
     c.set(150, 0);
-    c.set(9, 0);
+    // 与 *label_4274 的归一化保持一致：同伴关系 10，否则 hostileaction 会敌对化。
+    c.set(9, 10);
+    c.set(69, 10);
+    c.set(58, 100);
     if (name) c.name = name;
     if (g.syncCharaCells) g.syncCharaCells();
     return { ok: true, slot, pet: c,
