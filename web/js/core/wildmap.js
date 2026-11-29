@@ -225,7 +225,11 @@
     const items = [];
     const itemPool = TERRAIN_ITEMS[terrain] || TERRAIN_ITEMS.plain;
     const cntRange = TERRAIN_ITEM_COUNT[terrain] || TERRAIN_ITEM_COUNT.plain;
-    const itemCount = cntRange[0] + R(cntRange[1] - cntRange[0] + 1);
+    // 源码各分支写成 `repeat A + rnd(B)`（240100/240132/240157/240199/240210/
+    // 240235/240306/240360/240387/240403），表里 [A, B] 就是这两个数。
+    // 旧实现误当成闭区间 [A, B] 写成了 A + rnd(B-A+1)，当 A==B 时变成固定值
+    // （例如森林恒为 20 件），丢失了源码的随机波动。
+    const itemCount = cntRange[0] + R(cntRange[1]);
     for (let i = 0; i < itemCount; i++) {
       const pick = itemPool[R(itemPool.length)];
       items.push({ id: pick.id, t638: pick.t638, x: 0, y: 0 });

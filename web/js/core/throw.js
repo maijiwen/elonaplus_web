@@ -100,8 +100,22 @@
     return { ok: true };
   }
 
-  /** (x,y) 上的活跃角色 */
+  /**
+   * (x,y) 上的活跃角色 —— 对应源码 `var_704(x, y, 1) - 1`。
+   *
+   * 原版取的是**格子占用缓存**里最后进入该格的角色；同格有多个角色时不会遍历
+   * charas 数组取第一个。网页的 `Game.charaOnCell()` 就是该缓存的等价实现
+   * （cell[1] = 角色槽 + 1，由 syncCharaCells / 移动逻辑维护）。
+   * 旧实现遍历数组取第一个，在玩家与同伴重叠、或 NPC 与同伴同格时会取错角色：
+   * 典型症状是「把食物投向饥饿的同伴，却喂给了同格的饱腹 NPC → 食物落地、没有食用提示」。
+   *
+   * 保留遍历兜底，供没有 cell[1] 缓存的测试桩 / 老存档使用。
+   */
   function charaAt(g, x, y) {
+    if (g && typeof g.charaOnCell === 'function') {
+      const c = g.charaOnCell(x, y);
+      if (c && (c.get(0) | 0) === 1) return c;
+    }
     for (const c of g.charas || []) {
       if (c && c.get(0) === 1 && c.x === x && c.y === y) return c;
     }
