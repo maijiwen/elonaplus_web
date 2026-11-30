@@ -521,11 +521,19 @@
     setV65(g, 193, 0);
     return { implemented: true, hits };
   };
-  T[696] = (g, c, t) => {                                   // 强制同行 338552
-    if (v65(g, 20) === 35) return { implemented: true, nothing: true };
-    if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
-    setV65(g, 64, 41);
-    return { implemented: true, request: 'join' };
+  T[696] = (g, c, t) => {                                   // 押送/强制同行 338552-338601
+    if (v65(g, 20) === 35) return { implemented: true, nothing: true };              // 338560
+    if (v65(g, 850) === 47) return { implemented: true, nothing: true };             // 338563
+    // 338567-338586：只有「敌人对玩家」才成立，且玩家要够虚弱、够邪恶
+    if ((c.index | 0) < 16 || (c.get(58) | 0) === 100) return { implemented: true, nothing: true };
+    if (!t || (t.index | 0) !== 0) return { implemented: true, nothing: true };
+    if ((t.get(50) | 0) > idiv(t.get(51) | 0, 5)) return { implemented: true, nothing: true };
+    if ((t.get(49) | 0) >= -30) return { implemented: true, nothing: true };
+    if (cbit(t, 16)) return { implemented: true, nothing: true };
+    // 338587-338601：抓住 → var_65(64)=41,1、var_1777=2，随后重进地图（由 main.js 的
+    // 'join' 消费方完成，因为它要调载图/回城，属视图-核心边界的动作）。
+    say(g, '「観念しろ！」');
+    return { implemented: true, request: 'join', target: t, caster: c };
   };
   T[697] = (g, c) => (meleeLocked(g, c) ? { implemented: true, melee: true } : { implemented: true, nothing: true });
   T[699] = (g, c, t) => {                                   // 神气溢发 331345
@@ -920,7 +928,38 @@
     if (!r.ok) return { implemented: true, nothing: true, reason: r.reason };
     return { implemented: true, rain: r.targets.length, targets: r.targets, item: r.item };
   };
-  T[752] = (g, c, t) => ({ implemented: true, request: 'gather', target: t });  // 强制集合 338511
+  /**
+   * 强制集合 752 —— 源码 338511-338540。
+   *   `var_2450 = 1 ; var_396 = 620 ; gosub *label_2960`：效果 620 把目标
+   *   `var_244` 直接挪到施法者脚下（317837-317841：`var_2374/2375 = var_58(1..2, var_243)`）。
+   *   过滤条件（338515-338536）：
+   *     · 槽位 0..244、`var_58(0) != 1` 跳过；跳过施法者自己
+   *     · 施法者下标 < 16 时只认「玩家(0)」—— 即队友施放会把玩家拽过来
+   *     · `dist(...) < var_83(3,656)\1000+1` 跳过（已经贴在身边的不用拉）
+   *     · 每次最多 6 个（`if (var_2508 > 5) break`）
+   */
+  T[752] = (g, c) => {
+    // 338533 的射程常数取自 656 号（鼓舞）的 var_83(3,656)：f[3] = 3006 → 7 格
+    const R = (Elona.DirSel && Elona.DirSel.rangeOf) ? Elona.DirSel.rangeOf(656) : 7;
+    const B = Elona.Battle;
+    let moved = 0;
+    for (const m of (g.charas || [])) {
+      if (!m || m === c) continue;
+      if ((m.get(0) | 0) !== 1) continue;
+      if ((m.index | 0) < 16 && (m.index | 0) !== 0) continue;   // 338527-338531
+      const d = B ? B.dist(c.x, c.y, m.x, m.y)
+        : Math.max(Math.abs((c.x | 0) - (m.x | 0)), Math.abs((c.y | 0) - (m.y | 0)));
+      if (d < R) continue;                                        // 338533
+      const SC = Elona.Spell;
+      if (SC && SC.placeChar) SC.placeChar(g, m, c.x | 0, c.y | 0);
+      else { m.x = c.x | 0; m.y = c.y | 0; }                       // 效果 620：挪到施法者处
+      if (visible(g, m)) say(g, `${nm(m)}被拉到了${nm(c)}身边。`);
+      moved++;
+      if (moved > 5) break;                                        // 338513 `> 5`
+    }
+    if (!moved) return { implemented: true, nothing: true };
+    return { implemented: true, gathered: moved };
+  };
   T[753] = (g, c, t) => {                                   // 心灵波动 329986
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
     dmgSan(t, Math.max(1, idiv(c.skill(17) | 0, 5)), g);
@@ -1615,8 +1654,51 @@
     return { implemented: true, unleash: true };
   };
   // 322017 阴影跳跃 / 322083 阴影跳行：位移技，落点由 *label_2670 选格后在移动侧结算
-  T[852] = () => ({ implemented: true, request: 'shadow', target: null });
-  T[853] = () => ({ implemented: true, request: 'shadow', target: null });
+  /**
+   * 852 阴影跳跃 —— 322017-322085。
+   *   322019：自己身上「固定」(var_58(268) >= 20) 时不动；
+   *   322031/322035：骑乘 / var_58(168)==1 时不动；
+   *   322043：没有锁定目标（玩家侧播报「ターゲットをしていない。」）；
+   *   322053-322078：反复抽点（最多 200 次）找目标附近的空格，成功后
+   *     把目标 `var_58(268)` 抬到 5（束缚）并结束自身的 rowact。
+   *   原版落点用 `rnd(cnt/8+2)` 随机偏移；这里取「目标附近最近的空格」，
+   *   行为等价（都要求能落脚），省掉 200 次重试。
+   */
+  T[852] = (g, c, t) => {
+    if ((c.get(268) | 0) >= 20) return { implemented: true, nothing: true };
+    if ((c.get(168) | 0) === 1) return { implemented: true, nothing: true };
+    const tgt = (t && (t.get(0) | 0) === 1 && t !== c) ? t : findChara(g, c.get(29) | 0);
+    if (!tgt || (tgt.get(0) | 0) !== 1 || (tgt.index | 0) === (c.index | 0)) {
+      if ((c.index | 0) === 0) say(g, '没有锁定目标。');
+      return { implemented: true, nothing: true };
+    }
+    const map = g.map;
+    let best = null;
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        if (!dx && !dy) continue;
+        const x = (tgt.x | 0) + dx, y = (tgt.y | 0) + dy;
+        if (!map || !map.inBounds || !map.inBounds(x, y)) continue;
+        const chk = map.check ? map.check(x, y) : { walkable: true };
+        if (!chk.walkable) continue;
+        const score = Math.abs(dx) + Math.abs(dy);
+        if (!best || score < best[0]) best = [score, x, y];
+      }
+    }
+    if (!best) return { implemented: true, nothing: true };
+    const SC = Elona.Spell;
+    if (SC && SC.placeChar) SC.placeChar(g, c, best[1], best[2]);
+    else { c.x = best[1]; c.y = best[2]; if (g.syncCharaCells) g.syncCharaCells(); }
+    if ((tgt.get(268) | 0) < 5) tgt.set(268, 5);                 // 322070
+    if ((c.index | 0) === 0 || visible(g, c)) {
+      say(g, `${nm(c)}潜入${nm(tgt)}的影中，将其束缚。`);
+    }
+    return { implemented: true, shadow: true, x: c.x, y: c.y };
+  };
+  // 853 阴影跳行：322089 起是「分出 25 个影分身（chroma 323）」的自伤式大招，
+  //   依赖 characreate 批量生成与 245 槽的有效位管理；目前按已登记差异（A46x）处理，
+  //   返回 nothing 而不是请求 —— 旧写法发的 'shadow' 请求没有消费方，属于死链。
+  T[853] = () => ({ implemented: true, nothing: true, reason: 'shadow-clone-unimplemented' });
   T[855] = (g, c, t) => {                                   // 神填之杖 321386
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
     if (morale(c) < 100) return { implemented: true, nothing: true };
@@ -1782,7 +1864,47 @@
     dmg(g, t, (c.skill(16) | 0) + (c.get(184) | 0), c, 50, 1000);
     return { implemented: true, bomb: true };
   };
-  T[874] = () => ({ implemented: true, request: 'rescue' });        // 请求救援 328995
+  /**
+   * 请求救援 874 —— 源码 328995-329035，整段自带结算、**不需要任何 UI**。
+   *   329001-329010：`var_58(182)`（斗志）< 30 → 只是喊不出声，直接结束；
+   *   329011：否则扣 30 斗志，喊话。
+   *   329017-329033：遍历附近 15 格内、空闲（251/253/252/263/269 为 0、256 < 60）、
+   *     且阵营与施法者一致的 NPC，让它们把施法者的当前目标当成共同敌人：
+   *       `var_58(29) = 施法者的目标`、`var_58(201) = 30`、`var_58(79) = 120`、
+   *       `var_58(182) += 15`（上限 80 才加）。
+   */
+  T[874] = (g, c) => {
+    if (morale(c) < 30) {
+      say(g, `${nm(c)}想要求救，却发不出声音……`);
+      return { implemented: true, nothing: true };
+    }
+    subMorale(c, 30);
+    say(g, `${nm(c)}向周围求助了。`);
+    const cTarget = c.get(29) | 0;
+    const cRel = c.get(69) | 0;
+    const B = Elona.Battle;
+    let n = 0;
+    for (const m of (g.charas || [])) {
+      if (!m || m === c) continue;
+      if ((m.get(0) | 0) !== 1) continue;
+      // 329024-329030：阵营（var_58(69)）—— 与 -3（敌对）互斥
+      const mRel = m.get(69) | 0;
+      if (cRel === -3) { if (mRel !== -3) continue; }
+      else if (mRel === -3) continue;
+      // 329031：正忙的角色不响应
+      if ((m.get(251) | 0) !== 0 || (m.get(256) | 0) >= 60 || (m.get(253) | 0) !== 0
+        || (m.get(252) | 0) !== 0 || (m.get(263) | 0) !== 0 || (m.get(269) | 0) !== 0) continue;
+      const d = B ? B.dist(c.x, c.y, m.x, m.y)
+        : Math.max(Math.abs((c.x | 0) - (m.x | 0)), Math.abs((c.y | 0) - (m.y | 0)));
+      if (d > 15) continue;
+      m.set(29, cTarget);          // 共同目标
+      m.set(201, 30);              // 怒气/追击回合
+      m.set(79, 120);              // 表情
+      if (morale(m) <= 80) m.set(182, morale(m) + 15);
+      if (visible(g, m)) n++;
+    }
+    return { implemented: true, rescued: n };
+  };
   T[875] = (g, c) => {                                      // 响彻声援 333880
     // 0-GC：5 回合 rowact 33（*label_2920），每回合给同阵营角色 +2 斗志并回 SP
     if (Elona.Social) {
@@ -2432,6 +2554,33 @@
     return { implemented: true, purged: n };
   };
 
+  /**
+   * 843 直接輸血的双选人结算 —— 330825-330855。
+   *   `var_2472 = var_58(258, 源)` → `dmgcon 源, 9, 施法者技能151/2+1`
+   *   → `hostileaction 施法者, 源` → `healcon 受, 9, 实际扣掉的量` → `gain_iden 源→受, 5`。
+   * 玩家侧先用两次 `gosub *label_2707`（源 → 受）选人（330814-330838）。
+   */
+  function transfuseTo(g, caster, src, dst) {
+    if (!src || !dst) return { ok: false, message: '取消了输血。' };
+    if (src === dst) return { ok: false, message: '不能从自己输给自己。' };
+    const before = src.get(258) | 0;                             // var_2472
+    con(g, src, 9, idiv(((caster && caster.skill(151)) | 0), 2) + 1);
+    if (Elona.Intimacy && Elona.Intimacy.hostileAction) {
+      try { Elona.Intimacy.hostileAction(g, caster, src); } catch (e) { /* 敌意结算缺失不阻断 */ }
+    }
+    const delta = (src.get(258) | 0) - before;                   // var_2473（负数）
+    if (delta < 0 && Elona.Status && Elona.Status.healcon) {
+      try { Elona.Status.healcon(dst, 9, -delta); } catch (e) { /* noop */ }
+    }
+    let gene = null;
+    if (Elona.Birth && Elona.Birth.gainIden) {
+      try { gene = Elona.Birth.gainIden(g, src, dst, 5); } catch (e) { gene = null; }
+    }
+    const msg = `${nm(caster)}从${nm(src)}向${nm(dst)}输了血。`;
+    say(g, msg);
+    return { ok: true, message: msg, gene, healed: -delta };
+  }
+
   // ------------------------------------------------------------------
   function has(id) { return !!T[id]; }
   function run(g, caster, id, tg, power) {
@@ -2449,5 +2598,5 @@
     }
   }
 
-  Elona.Ability0 = { has, run, IDS: T };
+  Elona.Ability0 = { has, run, transfuse: transfuseTo, IDS: T };
 })(window);

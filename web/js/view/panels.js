@@ -4918,6 +4918,93 @@
     // ======================================================================
 
     /**
+     * 0-Z9n / 877 姿态选择（328661-328785）。
+     *   源码 `txtsetstance 17` 的 17 项写进 `var_444`，选中后 `var_58(200) = var_444`，
+     *   并按取值播报一行（328681-328780）。取值语义：
+     *     0        解除姿态
+     *     1..8     由自己主动（筋力/耐久/器用/感覚/習得/意志/魔力/魅力）
+     *     9..16    由对方主动（筋力/耐久/器用/感覚/習得/意志/魔力/魅力）
+     *   效果在 core/intimacy.js：`var_58(200)` 决定演出文本与判定属性（310018-310090）。
+     */
+    openStance(g) {
+      const p = g && g.player;
+      if (!p) return;
+      const STANCE = [
+        { v: 0, label: '随心所欲（解除姿态）', msg: '你决定随心所欲地做舒服的事。' },
+        { v: 1, label: '粗暴地进攻（自身筋力）', msg: '你决定在做舒服的事时，粗暴地进攻。' },
+        { v: 2, label: '慢慢挑逗地进攻（自身耐久）', msg: '你决定在做舒服的事时，慢慢挑逗着进攻。' },
+        { v: 3, label: '技巧性地进攻（自身灵巧）', msg: '你决定在做舒服的事时，技巧性地进攻。' },
+        { v: 4, label: '低声细语地进攻（自身感知）', msg: '你决定在做舒服的事时，低声细语地进攻。' },
+        { v: 5, label: '偏门地进攻（自身习得）', msg: '你决定在做舒服的事时，用偏门的方式进攻。' },
+        { v: 6, label: '缠绵地进攻（自身意志）', msg: '你决定在做舒服的事时，缠绵不已地进攻。' },
+        { v: 7, label: '借助魔力进攻（自身魔力）', msg: '你决定在做舒服的事时，借助魔力进攻。' },
+        { v: 8, label: '撒娇般地进攻（自身魅力）', msg: '你决定在做舒服的事时，撒娇般地进攻。' },
+        { v: 9, label: '被粗暴地对待（对方筋力）', msg: '你决定在做舒服的事时，被粗暴地对待。' },
+        { v: 10, label: '被慢慢挑逗（对方耐久）', msg: '你决定在做舒服的事时，被慢慢挑逗着对待。' },
+        { v: 11, label: '被技巧性地对待（对方灵巧）', msg: '你决定在做舒服的事时，被技巧性地对待。' },
+        { v: 12, label: '被低声细语地对待（对方感知）', msg: '你决定在做舒服的事时，被低声细语地对待。' },
+        { v: 13, label: '被偏门地对待（对方习得）', msg: '你决定在做舒服的事时，被用偏门的方式对待。' },
+        { v: 14, label: '被缠绵地对待（对方意志）', msg: '你决定在做舒服的事时，被缠绵不已地对待。' },
+        { v: 15, label: '被魔力对待（对方魔力）', msg: '你决定在做舒服的事时，借助对方的魔力被对待。' },
+        { v: 16, label: '被撒娇般地对待（对方魅力）', msg: '你决定在做舒服的事时，被撒娇般地对待。' },
+      ];
+      const rows = STANCE.map((s) => ({ id: s.v, label: s.label, msg: s.msg }));
+      const KEYS = 'abcdefghijklmnopq';
+      const render = () => {
+        const now = p.get(200) | 0;
+        const html = '<div class="ci-sec">◆ 姿态</div>'
+          + `<div class="pui-kv"><span>当前</span><b>${esc(STANCE[now] ? STANCE[now].label : '—')}</b></div>`
+          + rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
+            + `<span class="pui-key">${KEYS[i] || ''}</span>`
+            + `<span class="pui-name">${esc(r.label)}${now === r.id ? '　← 现在' : ''}</span></div>`).join('')
+          + '<div class="pui-note">姿态只影响同伴/亲密行为的演出与判定属性，'
+          + '选中「随心所欲」即解除。</div>';
+        this.rows = rows;
+        this.open('stance', '姿态选择', html, { hint: 'a~q 选择　Esc 关闭' });
+        this.onPick = (row) => {
+          const it = rows[rows.indexOf(row)];
+          if (!it) return;
+          p.set(200, it.id | 0);                        // 328678
+          if (Elona.Audio) Elona.Audio.play('cursor');  // snd 113
+          this.pushMessage(it.msg);                     // 328681-328780 的逐项播报
+          render();
+        };
+        this.onKeyFn = (e) => {
+          const i = KEYS.indexOf(e.key);
+          if (i >= 0 && i < rows.length) { this.onPick(rows[i]); return true; }
+          return false;
+        };
+      };
+      render();
+    },
+
+    /**
+     * 0-Z9n / 791 超认知（318870 → `gosub *label_2692`）：「状態分析」窗。
+     *   源码把 `var_58(61) != 0` 时的「受けている影響」与
+     *   `var_58(280 + 3n)` 的祝福/诅咒列表拼成 note 文本（285005-285045），
+     *   这里用 Hud.activeBuffs（同一批槽位）复现后半段。
+     */
+    openStatusAnalysis(g, c) {
+      const target = c || (g && g.player);
+      if (!target) return;
+      const H = Elona.Hud;
+      const buffs = (H && H.activeBuffs) ? H.activeBuffs(target) : [];
+      const nmOf = (id) => (H && H.buffName) ? H.buffName(id) : ('#' + id);
+      const lines = [];
+      lines.push(`◆ ${target.name || '某人'} 的状态`);
+      lines.push('');
+      lines.push('◆ 其中，祝福与诅咒带来的影响');
+      if (!buffs.length) lines.push('  （现在没有生效中的效果）');
+      for (const b of buffs) {
+        lines.push(`  ${nmOf(b.id)}: ${b.power}（${b.turns} 回合）`);
+      }
+      const html = '<div class="pui-note" style="white-space:pre-wrap;line-height:1.7">'
+        + esc(lines.join('\n')) + '</div>';
+      this.rows = [];
+      this.open('status-analysis', '状態分析', html, { wide: true, hint: 'Esc 关闭' });
+    },
+
+    /**
      * 战术指示（战斗模式）—— 源码 11818-11860 的 txtsettactical + 340627-340674。
      *   @param {object} [target] 指定单个同伴；省略则对视野内全体同伴生效
      */

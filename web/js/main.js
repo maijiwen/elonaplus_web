@@ -270,6 +270,111 @@
       }, 'a~p 选择　Esc 关闭');
       return true;
     }
+    // 0-Z9n / 743 ネクロフォース（332786-333076）：能力列表里由 openAbilities 直接开菜单，
+    //   但快捷栏（quickslot.js）走的是 useAbility → 请求这条链，之前没人消费 → 按了没反应。
+    if (r.request === 'necro-menu' && Elona.Panels && Elona.Panels.openNecroMenu) {
+      Elona.Panels.openNecroMenu(game);
+      return true;
+    }
+    // 0-Z9n / 678 战术指示（338868 → `goto *label_2973`）：
+    //   先选同伴（`gosub *label_2683`），有指挥旗 1016 时 `var_2514 = 100` → 无视射程；
+    //   再开 `txtsettactical 12` 的菜单。菜单本体与结算已由 Panels.openTactical 实现
+    //   （Companion.setMode / switchAmmo），这里只补「选人 + 射程」这一层。
+    if (r.request === 'order' && Elona.Panels && Elona.Panels.openTactical) {
+      const P = game.player;
+      const inv = (P && P.inv) || [];
+      const hasFlag = inv.some((it) => it && (it.id | 0) === 1016 && (it.f[0] | 0) > 0);
+      const range = (Elona.DirSel && Elona.DirSel.rangeOf) ? Elona.DirSel.rangeOf(678) : 1;
+      const list = ((Elona.Companion && Elona.Companion.allies(game)) || [])
+        .filter((c) => c && (c.index | 0) !== 0 && (c.get(0) | 0) === 1);
+      if (!list.length) { UI.pushMessage('附近没有可以指示的同伴。'); return true; }
+      const go = (c) => {
+        if (!hasFlag) {                                  // 339052-339062：範囲外だ。
+          const d = Math.max(Math.abs((c.x | 0) - (P.x | 0)), Math.abs((c.y | 0) - (P.y | 0)));
+          if (d > range) { UI.pushMessage('范围外。'); return; }
+        }
+        Elona.Panels.openTactical(game, c);
+      };
+      // 已经通过瞄准/锁定选定了同伴时直接进菜单，否则开选人窗
+      const preset = r.target && (r.target.index | 0) !== 0 && (r.target.get(0) | 0) === 1
+        ? r.target : null;
+      if (preset) go(preset);
+      else {
+        Elona.Panels.openAllySelect(game, '要向谁下达指示？', list, go,
+          hasFlag ? 'a~p 选择　Esc 关闭（指挥旗：无视射程）' : 'a~p 选择　Esc 关闭');
+      }
+      return true;
+    }
+    // 0-Z9n / 877 姿态选择（328661 `txtsetstance 17`）：写 `var_58(200)`，
+    //   intimacy.js 的演出（310088/310018-310090）会按这个值挑文本与判定属性。
+    if (r.request === 'stance' && Elona.Panels && Elona.Panels.openStance) {
+      Elona.Panels.openStance(game);
+      return true;
+    }
+    // 0-Z9n / 791 超认知（318870 → `gosub *label_2692`）：开「状態分析」窗，
+    //   列出目标身上生效中的祝福/诅咒（285005-285045）。
+    if (r.request === 'examine' && Elona.Panels && Elona.Panels.openStatusAnalysis) {
+      Elona.Panels.openStatusAnalysis(game, r.target || game.player);
+      return true;
+    }
+    // 0-Z9n / 848 构造改变（328803-328900）：先选物品（`var_486 = 23,28` 的道具窗），
+    //   再开 `txtsetcustom 7`（取消 + 6 种构造）。选中项写进 `var_99(31)`，
+    //   与 X框架（itemfx.xframeUse，357364-357430）共用同一套编号与「重复机能」判定。
+    if (r.request === 'reconstruct' && Elona.Panels && Elona.Panels.openItemPicker) {
+      const MODES = ['取消', '旋转之脚', '威猛膀臂', '双核', '高速服务器', '头部狙击', '迷乱飞驰'];
+      const inv = (game.player && game.player.inv) || [];
+      // 原版的道具窗只列「机械类」物品；这里按药水栓发射器 1200-1203 过滤，
+      // 其余物品的 f[31] 在结算里根本不会被读，列出来只会误导。
+      const list = inv.filter((it) => it && (it.f[0] | 0) > 0
+        && (it.id | 0) >= 1200 && (it.id | 0) <= 1203);
+      if (!list.length) { UI.pushMessage('没有可以改造的物品。'); return true; }
+      Elona.Panels.openItemPicker(game, {
+        title: '要改造哪件物品？',
+        hint: '↑↓ 选择　Esc 取消',
+        filter: (it) => list.indexOf(it) >= 0,
+        onPick: (idx, it) => {
+          Elona.Panels.chooseRow('要换成哪种构造？', MODES, (i) => {
+            if (i <= 0 || !it) return;                        // 328825-328827：取消
+            const cur = Math.trunc((it.f[27] | 0) / 100);
+            if (cur === i) { UI.pushMessage('那是重复的机能……。'); return; }  // 328821-328825
+            it.f[31] = i;                                      // 328831
+            UI.pushMessage(`X形态变换！【${MODES[i]}】`);        // 328827-328876
+          });
+        },
+      });
+      return true;
+    }
+    // 0-Z9n / 843 直接輸血的「源 → 受」两次选人（330810-330838）。
+    //   结算在 Ability0.transfuse（dmgcon 源 → hostileaction → healcon 受 → gain_iden）。
+    if (r.request === 'transfuse' && Elona.Panels && Elona.Ability0 && Elona.Ability0.transfuse) {
+      const list = (game.charas || []).filter((c) => c && (c.get(0) | 0) === 1);
+      if (list.length < 2) { UI.pushMessage('没有可以输血的对象。'); return true; }
+      Elona.Panels.openAllySelect(game, '输血源选谁？', list, (src) => {
+        Elona.Panels.openAllySelect(game, '要输给谁？', list, (dst) => {
+          const rr = Elona.Ability0.transfuse(game, game.player, src, dst);
+          if (rr && rr.message) UI.pushMessage(rr.message);
+        }, 'a~p 选择　Esc 取消');
+      }, 'a~p 选择　Esc 取消');
+      return true;
+    }
+    // 0-Z9n / 696 押送（338587-338601）：条件已在 core（T[696]）判完，这里只做
+    //   `var_65(64) = 41, 1` + `var_1777 = 2` 之后的重进地图。
+    //   源码的 41 号是「気まぐれな時の管理者」的随机目的地标记（604147），
+    //   项目等价成「随机挑一个当前世界的城镇后回城」。
+    if (r.request === 'join') {
+      UI.pushMessage('你被按住了……。');                                // 338587
+      if (game.setV65) { game.setV65(64, 41); game.setV65(65, 1); }
+      const wid = (game.getV65 ? (game.getV65(850) | 0) : 0) || 4;
+      const towns = (Elona.Towns && Elona.Towns.ofWorld)
+        ? Elona.Towns.ofWorld(wid) : [];
+      const dest = towns.length
+        ? towns[(game.rng ? game.rng.rnd(towns.length) : 0) % towns.length] : null;
+      if (dest && game.returnToTown) {
+        game.pendingMap = dest.name;
+        game.returnToTown();
+      }
+      return true;
+    }
     return false;
   }
   Elona.consumeSpellRequest = consumeSpellRequest;
