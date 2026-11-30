@@ -72,6 +72,9 @@
     sea: { 1: 100, 2: 3000, 3: 10000, 4: 50000, 5: 100000, 6: 150000 },
   };
 
+  /** 载客量 var_1289（204145-204165）—— 漂流者事件据此限制上船人数 */
+  const SHIP_CAPACITY = { 0: 0, 1: 2, 2: 5, 3: 10, 4: 100, 5: 20, 6: 5 };
+
   /** 326318：必须停在海边的城镇 */
   const SEA_TOWN_MAPS = [11, 93, 36, 53, 54];
 
@@ -199,8 +202,66 @@
     if (currentSea(g) < v.level) g.setV65(CUR_SEA_SLOT, v.level);
     setShipState(g, 5);                                   // 326405
     g.setV65(SEA_HOME_SLOT, (g.getV65(850) | 0) * 100 + mapId);   // 326407 出航前位置
-    return { ok: true, level: v.level, fee: v.fee,
+    return { ok: true, level: v.level, fee: v.fee, area: mapId,
       message: `保険料${v.fee}gpを払って出航した。（支付保险费 ${v.fee} gp 出航）` };
+  }
+
+  /** 当前船的载客上限（204145-204165） */
+  function passengerCapacity(g) { return SHIP_CAPACITY[seaLevel(g)] || 0; }
+
+  /**
+   * 海域事件点（247277-247310）：出航时在海图上撒 100 个 mef 10/11/12，
+   * 分别是「迷之船影 / 漂流者 / 大渔的预感」。原版 50% 概率重掷坐标，
+   * 且避开 var_593(7,tile)&4 的水格；这里照抄。
+   */
+  function generateSeaEvents(g) {
+    if (!g || !g.map || !g.mef || !g.rng) return 0;
+    const R = (n) => g.rng.rnd(n);
+    const cellOf = (x, y) => (g.map.cell ? g.map.cell(x, y) : null);
+    let made = 0;
+    for (let i = 0; i < 100; i++) {
+      let x = R(g.map.width | 0), y = R(g.map.height | 0);
+      const cell = cellOf(x, y);
+      if (!cell) continue;
+      const tile = cell[0] | 0;
+      const blocked = (g.map.attr && ((g.map.attr(tile, 7) | 0) & 4)) !== 0;
+      if (blocked || (x === (g.player.x | 0) && y === (g.player.y | 0))) {
+        if (R(2) === 0) continue;
+        x = R(g.map.width | 0); y = R(g.map.height | 0);
+      }
+      const kind = R(3);                       // 10=船影 11=漂流者 12=大渔
+      const id = 1258 + kind;
+      const slot = g.mef.add(g, x, y, 10 + kind, id, -1, 1000);
+      if (slot >= 0) made++;
+    }
+    return made;
+  }
+
+  /**
+   * 结束航海回到出航城镇（237291-237300）：把船上漂流者换算成善恶，
+   * 回到出发世界与城镇，并清掉海图上的事件点（原版海图不持久）。
+   */
+  async function returnToPort(g) {
+    const st = g && g.seaVoyage;
+    if (!st || !g) return { ok: false, reason: 'not-at-sea' };
+    const saved = g.getV65 ? (g.getV65(SEA_HOME_SLOT) | 0) : 0;
+    const world = st.homeWorld || Math.trunc(saved / 100);
+    const townId = st.homeMap || (saved % 100);
+    const crew = (g.getV65 ? (g.getV65(250 + 432) | 0) : 0);
+    if (g.setV65) g.setV65(250 + 432, 0);
+    if (crew > 0 && Elona.Intimacy && Elona.Intimacy.modKarma) {
+      try { Elona.Intimacy.modKarma(g, crew * 2); } catch (e) { /* 无善恶模块时静默 */ }
+    }
+    g.seaVoyage = null;
+    g.setV65(850, world);
+    const town = Elona.Towns && Elona.Towns.byId ? Elona.Towns.byId(townId) : null;
+    if (town && g.travelToTown) {
+      await g.travelToTown(town.name);
+    } else if (g.loadMap) {
+      await g.loadMap('vernis');
+    }
+    g.mef = new Elona.Mef();
+    return { ok: true, world, townId, crew };
   }
 
   /**
@@ -397,6 +458,7 @@
     LAND_SLOT, LAND_PERF_SLOT, SEA_SLOT, SEA_PERF_SLOT,
     CUR_LAND_SLOT, CUR_SEA_SLOT, SEA_HOME_SLOT, MOVE_COST_SLOT, SHIP_STATE_FIELD,
     LAND_VEHICLES, SEA_VEHICLES, LAND_COST, MAINTENANCE, SEA_TOWN_MAPS, SHIP_CONDITION,
+    SHIP_CAPACITY, passengerCapacity, generateSeaEvents, returnToPort,
     isVehicle, isLandVehicle, isSeaVehicle,
     landLevel, seaLevel, currentLand, currentSea, shipState, setShipState,
     maintenance, updateCurrent, landLevelOfItem,

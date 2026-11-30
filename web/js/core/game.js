@@ -1898,6 +1898,26 @@
         this.endTurn();
         return true;
       }
+      // 0-Z9i / 312425-312706：海图（地图 id 47）上的一格也是「旅行」，
+      //   和大地图一样按天气 / 船只 / 旅行技能跑多回合（wiki：海域 ×2）。
+      const onSea = (this.getV65(20) | 0) === 47 && !this.worldMap;
+      if (onSea && Elona.Travel && Elona.Travel.planTurns) {
+        const plan = Elona.Travel.planTurns(this);
+        let left = plan.turns, guard = 0;
+        const seaMap = this.map;
+        while (left-- > 0 && guard++ < 400) {
+          this.travelTurn = (left === 0) ? 'last' : 'full';
+          this.endTurn();
+          this.travelTurn = null;
+          if (this.state !== STATE.PLAY || this.map !== seaMap) return false;
+          const tick = Elona.Travel.travelTurnTick(this);
+          if (tick) {
+            for (const m of tick.messages) this.log(m);
+            if (tick.extra) left += tick.extra;
+          }
+        }
+        this.travelTurn = null;
+      }
       // 0-Z3 / 343030-343039：普通地图上压溃中（档 4）→ 无法移动，消耗 1 回合
       //   （世界地图的同一判定与货物两倍超载在 worldMove 里，源码 343040-343043）
       if (!this.worldMap && Elona.Travel) {
@@ -2078,7 +2098,7 @@
       this.onEnterCell(p, nx, ny);
       // 0-Z96 / 343834-343848：踩到有物品的格子时在消息栏提示（*label_2992）
       this.footItemNotice(p);
-      this.endTurn();
+      if (!onSea) this.endTurn();                    // 海图的回合已在上面的旅行循环里推进
       return true;
     }
 
@@ -2317,6 +2337,16 @@
         const pr = this.leaveArenaMap();
         if (pr && pr.catch) pr.catch((e) => this.log('离开竞技场失败：' + e.message));
         return { ok: true, up, arena: true, map: 'town', pending: pr };
+      }
+      // 0-Z9i / 237291-237300：海图的上行楼梯（港口）→ 回到出航城镇。
+      //   漂流者在这里下船，并按人数结算善恶。
+      if ((this.getV65(20) | 0) === 47 && this.seaVoyage && up) {
+        const pr = Elona.Vehicle.returnToPort(this);
+        if (pr && pr.catch) {
+          pr.then((r) => { if (r && r.ok) this.log('你平安回到了港口。'); })
+            .catch((e) => this.log(`返航失败：${e.message}`));
+        }
+        return { ok: true, up, sea: true, pending: pr };
       }
       // 委托地图：入口/出口楼梯 → 返回城镇
       // 344584-344603：非最深层/未完成时先确认「放弃委托？」，已完成（var_132(20)==-1
@@ -4494,6 +4524,56 @@
     }
 
     /**
+     * 326316-326410 / 246019-246034：出航 → 进入海图。
+     *   原版由 `var_65(250+447) = var_65(850)*100+var_65(20)` 记录出发地，
+     *   `world_update` 按该值载入 sea<地图号>（地图 id 47、子图 = 出航城镇号）。
+     * @param {number} area 出航城镇的地图号（11 / 36 / 53 / 54 / 93）
+     */
+    async enterSeaMap(area) {
+      if (this.transitioning) return false;
+      const a = (area | 0) || 1;
+      const S = Elona.Sites;
+      if (S && S.mapNames) {
+        await S.mapNames();
+        if (S.hasMapSync && !S.hasMapSync('sea' + a)) {
+          this.log(`海图（sea${a}）尚未提取，无法出航。`);
+          return false;
+        }
+      }
+      const homeWorld = (this.getV65(850) | 0) || 4;
+      const homeMap = (this.getV65(20) | 0) || a;
+      this.setV65(697, homeWorld * 100 + homeMap);   // var_65(250+447) 出航前位置
+      this.seaVoyage = { area: a, homeWorld, homeMap };
+      this.transitioning = true;
+      try {
+        this.worldMap = null;
+        await this.loadMap('sea' + a);
+        // loadMap 依 site 表写出 var_65(20)=47 / var_65(22)=a / var_65(850)=47，
+        //   这里再钉一次，避免站点表尚未就绪时落到默认城镇。
+        this.setV65(20, 47);
+        this.setV65(22, a);
+        this.setV65(850, 47);
+        this.mef = new Elona.Mef();
+        this.resetCharasForMap();
+        this.syncCharaCells();
+        this.restoreParty();
+        if (Elona.Vehicle && Elona.Vehicle.generateSeaEvents) {
+          const n = Elona.Vehicle.generateSeaEvents(this);
+          if (n) this.log(`海面上出现了 ${n} 处可疑的痕迹。`);
+        }
+        this.log('船驶出了港口。海面一望无际。');
+        if (this.onMapChange) this.onMapChange(this.map);
+        return true;
+      } catch (e) {
+        this.log(`出航失败：${e.message}`);
+        this.seaVoyage = null;
+        return false;
+      } finally {
+        this.transitioning = false;
+      }
+    }
+
+    /**
      * 378449-378451 / 247313-247352：跳帮成功 → 进入船内白刃战。
      *   原版用地图 47 的子图 700（自船）/ 701（敌船）；网页版的海面就是世界地图，
      *   因此直接加载 sea700 / sea701，并把世界坐标记在 shipTrip 里，
@@ -5368,7 +5448,15 @@
           ? Elona.Vehicle.callLand(this, it)
           : Elona.Vehicle.sail(this, it);
         this.log(vr.message);
-        if (vr.ok) this.endTurn();
+        if (vr.ok) {
+          this.endTurn();
+          // 0-Z9i / 326410：出航后真正进入海图（sea<城镇地图号>），
+          //   并撒下 100 个事件点；原版由 world_update 换图完成。
+          if (vr.area) {
+            const pr = this.enterSeaMap(vr.area);
+            if (pr && pr.catch) pr.catch((e) => this.log(`进入海图失败：${e.message}`));
+          }
+        }
         return vr;
       }
       // 0-FS：家の権利書 344 / 引越しの権利書 897（232700-232845）
@@ -5805,6 +5893,12 @@
         it.f[5] = x; it.f[6] = y;
         this.groundItems.push(it);
         if (it.townOwned) it.f[21] = it.f[21] || 1;
+      }
+      // 0-Z9h：`useItem` 里的 endTurn 是在「物品还在背包」时算的负重；
+      //   井（350000g）这类地面家具放回地面后必须立刻重算，否则 var_58(43) 会
+      //   残留 355.2s 的假负重（并把档位顶到 4）。
+      if (Elona.Feat && Elona.Feat.applyWeight) {
+        try { Elona.Feat.applyWeight(p, this); } catch (e) { /* 缺表时保留旧值 */ }
       }
       this.refreshGroundCell(x, y);
       return r;

@@ -118,6 +118,24 @@
       const cbit = (bit) => (Elona.Status ? Elona.Status.cbit(c, bit) : 0);
       const findbuff = (id) => (Elona.Status ? Elona.Status.findbuff(c, id) : -1);
 
+      // 604204-604210：海图上的事件点 mef 10/11/12（船影 / 漂流者 / 大渔）。
+      //   原版踩到后 delmef 再 gosub *label_2616（var_2082 = 该 mef 类型）。
+      if (type >= 10 && type <= 12) {
+        if ((c.index | 0) !== 0) return res;
+        this.del(g, slot);
+        const RE = Elona.RandomEvent;
+        if (!RE || !RE.tickHour) return res;
+        try {
+          const st = RE.stateOf ? RE.stateOf(g) : null;
+          if (st) st.v2082 = type;
+          const ev = RE.tickHour(g);
+          if (st) st.v2082 = 0;
+          // 事件的 finish() 已经把标题 / 正文 / 结果行写进消息栏，这里只挂结果。
+          if (ev) res.event = ev;
+        } catch (e) { /* 事件表缺失时不阻断移动 */ }
+        return res;
+      }
+
       if (type === 3) {                                        // 604210-604234 酸
         if ((cbit(5) === 0 || c.get(262) > 0) && findbuff(52) === -1 && idiv(c.skill(63), 50) < 7) {
           const dmg = R(idiv(power, 25) + 5) + 1;

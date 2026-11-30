@@ -1961,7 +1961,7 @@
     };
     const ship = V(g, SLOT.SHIP);
     const crew = V(g, SLOT.CREW);
-    const cap = opt.cap;
+    const cap = (opt.cap === undefined) ? shipCap(g) : opt.cap;
     if (crew < cap) ev.options.push({ value: 2, label: '让他上船' });
     if (opt.itemId && hasItem(g, opt.itemId)) ev.options.push({ value: 3, label: opt.throwLabel });
     gainIden(g);
@@ -2003,27 +2003,31 @@
     }
     return false;
   }
-  const SHIP_CAP = 20;   // var_1289：船的载员上限（源码取自船等级表，本项目取 20）
+  /** var_1289：船的载员上限（204145-204165，按船只等级） */
+  function shipCap(g) {
+    return (Elona.Vehicle && Elona.Vehicle.passengerCapacity)
+      ? (Elona.Vehicle.passengerCapacity(g) | 0) : 0;
+  }
   H[48] = (g) => drifter(g, {
     id: 48, title: '被冲走的人',
     text: '你在浪间发现了一个挣扎的漂流者。「被大浪卷走，一路漂到这里来了！」',
     abandonLabel: '见死不救', abandonText: '「怎么这样……」',
     throwLabel: '扔一个救生圈然后离开', throwText: '「能得救……可是！？」',
-    itemId: 409, cap: SHIP_CAP,
+    itemId: 409,
   });
   H[49] = (g) => drifter(g, {
     id: 49, title: '逃脱之后',
     text: '你发现了一个乘着小木筏的漂流者。「我从无人岛自力逃出来了，但已经到极限了……」',
     abandonLabel: '见死不救', abandonText: '「太、太过分了」',
     throwLabel: '扔一份旅粮然后离开', throwText: '「就让我靠这个撑下去！？」',
-    itemId: 333, cap: SHIP_CAP,
+    itemId: 333,
   });
   H[50] = (g) => drifter(g, {
     id: 50, title: '漂流者们',
     text: '你发现了好几名漂流者。「船沉了，就变成这样了……」',
     abandonLabel: '一起见死不救', abandonText: '「魔鬼……」',
     throwLabel: '扔一个救生圈然后离开', throwText: '「让开！是我的！」「还有孩子啊！？」',
-    itemId: 409, cap: SHIP_CAP, many: true, karma: 3,
+    itemId: 409, many: true, karma: 3,
   });
 
   /* ============ 51 上空の脅威 / 52 海中の脅威（278689-278851）============ */
