@@ -118,15 +118,15 @@
       this.invMode = mode;
       this.invSel = 0;
       this.invOpen = true;
-      // 0-GU / 297030：bag / use / throw 默认开启右上角命令页签条（var_993 == 1）
-      if (mode === 'bag') {
+      // 0-GU / 297030：物品列表窗默认开启右上角命令页签条（var_993 == 1）。
+      //   除装备窗（部位表）与魔法咏唱窗（独立 720×438 窗口）外，所有道具列表
+      //   都带页签：调查 1 / 放下 2 / 吃 5 / 阅读 7 / 喝 8 / 挥动 9 / 使用 14 /
+      //   打开 15 / 调和 17 / 投掷 26（var_486 与 var_553(0) 的十项一致）。
+      const MODE_CMD = { bag: 1, throw: 26, book: 7, identify: 13, offer: 19 };
+      if (MODE_CMD[mode] !== undefined) {
         this.invCmdBar = true;
-        this.invCmdId = 1;
-        if (Elona.ItemCmd) Elona.ItemCmd.setCurrent(game, 1);
-      } else if (mode === 'throw') {
-        this.invCmdBar = true;
-        this.invCmdId = 26;
-        if (Elona.ItemCmd) Elona.ItemCmd.setCurrent(game, 26);
+        this.invCmdId = MODE_CMD[mode];
+        if (Elona.ItemCmd) Elona.ItemCmd.setCurrent(game, this.invCmdId);
       } else if (mode === 'use') {
         this.invCmdBar = true;
         this.invCmdId = (Elona.ItemCmd && Elona.ItemCmd.current(game)) || 14;
@@ -277,7 +277,8 @@
       const cur = this.currentItemCmdId(game);
       if (cur) IC.setCurrent(game, cur);
       if (this.dropContinue) this.dropContinue = false;
-      const r = IC.cycle(game, delta);
+      // 0-GU：用 cycleTab 走页签条上的完整命令列表（调查/放下/吃/阅读/喝/挥动/使用/打开/调和/投掷）
+      const r = IC.cycleTab ? IC.cycleTab(game, delta) : IC.cycle(game, delta);
       if (r && r.ok) {
         this.openItemCmd(game, r.id);
       }

@@ -524,7 +524,15 @@
       if (!g.map.inBounds(tx, ty)) { g.log('那里什么也没有。'); return { ok: false }; }
 
       // 0-GL / *label_2989（343030-343052）：压溃或荷车超载两倍时无法行动
-      if ((p.get(45) | 0) >= 4 && (g.getV65(17) | 0) === 0) {
+      //   0-Z9f：先按当前背包重算负重档位（*label_2225），并要求档位与真实重量
+      //   同时成立，避免旧档位把「没超重」的玩家锁死。
+      if (Elona.Feat && Elona.Feat.applyWeight) {
+        try { Elona.Feat.applyWeight(p, g); } catch (e) { /* 缺表时用旧值 */ }
+      }
+      const capW = p.get(43) | 0;
+      const thrW = p.get(44) | 0;
+      if ((p.get(45) | 0) >= 4 && (g.getV65(17) | 0) === 0
+        && thrW > 0 && capW > thrW * 2) {
         g.log('被压得动弹不得！');
         return { ok: false, reason: 'crushed' };
       }

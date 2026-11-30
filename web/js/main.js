@@ -1233,8 +1233,9 @@
           if (ti === 0 && UI.invExchange.tab !== 'give') { UI.toggleExchangeTab(); return; }
           if (ti === 1 && UI.invExchange.tab !== 'take') { UI.toggleExchangeTab(); return; }
         } else if (UI.invCmdBar && Elona.ItemCmd) {
-          const grp = UI.dropContinue ? 4 : Elona.ItemCmd.group(game);
-          const cmds = Elona.ItemCmd.commands(grp);
+          // 0-GU：点击页签 → 切到对应道具窗口（列表与绘制同一套 ItemCmd.tabs）
+          const cmds = Elona.ItemCmd.tabs ? Elona.ItemCmd.tabs(game)
+            : Elona.ItemCmd.commands(Elona.ItemCmd.group(game));
           const ti = Math.floor((sx - 326) / 44);
           if (ti >= 0 && ti < cmds.length && cmds[ti] !== UI.currentItemCmdId(game)) {
             if (UI.dropContinue) UI.dropContinue = false;

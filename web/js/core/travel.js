@@ -74,8 +74,17 @@
   function blockMove(g, isWorld) {
     const p = g && g.player;
     if (!p) return null;
+    // 0-Z9f：源码 *label_2225（216702）每回合重算 var_58(43/44/45)，这里再按
+    //   当前背包兜底重算一次 —— 读档 / 卸货 / 丢掉重物后若沿用旧档位，会出现在
+    //   「负重 10.7s / 51.5s」的状态下仍提示「被货物压得动弹不得」的假阳性。
+    if (Elona.Feat && Elona.Feat.applyWeight) {
+      try { Elona.Feat.applyWeight(p, g); } catch (e) { /* 缺表时用旧值 */ }
+    }
     // 343030-343039：压溃中（档 4）→ 无法移动，消耗 1 回合
-    if ((p.get(45) | 0) >= 4) {
+    //   档位之外再核一次真实重量（43 > 44*2），两者都成立才算压溃。
+    const capW = p.get(43) | 0;
+    const thrW = p.get(44) | 0;
+    if ((p.get(45) | 0) >= 4 && thrW > 0 && capW > thrW * 2) {
       return { reason: 'crushed', message: '被货物压得动弹不得！' };
     }
     // 343040-343043：世界地图 + 货物超上限两倍 → 无法移动，消耗 1 回合

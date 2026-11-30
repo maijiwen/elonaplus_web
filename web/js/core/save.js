@@ -37,6 +37,16 @@
   const LOCAL_BASES = ['saves/', '../saves/'];
   const SLOT_NAMES = ['quick', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6'];
 
+  /**
+   * 0-Z9f：按当前页面路径决定先试哪个 base。
+   *   页面在 /web/ 下时先试 '../saves/'（'saves/' 会落到 /web/saves/，必然 404）。
+   *   原来两个 base 都试，一次列存档会打出一串 404 噪音，先试最可能的那个即可。
+   */
+  function localBases() {
+    const p = (global.location && global.location.pathname) || '';
+    return /\/web\//.test(p) ? ['../saves/', 'saves/'] : LOCAL_BASES;
+  }
+
   let dbPromise = null;
 
   function floorFileName(floorKey) {
@@ -586,7 +596,7 @@
   //   因此逐个探测 <base><slot>/meta.json → core.json → <slot>.json 即可。
   async function fetchLocalText(rel) {
     if (typeof global.fetch !== 'function') return null;
-    for (const base of LOCAL_BASES) {
+    for (const base of localBases()) {
       try {
         const res = await global.fetch(base + rel, { cache: 'no-store' });
         if (res && res.ok) {
@@ -615,9 +625,49 @@
     return null;
   }
 
+  /**
+   * 0-Z9f：先向静态服务器要一次 saves/ 的目录列表，只探测真实存在的槽位。
+   *   旧实现按固定的 quick / slot1..slot6 逐个 fetch，缺档的槽位会连打
+   *   3 个 404（meta.json / core.json / slotN.json × 两个 base），控制台一片红。
+   *   目录列表解析失败（服务器关了 autoindex）时返回 null，调用方回退老办法。
+   * @returns {Promise<string[]|null>} 槽位名数组；null = 无法枚举
+   */
+  async function fetchLocalSlots() {
+    if (typeof global.fetch !== 'function') return null;
+    for (const base of localBases()) {
+      let text = null;
+      try {
+        const res = await global.fetch(base, { cache: 'no-store' });
+        if (!res || !res.ok) continue;
+        text = await res.text();
+      } catch (e) { continue; }
+      if (!text || text.indexOf('<a ') < 0) continue;   // 不是目录列表
+      const slots = new Set();
+      const re = /href\s*=\s*"([^"?#]+)"/gi;
+      let m;
+      while ((m = re.exec(text))) {
+        let href = m[1];
+        try { href = decodeURIComponent(href); } catch (e) { /* 保留原样 */ }
+        const name = href.replace(/\/+$/, '').split('/').pop();
+        if (!name || name === '.' || name === '..') continue;
+        if (/\.json$/i.test(name)) {
+          if (/\.meta\.json$/i.test(name)) continue;      // <slot>.meta.json 属于槽位附属文件
+          slots.add(name.slice(0, -5));
+        } else if (/^[A-Za-z0-9_-]{1,32}$/.test(name)) {
+          slots.add(name);                                // <slot>/ 目录
+        }
+      }
+      return [...slots];                                  // 空数组 = 目录里确实没有存档
+    }
+    return null;
+  }
+
   async function localDiskList() {
     const out = [];
-    for (const slot of SLOT_NAMES) {
+    const found = await fetchLocalSlots();
+    // 能枚举就只查真实存在的槽位（不产生 404）；不能枚举时退回固定槽位名
+    const names = found || SLOT_NAMES;
+    for (const slot of names) {
       try {
         const info = await localSlotInfo(slot);
         if (info) out.push(info);

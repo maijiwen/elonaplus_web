@@ -422,8 +422,10 @@
     for (const it of (c && c.inv) || []) {
       if (!it || !it.f || !it.f[0]) continue;
       const iw = it.f[7] | 0;
-      if (iw >= 0) w += iw * it.f[0];
-      else neg += -iw * it.f[0];
+      const n = it.f[0] | 0;
+      if (!Number.isFinite(iw) || n <= 0) continue;     // 0-Z9f：坏数据不进负重
+      if (iw >= 0) w += iw * n;
+      else neg += -iw * n;
     }
     if (c.index === 0 && g && g.setV65) g.setV65(80, neg);
     return w;

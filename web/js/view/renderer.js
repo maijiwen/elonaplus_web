@@ -1822,8 +1822,9 @@
       let tabs = customTabs;
       if (!tabs) {
         if (!IC) return;
-        const grp = (UI && UI.dropContinue) ? 4 : IC.group(game);
-        const cmds = IC.commands(grp);
+        // 297041-297057 的组号 → 页签条命令列表（itemcmd.tabs：任何窗口都给出完整组，
+        //   连续放置/野外组缺项时回退通常组，保证「所有道具窗口都有切换页签」）
+        const cmds = IC.tabs ? IC.tabs(game) : IC.commands(IC.group(game));
         if (!cmds.length) return;
         const cur = (UI && UI.currentItemCmdId) ? UI.currentItemCmdId(game) : IC.current(game);
         tabs = cmds.map((id) => ({
@@ -2257,7 +2258,13 @@
           if (it && it.f) total += (it.f[7] | 0) * (it.f[0] | 0);
         }
       } else {
-        for (const it of p.inv) if (it) total += (it.f[7] | 0) * (it.f[0] | 0);
+        // 297140：原版右下角显示的是 `cnvweight(var_58(43,0))`（含特性/装备修正的
+        //   实际负重），不是重新遍历背包求和 —— 两边算法不同时，会出现「界面没超重、
+        //   却提示被货物压住」的错觉，这里改成读同一个变量。
+        total = p.get(43) | 0;
+        if (!total) {
+          for (const it of p.inv) if (it) total += (it.f[7] | 0) * (it.f[0] | 0);
+        }
       }
       const maxW = p.get(44) | 0;
       const cargo = game.getV65 ? (game.getV65(80) | 0) : 0;

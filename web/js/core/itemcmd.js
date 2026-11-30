@@ -19,9 +19,10 @@
  *   299322-299344      左右切换命令的环绕（`var_555` 兜底，`snd 100`）
  *
  * 【本项目的落地方式】
- *   命令 id 存在 `g.itemCmd`（原版 var_486）。窗口只在本项目支持的 4 条命令
- *   （5 吃 / 7 读 / 8 喝 / 14 使用）之间切换，其余命令在项目里是独立窗口，
- *   仍由各自的按键进入（记为 A509 的近似）。
+ *   命令 id 存在 `g.itemCmd`（原版 var_486）。页签条用 `tabs()` 显示整组命令，
+ *   `cycleTab()` 供 Tab / Shift+Tab 在**全部道具窗口**（调查 / 放下 / 吃 / 阅读 /
+ *   喝 / 挥动 / 使用 / 打开 / 调和 / 投掷）之间环绕；旧接口 `cycle()` 仍保留
+ *   `IN_WINDOW` 子集行为以兼容既有回归脚本。
  */
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
@@ -161,6 +162,65 @@
   }
 
   /**
+   * 窗口页签条（var_993 == 1 的顶栏）实际显示的命令列表。
+   *
+   * 与 `list()` 的差别只有两点，都是为了「所有道具窗口都能看到页签」：
+   *   · 连续放置（var_399 = 4，该组只有「放下」一项）仍显示**通常组**的完整
+   *     10 项页签，否则进入连续放置后顶栏只剩 1 个图标、Tab 也无法再切换。
+   *   · 当前命令不在本组时（野外组 1 只有 5 项、商店组 2/3 另有所指），
+   *     回退到通常组并把当前命令补进列表，保证高亮项一定存在。
+   * 商店（2 买 / 3 卖）保留原组，因为那两个窗口的顶栏由 renderer 自绘「购买/出售」。
+   */
+  function tabGroup(g) {
+    let grp = group(g);
+    if (grp === 4) grp = 0;                       // 连续放置组只有「放下」，页签仍显示通常组
+    const cur = current(g);
+    if (cur && commands(grp).indexOf(cur) < 0) {
+      // 当前命令不在本组：先找真正包含它的组（2 = 交给/收取，3 = 买/卖），
+      // 都没有（鉴定 13 / 供奉 19 等独立命令）时用通常组（无高亮，与原版一致）
+      for (let i = 0; i < 5; i++) {
+        if (i === 1 || i === 4) continue;         // 野外组 / 连续放置组不作为回退目标
+        if (commands(i).indexOf(cur) >= 0) return i;
+      }
+      return 0;
+    }
+    return grp;
+  }
+
+  /** 页签条显示的命令 id 列表（见 tabGroup） */
+  function tabs(g) {
+    return commands(tabGroup(g));
+  }
+
+  /**
+   * Tab / Shift+Tab 在页签条上循环（299322-299344 的 var_555 兜底规则）。
+   * 与 `cycle` 相同，只是组取 `tabGroup`，因此任何道具窗口（调查 / 放下 /
+   * 吃 / 阅读 / 喝 / 挥动 / 使用 / 打开 / 调和 / 投掷）都能来回切换。
+   */
+  function cycleTab(g, delta) {
+    const t = table();
+    const grp = tabGroup(g);
+    const cmds = tabs(g);
+    const cur = current(g);
+    if (!cmds.length) return { ok: false, id: cur, prev: cur, index: -1 };
+    let idx = cmds.indexOf(cur);
+    if (idx < 0) {
+      setCurrent(g, cmds[0]);
+      return { ok: true, id: cmds[0], prev: cur, index: 0 };
+    }
+    const d = (delta | 0) < 0 ? -1 : 1;
+    idx += d;
+    if (idx >= cmds.length) idx = 0;
+    if (idx < 0) {
+      const last = (t && t.groupLast && grp < t.groupLast.length) ? t.groupLast[grp] : cmds.length - 1;
+      idx = Math.min(last, cmds.length - 1);
+    }
+    const id = cmds[idx];
+    setCurrent(g, id);
+    return { ok: true, id, prev: cur, index: idx };
+  }
+
+  /**
    * 299322-299344：在当前组内左右移动。
    *   +1：下标 +1，越过末项回到 0
    *   -1：下标 -1，小于 0 时取 var_555(var_399)（该组末下标）
@@ -209,7 +269,8 @@
   const ItemCmd = {
     KEY_ACTION, IN_WINDOW, USE_FILTER,
     table, ready, name, icon, keyHint, pickTitle,
-    group, commands, list, current, setCurrent, wildFallback, cycle,
+    group, tabGroup, tabs, commands, list, current, setCurrent, wildFallback,
+    cycle, cycleTab,
     inWindow, useFilter,
     count() { const t = table(); return t ? t.names.length : 0; },
   };

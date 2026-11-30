@@ -2714,14 +2714,19 @@
      */
     openItemPicker(g, opt) {
       // 0-Z50：外观统一走 X 键背包列表的 Canvas 窗口；filter/decorate/onPick 原样透传。
+      // 0-GU：cmdBar / cmdId 必须一起透传，否则这些窗口（放下 / 挥动 / 调和 …）
+      //   会丢掉右上角命令页签条，Tab 也切不过去。
       if (Elona.UI && Elona.UI.openItemPicker) {
         return Elona.UI.openItemPicker(g, {
           title: opt.title || '选择物品',
+          rows: opt.rows,
           filter: opt.filter,
           decorate: opt.decorate,
           onPick: opt.onPick,
           onCancel: opt.onCancel,
           contDrop: opt.contDrop,        // 0-Z94：允许按 `*` 连续放置（丢弃列表）
+          cmdBar: opt.cmdBar,            // 0-GU：var_993 == 1 的顶栏页签
+          cmdId: opt.cmdId,              // var_486：当前命令号（决定高亮项）
         });
       }
       const p = g.player;
@@ -2773,6 +2778,8 @@
       this.openItemPicker(g, {
         title: spray ? '液体操纵弹：用哪瓶药水？' : '炼成雨：用哪瓶药水？',
         hint: '↑↓ 选择　Esc 取消（不可用于炼成雨的药水已隐藏）',
+        cmdBar: true,                  // 0-GU：var_486 = 17（调合）族的药水选择也有页签
+        cmdId: 17,
         filter: (it) => P.canRain(it),
         onPick: (idx, it) => {
           const r = spray ? P.spray(g, g.player, it) : P.rain(g, g.player, it);
@@ -2805,6 +2812,8 @@
         this.openItemPicker(g, {
           title: '要对哪台瓶塞发射器进行二次改造？',
           hint: '↑↓ 选择　Esc 取消（只列已经改造过的）',
+          cmdBar: true,                // 0-GU：改造选择同样保留命令页签条（var_486 = 17 族）
+          cmdId: 17,
           filter: (it) => isPoti(it) && (it.f[27] | 0) !== 0,
           onPick: (idx, poti) => {
             this.openXFrame(g, item, {
@@ -2929,18 +2938,18 @@
       // 源码 296368-296375 → 298813-298818：按 o 一律先进入容器选择列表
       //   （var_486 == 15 的过滤结果）。即使背包里只有一个小宝箱（734），
       //   也必须先选容器再开锁，不能因为「只有一件」就跳过选择直接开锁。
+      // 0-GU：容器选择也走 X 键背包列表的 Canvas 外观，带 var_486 == 15 的命令页签条。
       this.rows = list;
-      const html = list.map((r, i) => {
-        const sm = C.summary(r.item);
-        return `<div class="pui-row" data-i="${i}">`
-          + `<span class="pui-name">${esc(Elona.ItemDB.name(r.item.id))}</span>`
-          + `<span class="pui-dim">${sm.kinds} 种 / ${sm.count} 件</span></div>`;
-      }).join('');
-      this.open('container-pick', '打开：选择道具', html, {
-        wide: true, hint: '↑↓ 选择　Enter 打开　Esc 关闭',
-        cmdBar: true, cmdId: 15,
-        onPick: (row) => {
-          const it = (row && row.item) ? row.item : row;
+      this.openItemPicker(g, {
+        title: '打开：选择道具',
+        rows: list.map((r) => r.item),
+        cmdBar: true,
+        cmdId: 15,
+        decorate: (it) => {
+          const sm = C.summary(it);
+          return `${sm.kinds} 种 / ${sm.count} 件`;
+        },
+        onPick: (idx, it) => {
           if (!it) return;
           this.openContainerByItem(g, it);
         },
@@ -3018,6 +3027,8 @@
           const isBait = (src.id | 0) === 617;
           this.openItemPicker(g, {
             title: `把 ${Elona.ItemDB.name(src.id)} 涂到哪件物品上？`,
+            cmdBar: true,              // 0-GU：调和第二步（混合对象）同样带页签条
+            cmdId: 17,
             // 0-GY：348402-348410 —— 鱼饵只能装到钓竿（342）上；其它液体不能选自己或 516。
             filter: isBait
               ? (it) => (it.id | 0) === 342
@@ -3059,6 +3070,8 @@
       if (!npc) { g.log('那个方向没有可以把东西交给的人。'); return; }
       this.openItemPicker(g, {
         title: `把什么交给 ${npc.name}？`,
+        cmdBar: true,                  // 0-GU：var_486 = 10（交给）→ var_553(2) 的「交给/收取」组
+        cmdId: 10,
         filter: (it) => it.eqSlot < 0,
         onPick: (idx) => {
           const r = Elona.NPC.perform(g, npc, 'give', idx);
@@ -3158,6 +3171,8 @@
       if ((g.player.get(61) | 0) === 0) { g.log('你没有信仰任何神，先祈祷吧。'); return; }
       this.openItemPicker(g, {
         title: '献上哪件物品？',
+        cmdBar: true,                  // 0-GU：var_486 = 19（供奉）时同样带命令页签条
+        cmdId: 19,
         onPick: (idx, it) => {
           const r = (F && F.offer) ? F.offer(g, g.player, idx) : M.offer(g, g.player, idx);
           if (r && r.ok) {
@@ -4255,6 +4270,8 @@
       const cap = CK.TIER_CAP[tier] === undefined ? 9 : CK.TIER_CAP[tier];
       this.openItemPicker(g, {
         title: `用${Elona.ItemDB.name(tool.id)}料理（料理 ${skill}　上限品质 ${cap}）`,
+        cmdBar: true,                  // 0-GU：var_486 = 16（烹饪）也带命令页签条
+        cmdId: 16,
         filter: (it) => CK.isIngredient(g, it),
         hint: '↑↓ 选择　Enter 料理　Esc 取消',
         decorate: (it) => {
