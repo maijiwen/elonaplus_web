@@ -167,6 +167,7 @@
   }
 
   function mk(id) { return [id, 0, id, 0, 0, 0, 0, 0, 0, 0]; }
+  const V = (g, n) => ((g && typeof g.getV65 === 'function') ? (g.getV65(n) | 0) : 0);
 
   /**
    * 生成一张野外地图。
@@ -235,8 +236,45 @@
       items.push({ id: pick.id, t638: pick.t638, x: 0, y: 0 });
     }
 
-    // 地形专属怪物（240163-240310）
     const monsters = [];
+    // 240216-240281：海底特产（仅在世界 47 的海底图生成）。
+    //   seaArea 取 var_65(250+447) % 100，即出航港口的地图号 11/36/53/54/93。
+    if (terrain === TERRAIN.SEABED) {
+      const area = opt.seaArea | 0;
+      const add = (id, o) => items.push(Object.assign({ id, x: 0, y: 0 }, o || {}));
+      // 240216-240234：渔获类，53/54 出 1284，36/93 出 1283，全部出 1282
+      const nCatch = 5 + R(5);
+      for (let i = 0; i < nCatch; i++) {
+        if ((area === 53 || area === 54) && R(2) === 0) add(1284, { owner: 1 });
+        if ((area === 36 || area === 93) && R(2) === 0) add(1283, { owner: 1 });
+        add(1282, { owner: 1 });
+      }
+      // 240235-240239：另一类随机物（var_639 = 64101），原版不写 f[21]
+      const nOther = 4 + R(5);
+      for (let i = 0; i < nOther; i++) add(-1, { t639: 64101, noOwner: true });
+      // 240240-240274：地域特产，附魔价值与重量按 rnd(4) 加成
+      const nSpecial = 2 + R(2);
+      for (let i = 0; i < nSpecial; i++) {
+        const bonus = R(4);
+        const b = { owner: 1, valueAdd: bonus * 600, weightAdd: bonus * 100 };
+        if (area === 53 && R(2) === 0) add(1287, b);
+        if (area === 54 && R(6) === 0) add(902, b);
+        if (area === 36 && R(2) === 0) add(1286, b);
+        if (area === 11 && R(2) === 0) add(1285, b);
+      }
+      // 240275-240281：共通特产 1315（1/4）
+      if (R(4) === 0) {
+        const bonus = R(4);
+        add(1315, { owner: 1, valueAdd: bonus * 600, weightAdd: bonus * 100 });
+      }
+      // 240282-240310：高等级玩家会遇到海中怪物
+      const pLevel = V(g, 189) || (g && g.player ? (g.player.level | 0) : 0);
+      for (const [need, id] of [[91, 1076], [90, 852], [122, 679]]) {
+        if (pLevel > need && R(5) === 0) monsters.push({ id, level, x: 0, y: 0 });
+      }
+    }
+
+    // 地形专属怪物（240163-240310）
     for (const id of (TERRAIN_MONSTERS[terrain] || [])) {
       monsters.push({ id, level, x: 0, y: 0 });
     }

@@ -1168,6 +1168,16 @@
       return;
     }
 
+    // ---------- 4) 载具鸣笛（产权书说明：s 键，仅音效，无实际作用） ----------
+    if ((e.key === 's' || e.key === 'S') && Elona.Vehicle && Elona.Vehicle.horn) {
+      const r = Elona.Vehicle.horn(game);
+      if (r && r.ok) {
+        e.preventDefault();
+        if (r.message) UI.pushMessage(r.message);
+        return;
+      }
+    }
+
     // ---------- 4) 快捷槽 / 移动 ----------
     // 0-FZ / A33：主键盘数字先按原版走快捷槽；小键盘数字与方向键才是移动。
     if (useQuickSlotKey(e)) return;

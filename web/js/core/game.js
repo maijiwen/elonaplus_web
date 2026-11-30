@@ -2198,6 +2198,13 @@
       const M = Elona.MapFeat;
       if (!M) return null;
 
+      // 0-Z9i / 237623-237626：海域的确认键 = 潜水（进入 map 2 的海底分支）。
+      if ((this.getV65(20) | 0) === 47 && this.seaVoyage) {
+        const pr = this.enterSeabed();
+        if (pr && pr.catch) pr.catch((e) => this.log(`潜水失败：${e.message}`));
+        return { ok: true, action: 'seabed', pending: pr };
+      }
+
       // 0-FS：自宅里的昇降階段是**地面家具**（750 / 751），不是地形特性 ——
       //   237217-237232 `if ( var_65(20) == 7 ) { if ( mapitemfind(x,y,751) … }`。
       //   因此要在「祭坛 / 采集点 / 地形楼梯」之前先看脚下有没有这两件家具。
@@ -4860,6 +4867,43 @@
     }
 
     /**
+     * 240205-240310 / 237623-237626：从海图「潜入海底」。
+     *   原版在海域按确认键进入 map 2，世界 id 47 时地形分支变成「海底」，
+     *   并按当前海域撒帆立贝 / 文蛤 / 帝王蟹 / 海螺等特产。
+     */
+    async enterSeabed() {
+      if (this.transitioning || !Elona.WildMap) return false;
+      if ((this.getV65(850) | 0) !== 47 || (this.getV65(20) | 0) !== 47) return false;
+      const area = ((this.getV65(697) | 0) % 100) || (this.seaVoyage && this.seaVoyage.area) || 11;
+      const level = Math.max(1, (this.getV65(189) | 0) || (this.player.level | 0) || 1);
+      const built = Elona.WildMap.build(this, {
+        tileId: 0, level, worldId: 47, terrain: 'seabed', seaArea: area,
+      });
+      if (!built) return false;
+      this.transitioning = true;
+      try {
+        if (!this.tileAttrs) this.tileAttrs = (await Elona.Data.tileAttributes()).tilesets;
+        if (!Elona.ItemDB.data) await this.loadAllTables();
+        this.wildTrip = {
+          wx: this.player.x | 0, wy: this.player.y | 0,
+          worldId: 47, town: this.map ? this.map.name : null,
+          fromSea: true, seaArea: area, seaMef: this.mef,
+        };
+        this.applyWildernessMap(built, level);
+        this.restoreParty();
+        if (this.onMapChange) this.onMapChange(this.map);
+        this.log('你从船上跳入海中，潜到了海底。');
+        return true;
+      } catch (e) {
+        this.log(`潜水失败：${e.message}`);
+        this.wildTrip = null;
+        return false;
+      } finally {
+        this.transitioning = false;
+      }
+    }
+
+    /**
      * 0-FC：把 WildMap.build 的结果装载成当前地图。
      *   世界地图按回车进入野外（enterWilderness）与世界地图遭遇（startWorldEncounter）
      *   共用同一套地形/物品/怪物，保证「袭击事件进入的地图」与手动进入的野外一致。
@@ -4885,12 +4929,16 @@
         const item = Elona.ItemDB.create(this, {
           itemId: it.id === undefined ? -1 : it.id,
           t638: it.t638 || 0,
+          t639: it.t639 || 0,
           level: level,
           container: -1,
         });
         if (!item) continue;
         item.f[5] = spot.x; item.f[6] = spot.y;
-        item.f[21] = 1;                 // var_99(21)=1：野外标记
+        item.f[21] = it.noOwner ? 0 : 1;   // 海底 var_639 那一组源码不写 var_99(21)
+        // 240246-240280：地域特产按 rnd(4) 加价值与重量
+        if (it.valueAdd) item.f[1] = (item.f[1] | 0) + (it.valueAdd | 0);
+        if (it.weightAdd) item.f[7] = (item.f[7] | 0) + (it.weightAdd | 0);
         // 0-R0 / A519：生成路径同样受 400 地面槽限制
         if (this.pushGroundItem(item)) this.refreshGroundCell(spot.x, spot.y);
       }
@@ -4918,10 +4966,23 @@
       if (this.transitioning) return true;
       this.transitioning = true;
       try {
+        const trip0 = this.wildTrip;
         this.wildTrip = null;
         this.setV65(20, 0);
         this.setV65(22, 0);
         this.dungeonDepth = 0;
+        // 240205 / 237623：从海底回来是回到**海面**（map 47），不是大陆世界地图。
+        if (trip0.fromSea) {
+          const area = trip0.seaArea | 0;
+          await this.loadMap('sea' + area);
+          this.setV65(20, 47); this.setV65(22, area); this.setV65(850, 47);
+          this.player.x = trip0.wx | 0; this.player.y = trip0.wy | 0;
+          this.syncCharaCells();
+          this.mef = trip0.seaMef || new Elona.Mef();
+          this.log('你浮出水面，回到了船上。');
+          if (this.onMapChange) this.onMapChange(this.map);
+          return true;
+        }
         // A49：按 var_65(850) 载入对应世界地图（野外可能属于非北ティリス的世界）
         const wid = (this.getV65(850) | 0) || trip.worldId || 4;
         if (Elona.WorldMap && typeof Elona.WorldMap.load === 'function') await Elona.WorldMap.load(wid);
@@ -5304,9 +5365,8 @@
       }
       if (it.eqSlot >= 0) { this.log('装备中的物品不能使用。'); return { ok: false, reason: 'equipped' }; }
 
-      // 井 / 圣井 / 马桶：用「使用」动作喝水（原版 *label_2954）。
-      //   地面上的井经 useGroundItem 会先临时放进背包再走这里，因此这条同时覆盖
-      //   「站在井上按回车」和「从使用道具列表选中井」两种入口。
+      // 井 / 圣井 / 马桶：背包里的井用「使用」动作喝水（原版 *label_2954）。
+      //   地面上的井由 useGroundItem 直接调用 Well.drink，不进背包。
       if (Elona.Well && Elona.Well.isWellItem(it.id | 0)) {
         const wr = Elona.Well.drink(this, it);
         for (const m of (wr.messages || [])) this.log(m);
@@ -5876,6 +5936,16 @@
     useGroundItem(it, opts) {
       if (!it || (it.f[0] | 0) <= 0) return { ok: false, reason: 'no-item' };
       const p = this.player;
+      // 0-Z9j / *label_2954（314963）：原版的井是**地面物件**，var_579 指向地面槽，
+      //   直接在那件物品上喝水，不需要、也从来没有「临时塞进背包」这一步。
+      //   这里按同样的口径直接调用，避免井的 350000g 被算进玩家负重。
+      if (Elona.Well && Elona.Well.isWellItem(it.id | 0)) {
+        const wr = Elona.Well.drink(this, it);
+        for (const m of (wr.messages || [])) this.log(m);
+        if (wr.requestWish) return { ok: true, action: 'wish', result: wr };
+        this.endTurn();
+        return { ok: true, action: 'well-drink', result: wr };
+      }
       const x = it.f[5] | 0, y = it.f[6] | 0;
       const gi = (this.groundItems || []).indexOf(it);
       if (gi < 0) return this.useItem(p.inv.indexOf(it));

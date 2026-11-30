@@ -422,6 +422,20 @@
   function isFishingShip(g) { return seaLevel(g) === 2; }
 
   /**
+   * 产权书说明（90888 / 90958 / 91028 …）：「ｓキーで音を鳴らすことができるが
+   * 特に意味はない」—— 鸣笛只播音效 + 提示，不消耗回合、不改变任何数值。
+   */
+  function horn(g) {
+    if (!g) return { ok: false, reason: 'no-game' };
+    const lv = currentLand(g) || currentSea(g) || landLevel(g) || seaLevel(g);
+    if (!lv) return { ok: false, reason: 'no-vehicle' };
+    if (typeof g.playSnd === 'function') {
+      try { g.playSnd(24); } catch (e) { /* 音效失败不影响提示 */ }
+    }
+    return { ok: true, message: '你按响了喇叭。（没有特别的事情发生。）' };
+  }
+
+  /**
    * 世界地图每走一格时载具的副作用（343920-343925 / 344029-344034）：
    *   魔导机车（陆上载具等级 3）消耗 `limit(最大MP/200, 1, 100)` 点 MP，
    *   但 MP <= -9999 时不再扣（当作魔力枯竭，机车仍能走）。
@@ -463,7 +477,7 @@
     landLevel, seaLevel, currentLand, currentSea, shipState, setShipState,
     maintenance, updateCurrent, landLevelOfItem,
     callLand, sail, damageShip, stormTick, seabirdEncounter, sharkEncounter, wetAll,
-    canTravel, isFishingShip, list, onWorldStep,
+    canTravel, isFishingShip, horn, list, onWorldStep,
     cargoLimit, syncCargoLimit, cargoWeight, overweightPenalty, discardLand,
     CARGO_BASE, CARGO_BONUS,
   };
