@@ -764,6 +764,9 @@
     }
     // 593452-593454
     if ((c.index | 0) >= 16 && R(5) !== 0) return { blocked: true };
+    // 593455-593457：世界地图（var_132(0, var_65(20)) == 1）跳过闲时 AI
+    const mt = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
+    if (mt === 1 || g.worldMap) return { blocked: true };
     return null;
   }
 
@@ -864,20 +867,40 @@
     if (mapId !== 33 && mapId !== 29) return null;
     const race = c.get(27) | 0;
     if (race !== 35 && race !== 211) return null;
+    // 593570：脚下须为雪地地形（var_593(0, cell) == 4）；无地形属性表时放行
+    if (g.map && typeof g.map.cell === 'function' && typeof g.map.attr === 'function') {
+      const cell = g.map.cell(c.x | 0, c.y | 0);
+      if (cell && (g.map.attr(cell[0] | 0, 0) | 0) !== 4) return null;
+    }
     const make = (id) => (Elona.Item && Elona.Item.create)
       ? Elona.Item.create(g, { itemId: id, level: 1 }) : null;
     if (R(4) === 0) {
       const tgt = (Elona.Throw && Elona.Throw.nearestEnemy)
         ? Elona.Throw.nearestEnemy(g, c, 6) : null;
-      if (tgt) return { acted: true, snowball: true, target: tgt, item: make(587) };
+      if (tgt) {
+        const sb = make(587);
+        if (g.txtef) g.txtef(9);
+        if (g.log) g.log(`${c.name} 扔出了雪球！`);
+        return { acted: true, snowball: true, target: tgt, item: sb };
+      }
     }
-    if (R(12) === 0) return { acted: true, snowball: true, item: make(587) };
+    if (R(12) === 0) {
+      const sb = make(587);
+      if (g.log) g.log(`${c.name} 扔出了雪球！`);
+      return { acted: true, snowball: true, item: sb };
+    }
     if (R(10) === 0 && !(g.groundItems || []).some((it) => it && (it.f[0] | 0) > 0 && it.f[5] === c.x && it.f[6] === c.y)) {
       const man = make(541);
       if (man && g.groundItems) { man.f[5] = c.x; man.f[6] = c.y; g.groundItems.push(man); }
+      if (g.log) g.log(`${c.name} 堆了一个雪人！`);
       return { acted: true, snowman: true, item: man };
     }
-    if (R(12) === 0) return { acted: true, snowball: true, item: make(587) };
+    if (R(12) === 0) {
+      const sb = make(587);
+      if (g.txtef) g.txtef(9);
+      if (g.log) g.log(`${c.name} 朝你扔来了雪球！`);
+      return { acted: true, snowball: true, item: sb };
+    }
     return null;
   }
 
@@ -914,6 +937,79 @@
         if (g.eatItemNow) { try { g.eatItemNow(c, it); } catch (e) { /* 表现层可选 */ } }
         return { acted: true, drank: true, item: it };
       }
+    }
+    return null;
+  }
+
+  /**
+   * 593870-593951（*label_4309）：同伴在城镇（var_126(6) == 3）每回合 1/10 概率
+   * 自动售卖背包里的矿石/宝石（77000）与 1061 物品赚取金币；若与搭档编成中则平分一半。
+   */
+  function allyTownSellIdle(g, c) {
+    if (!c || (c.index | 0) <= 0 || (c.index | 0) >= 16) return null;
+    const mt = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
+    if (mt !== 3) return null;
+    const R = (n) => (g.rng ? g.rng.rnd(n) : 0);
+    if (R(10) !== 0) return null;
+    const cbit = (ch, b) => (Elona.Status && Elona.Status.cbit ? (Elona.Status.cbit(ch, b) | 0) : 0);
+    let bonus = 0;
+    for (let i = 1; i < 16; i++) {
+      const o = g.charas && g.charas[i];
+      if (o && (o.get(0) | 0) === 1 && cbit(o, 1023)) { bonus = 1; break; }
+    }
+    const inv = c.inv || [];
+    const sk179 = c.skill ? (c.skill(179) | 0) : 0;
+    const sk156 = c.skill ? (c.skill(156) | 0) : 0;
+    const ref = (id, f) => ((Elona.ItemDB && Elona.ItemDB.ref) ? (Elona.ItemDB.ref(id, f) | 0) : 0);
+    let totalCount = 0, totalGold = 0;
+    for (let i = inv.length - 1; i >= 0; i--) {
+      const it = inv[i];
+      if (!it || (it.f[0] | 0) <= 0) continue;
+      const cnt = it.f[0] | 0;
+      const val = it.f[1] | 0;
+      const iid = it.f[3] | 0;
+      const cat = ref(iid, 5);
+      if (cat === 77000) {
+        if (sk179 !== 0 && g.log) {
+          if (g.txtef) g.txtef(9);
+          g.log(`${c.name} 巧妙地加工了道具！`);
+        }
+        if (sk156 !== 0 && g.log) {
+          if (g.txtef) g.txtef(9);
+          g.log(`${c.name} 正在和店主讨价还价……`);
+        }
+        const mul = Math.max(100, Math.min(400, sk179 + 100));
+        const unit = idiv(val * 4, 5) + 1 + idiv(sk156, 5);
+        const earn = idiv(idiv(unit * cnt * mul, 100) * (2 + bonus), 2);
+        totalCount += cnt;
+        totalGold += earn;
+        it.f[0] = 0;
+        inv.splice(i, 1);
+        c.set(30, (c.get(30) | 0) + earn);
+      } else if (iid === 1061) {
+        const f20 = it.f[20] | 0;
+        const baseVal = f20 > 0 ? (val + (f20 + 5) * (f20 + 5) * 100) : val;
+        const earn = idiv(baseVal * cnt * (2 + bonus), 2);
+        totalCount += cnt;
+        totalGold += earn;
+        it.f[0] = 0;
+        inv.splice(i, 1);
+        c.set(30, (c.get(30) | 0) + earn);
+      }
+    }
+    if (totalCount > 0) {
+      if (g.txtef) g.txtef(9);
+      if (g.log) g.log(`${c.name} 卖掉了 ${totalCount} 件道具，赚取了 ${totalGold} gp。`);
+      if ((c.get(58) | 0) === 100 && (c.get(168) | 0) !== 0 && (c.get(167) | 0) !== 0) {
+        const partner = g.charas && g.charas[c.get(167) | 0];
+        const half = idiv(totalGold, 2);
+        if (partner && half > 0) {
+          partner.set(30, (partner.get(30) | 0) + half);
+          c.set(30, (c.get(30) | 0) - half);
+          if (g.log) g.log(`${c.name} 把赚来的钱分给了搭档。`);
+        }
+      }
+      return { sold: true, count: totalCount, gold: totalGold };
     }
     return null;
   }
@@ -1137,6 +1233,7 @@
       // 此时才由調教鞭写入的 f[202] 决定同伴是跟随、待机、游走还是发动本职动作。
       // 0-Z9：先按源码顺序走 *label_4306 入口（跟随/80%跳过）与 *label_4307/4308
       // 专属闲时（醉猫 / 夜间入睡），最后才落到 202 指令消费。
+      if ((c.index | 0) > 0 && (c.index | 0) < 16) allyTownSellIdle(g, c);
       const gate = idleGate(g, c);
       if (gate) {
         if (gate.blocked) return { acted: false, mercy, mounted, idleBlocked: true };
@@ -1549,7 +1646,7 @@
     isHostile, hostileTowards, stepToward, stepAway, randomStep, combatMove,
     detectPlayer, isAllyUnit, allyAcquireTarget,
     preferredDistance, combatStatusSkip, idleModeBlocked, idleGate, drunkCatIdle,
-    nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, specialIdle,
+    nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, allyTownSellIdle, specialIdle,
     DIRS8, DIR,
   };
 })(window);

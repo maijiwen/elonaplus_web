@@ -305,6 +305,65 @@
     }
 
     /**
+     * HSP window2（start.hsp 37141-37231）：深色半透底板 + interface.bmp 边框。
+     */
+    drawWindow2(x, y, w, h, frameStyle, fillStyle) {
+      if (!this.ui) return;
+      const ctx = this.ctx;
+      const fw = Math.max(32, w | 0);
+      const fh = Math.max(24, h | 0);
+      const fs = (frameStyle === undefined ? 5 : frameStyle) | 0;
+      const fl = (fillStyle === undefined ? 5 : fillStyle) | 0;
+      const bx = 0, by = 240;
+
+      // 底纹（24, 72, 228, 144）+ 暗色遮罩
+      if (fl === 5) {
+        ctx.drawImage(this.ui, 24, 72, 228, 144, x + 2, y + 2, fw - 4, fh - 5);
+        ctx.fillStyle = 'rgba(20, 22, 26, 0.76)';
+        ctx.fillRect(x + 2, y + 2, fw - 4, fh - 4);
+      } else {
+        ctx.drawImage(this.ui, 24, 72, 228, 144, x + 4, y + 4, fw - 6, fh - 8);
+        if (fl === 1 || fl === 4) {
+          ctx.fillStyle = 'rgba(20, 22, 26, 0.76)';
+          ctx.fillRect(x + 4, y + 4, fw - 4, fh - 4);
+        }
+      }
+
+      // 边框 9 宫格（16×16 边角与边条，source x = fs*48, y = 240）
+      const rightX = x + (((fw / 16) | 0) * 16) - 16;
+      const bottomY = y + (((fh / 16) | 0) * 16) - 16;
+      const cols = Math.max(0, ((fw / 16) | 0) - 2);
+      const rows = Math.max(0, ((fh / 16) | 0) - 2);
+      const sx = fs * 48 + bx;
+      for (let c = 0; c < cols; c++) {
+        this.gcopy(sx + 16, by, 16, 16, c * 16 + x + 16, y);
+        this.gcopy(sx + 16, by + 32, 16, 16, c * 16 + x + 16, y + fh - 16);
+      }
+      if (fw % 16 > 0) {
+        this.gcopy(sx + 16, by, fw % 16, 16, rightX, y);
+        this.gcopy(sx + 16, by + 32, fw % 16, 16, rightX, y + fh - 16);
+      }
+      for (let r = 0; r < rows; r++) {
+        this.gcopy(sx, by + 16, 16, 16, x, r * 16 + y + 16);
+        this.gcopy(sx + 32, by + 16, 16, 16, x + fw - 16, r * 16 + y + 16);
+      }
+      if (fh % 16 > 0) {
+        this.gcopy(sx, by + 16, 16, fh % 16, x, bottomY);
+        this.gcopy(sx + 32, by + 16, 16, fh % 16, x + fw - 16, bottomY);
+      }
+      this.gcopy(sx, by, 16, 16, x, y);
+      this.gcopy(sx, by + 32, 16, 16, x, y + fh - 16);
+      this.gcopy(sx + 32, by, 16, 16, x + fw - 16, y);
+      this.gcopy(sx + 32, by + 32, 16, 16, x + fw - 16, y + fh - 16);
+
+      if (fl === 5) {
+        ctx.drawImage(this.ui, 24, 72, 228, 144, x + 2, y + 2, fw - 4, fh - 5);
+        ctx.fillStyle = 'rgba(18, 18, 22, 0.72)';
+        ctx.fillRect(x + 2, y + 2, fw - 4, fh - 4);
+      }
+    }
+
+    /**
      * display_window 的深色木纹标题页签（window2：x+34, y-4, tabW, 32）+ 48×48 分类图标 + 描边标题。
      *   iconIdx >= 0 时在 (x+12, y-10) 画 interface.bmp (288 + iconIdx*48, 48, 48, 48)。
      */
@@ -1747,44 +1806,76 @@
     }
 
     /**
-     * 0-GU / 297059-297084：物品窗顶部的命令条。
-     *   原版每个命令 = 48×48 的分类图标 + 名称 + `var_559(id)` 的按键副标签，
-     *   当前命令再加一层 `gmode 5,,,70` 的高亮；右下角提示 `Tab [メニュー切替]`。
-     *   本项目没有那张 icon 表贴图，用色块 + 名称 + 按键文本代替（见 A509）。
+     * 0-GU / 297030-297089：物品窗右上方的命令页签栏（`var_993 == 1`）。
+     *   源码坐标：x = 800 - 650 + 156 = 306, y = 34, w = 475, h = 22
+     *   底板为 `window2(..., 5, 5)` 深色木框 + 左侧翅膀 `interface.bmp (64,288,50,32)`，
+     *   每项画 48×48 分类图标 `interface.bmp (288 + icon*48, 48, 48, 48)` + 中文名称 + 按键提示，
+     *   当前命令图标叠加高亮；下方显示 `Tab [切换]`。
+     * @param {object} game
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {object} K
+     * @param {Array<{id?:number,name:string,icon:number,key?:string,active:boolean}>} [customTabs]
      */
-    drawItemCmdBar(game, ctx, K) {
+    drawItemCmdBar(game, ctx, K, customTabs) {
       const IC = Elona.ItemCmd;
-      if (!IC) return;
-      const cmds = IC.list(game);
-      if (!cmds.length) return;
-      const cur = IC.current(game);
-      const w = 58, h = 22, y = INV_Y - 30;
+      const UI = Elona.UI;
+      let tabs = customTabs;
+      if (!tabs) {
+        if (!IC) return;
+        const grp = (UI && UI.dropContinue) ? 4 : IC.group(game);
+        const cmds = IC.commands(grp);
+        if (!cmds.length) return;
+        const cur = (UI && UI.currentItemCmdId) ? UI.currentItemCmdId(game) : IC.current(game);
+        tabs = cmds.map((id) => ({
+          id,
+          name: IC.name(id, 'ch') || IC.name(id, 'jp'),
+          icon: IC.icon(id),
+          key: IC.keyHint(id),
+          active: id === cur,
+        }));
+      }
+      if (!tabs || !tabs.length) return;
+
+      const barX = UI_W - 650 + 156; // 306
+      const barY = 34;
+      const barW = 475;
+      const barH = 22;
+
       ctx.save();
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      for (let i = 0; i < cmds.length; i++) {
-        const id = cmds[i];
-        const x = INV_X + 34 + i * w;
-        const on = id === cur;
-        ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
-        ctx.fillRect(x, y, w - 4, h);
-        ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 0.5, w - 5, h - 1);
-        const nm = IC.name(id, 'ch') || IC.name(id, 'jp');
-        const key = IC.keyHint(id);
-        ctx.font = K.FONT(11);
-        K.btext(ctx, nm.slice(0, 3), x + (w - 4) / 2, y + h / 2 - 1,
-          on ? '#2a2010' : '#d9d2c4', K.FONT(11));
-        if (key) {
-          ctx.font = K.FONT(9);
-          K.btext(ctx, key, x + (w - 4) / 2, y + h - 4,
-            on ? '#6a5a30' : '#8d8474', K.FONT(9));
+      this.drawWindow2(barX, barY, barW, barH, 5, 5);
+      // 297035-297036：左侧翅膀装饰 (64, 288, 50, 32)
+      this.gspr(64, 288, 50, 32, barX - 28, barY - 8);
+
+      const drawCenteredBText = (str, cx, ty, color, font) => {
+        ctx.font = font;
+        const w = ctx.measureText(str).width;
+        K.btext(ctx, str, cx - w / 2, ty, color, font);
+      };
+
+      for (let i = 0; i < tabs.length; i++) {
+        const t = tabs[i];
+        const ix = barX + i * 44 + 20;
+        const iy = barY - 24;
+        if (t.icon >= 0) {
+          this.gspr(288 + t.icon * 48, 48, 48, 48, ix, iy);
+          if (t.active) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.28;
+            this.gspr(288 + t.icon * 48, 48, 48, 48, ix, iy);
+            ctx.restore();
+          }
+        }
+        const cx = barX + i * 44 + 44;
+        drawCenteredBText(t.name, cx, barY + 7, t.active ? '#ffffff' : '#a5a5a5', K.FONT(11));
+        if (t.key) {
+          drawCenteredBText(`(${t.key})`, cx, barY + 18, '#ebebeb', K.FONT(10));
         }
       }
-      ctx.font = K.FONT(10);
-      ctx.fillStyle = '#cfc3b2';
-      ctx.fillText('Tab[切换命令]', INV_X + 34 + cmds.length * w + 8, y + h / 2);
+
+      if (tabs.length > 1) {
+        K.btext(ctx, 'Tab,Shift+Tab [切换]', barX + 145, barY + 30, '#ffffff', K.FONT(12));
+      }
       ctx.restore();
     }
 
@@ -1972,89 +2063,36 @@
 
       // 标题页签（与魔法咏唱窗统一的深色木纹页签 + 48×48 分类图标）
       const tabW = 288 + Math.max(0, Math.min(200, title.length * 8 - 120));
-      const ic = (IC && UI.invMode === 'use') ? IC.icon(useCmd || 14) : -1;
+      let ic = (IC && UI.invMode === 'use') ? IC.icon(useCmd || 14) : -1;
+      if (ic < 0 && IC && UI.invCmdBar && UI.invCmdId) ic = IC.icon(UI.invCmdId);
+      if (ic < 0 && isShop) ic = 17;
+      if (ic < 0 && (UI.invMode === 'container' || UI.invMode === 'exchange')) ic = 17;
       this.drawWindowTitleTab(INV_X + 34, INV_Y - 4, tabW, title, ic >= 0 ? ic : 1);
       // 0-GU / 297059-297084：命令条（当前组 + 高亮当前命令）
-      if (IC && UI.invMode === 'use') this.drawItemCmdBar(game, ctx, K);
+      if (IC && (UI.invMode === 'use' || UI.invCmdBar)) this.drawItemCmdBar(game, ctx, K);
       // 0-Z92：商店上方买卖切换条（购买 / 出售，1016 奖章店只有兑换）
       if (isShop && !medalShop) {
-        const tabs = [['购买', shopBuy], ['出售', !shopBuy]];
-        const tw = 64, th = 22, ty = INV_Y - 30;
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (let ti = 0; ti < tabs.length; ti++) {
-          const tx = INV_X + 34 + ti * tw;
-          const [lbl, on] = tabs[ti];
-          ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
-          ctx.fillRect(tx, ty, tw - 4, th);
-          ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 5, th - 1);
-          ctx.font = K.FONT(11);
-          K.btext(ctx, lbl, tx + (tw - 4) / 2, ty + th / 2, on ? '#2a2010' : '#d9d2c4', K.FONT(11));
-        }
-        ctx.textAlign = 'left';
-        ctx.font = K.FONT(10);
-        ctx.fillStyle = '#cfc3b2';
-        ctx.fillText('Tab[切换买卖]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
-        ctx.restore();
+        this.drawItemCmdBar(game, ctx, K, [
+          { name: '购买', icon: 17, active: shopBuy },
+          { name: '出售', icon: 17, active: !shopBuy },
+        ]);
       }
-      // 0-Z95：容器存取窗顶部标签「取出 / 存入」（截图的 取る / 入れる，
-      //   提示 7,9,Tab 切换菜单）。选中页高亮，与商店买卖切换条同一套画法。
+      // 0-Z95：容器存取窗顶部标签「取出 / 存入」（截图的 取る / 入れる）
       if (UI.invMode === 'container') {
         const cTab = (UI.invContainer && UI.invContainer.tab) || 'take';
-        const tabs = [['取出', cTab === 'take'], ['存入', cTab === 'put']];
-        const tw = 64, th = 22, ty = INV_Y - 30;
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (let ti = 0; ti < tabs.length; ti++) {
-          const tx = INV_X + 34 + ti * tw;
-          const [lbl, on] = tabs[ti];
-          ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
-          ctx.fillRect(tx, ty, tw - 4, th);
-          ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 5, th - 1);
-          ctx.font = K.FONT(11);
-          K.btext(ctx, lbl, tx + (tw - 4) / 2, ty + th / 2, on ? '#2a2010' : '#d9d2c4', K.FONT(11));
-        }
-        ctx.textAlign = 'left';
-        ctx.font = K.FONT(10);
-        ctx.fillStyle = '#cfc3b2';
-        ctx.fillText('Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
-        ctx.restore();
+        this.drawItemCmdBar(game, ctx, K, [
+          { name: '取出', icon: 17, active: cTab === 'take' },
+          { name: '存入', icon: 17, active: cTab === 'put' },
+        ]);
       }
       // 0-Z96：同伴交出 / 收下窗顶部标签（截图的 渡す / もらう）
       if (UI.invMode === 'exchange') {
         const ex = UI.invExchange || {};
         const isTake = ex.tab === 'take';
         const tabs = (ex.allowTake === false)
-          ? [['交出', true]]
-          : [['交出', !isTake], ['收下', isTake]];
-        const tw = 64, th = 22, ty = INV_Y - 30;
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (let ti = 0; ti < tabs.length; ti++) {
-          const tx = INV_X + 34 + ti * tw;
-          const [lbl, on] = tabs[ti];
-          ctx.fillStyle = on ? 'rgba(240,225,180,0.92)' : 'rgba(40,36,30,0.55)';
-          ctx.fillRect(tx, ty, tw - 4, th);
-          ctx.strokeStyle = on ? '#fff3cf' : '#6b5d49';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 5, th - 1);
-          ctx.font = K.FONT(11);
-          K.btext(ctx, lbl, tx + (tw - 4) / 2, ty + th / 2, on ? '#2a2010' : '#d9d2c4', K.FONT(11));
-        }
-        ctx.textAlign = 'left';
-        ctx.font = K.FONT(10);
-        ctx.fillStyle = '#cfc3b2';
-        if (ex.allowTake !== false) {
-          ctx.fillText('Tab[切换]', INV_X + 34 + tabs.length * tw + 8, ty + th / 2);
-        }
-        ctx.restore();
+          ? [{ name: '交出', icon: 17, active: true }]
+          : [{ name: '交出', icon: 17, active: !isTake }, { name: '收下', icon: 17, active: isTake }];
+        this.drawItemCmdBar(game, ctx, K, tabs);
       }
 
       // deco_inv.bmp：窗口四角的皮革装饰

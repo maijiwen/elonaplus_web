@@ -58,6 +58,9 @@
     invOpen: false,
     invMode: 'bag',   // bag | book | identify | throw | offer | equip | equip-pick | use | spell | picker
     invSel: 0,
+    /** 0-GU / 297030：物品窗右上角命令页签条（var_993 == 1）与当前命令号（var_486） */
+    invCmdBar: false,
+    invCmdId: 0,
     /** 0-Z50：共用 X 背包 Canvas 列表的通用物品选择器（替代 DOM .pui-row 窗口） */
     invPicker: null,
     /** 0-Z94：丢弃列表的「连续放置」开关（源码 var_2263，299352-299381） */
@@ -115,6 +118,22 @@
       this.invMode = mode;
       this.invSel = 0;
       this.invOpen = true;
+      // 0-GU / 297030：bag / use / throw 默认开启右上角命令页签条（var_993 == 1）
+      if (mode === 'bag') {
+        this.invCmdBar = true;
+        this.invCmdId = 1;
+        if (Elona.ItemCmd) Elona.ItemCmd.setCurrent(game, 1);
+      } else if (mode === 'throw') {
+        this.invCmdBar = true;
+        this.invCmdId = 26;
+        if (Elona.ItemCmd) Elona.ItemCmd.setCurrent(game, 26);
+      } else if (mode === 'use') {
+        this.invCmdBar = true;
+        this.invCmdId = (Elona.ItemCmd && Elona.ItemCmd.current(game)) || 14;
+      } else {
+        this.invCmdBar = false;
+        this.invCmdId = 0;
+      }
       // 0-Z87：拾取列表的「关窗才结算回合」标记随新窗口重置
       this._pickupTurnPending = false;
       // 0-Z95：容器存取窗同理；切到其它窗口时清掉容器引用
@@ -162,11 +181,17 @@
         onPick: o.onPick || null,
         onCancel: o.onCancel || null,
         contDrop: !!o.contDrop,        // 0-Z94：丢弃列表允许 `*` 连续放置
+        cmdId: o.cmdId | 0,
         rows, done: false,
       };
       this.invMode = 'picker';
       this.invSel = 0;
       this.invOpen = true;
+      this.invCmdBar = !!o.cmdBar;
+      this.invCmdId = o.cmdId | 0;
+      if (this.invCmdBar && this.invCmdId && Elona.ItemCmd) {
+        Elona.ItemCmd.setCurrent(game, this.invCmdId);
+      }
       this.invInfo = null;
       this.invalidateInventory();
       return true;
@@ -214,9 +239,51 @@
 
     /**
      * 0-GU / 299322-299344：Tab 切换物品命令。
-     *   原版在整组（var_553(0,var_399)）内环绕；本项目只在窗口内直接支持的
-     *   4 条（吃 / 读 / 喝 / 使用）之间切换，其余命令仍由各自按键进入（A509）。
+     *   原版在整组（var_553(0,var_399)）内环绕；cycleItemCmd 保留 IN_WINDOW 子集切换以兼容旧测试，
+     *   switchItemCmd 则在整组全部命令窗口（调查/放下/吃/读/喝/挥动/使用/打开/调和/投掷）间切换。
      */
+    currentItemCmdId(game) {
+      if (this.invMode === 'bag') return 1;
+      if (this.invMode === 'throw') return 26;
+      if (this.invMode === 'use') {
+        const cur = Elona.ItemCmd ? Elona.ItemCmd.current(game) : 0;
+        return cur || ({ 14: 5, 13: 7, 15: 8 }[this.useMode | 0] || 14);
+      }
+      if (this.invCmdId) return this.invCmdId | 0;
+      return Elona.ItemCmd ? Elona.ItemCmd.current(game) : 0;
+    },
+
+    openItemCmd(game, cmdId) {
+      const id = cmdId | 0;
+      const IC = Elona.ItemCmd;
+      const P = Elona.Panels;
+      if (IC) IC.setCurrent(game, id);
+      if (id === 1) { this.openInventory(game, 'bag'); return true; }
+      if (id === 2) { if (P && P.openDrop) P.openDrop(game, { allowEmpty: true }); return true; }
+      if (id === 5) { this.openUse(game, 14); return true; }
+      if (id === 7) { this.openUse(game, 13); return true; }
+      if (id === 8) { this.openUse(game, 15); return true; }
+      if (id === 9) { if (P && P.openZap) P.openZap(game, { allowEmpty: true }); return true; }
+      if (id === 14) { this.openUse(game, 0); return true; }
+      if (id === 15) { if (P && P.openContainer) P.openContainer(game, { allowEmpty: true }); return true; }
+      if (id === 17) { if (P && P.openDip) P.openDip(game, { allowEmpty: true }); return true; }
+      if (id === 26) { this.openThrow(game); return true; }
+      return false;
+    },
+
+    switchItemCmd(game, delta) {
+      const IC = Elona.ItemCmd;
+      if (!IC) return null;
+      const cur = this.currentItemCmdId(game);
+      if (cur) IC.setCurrent(game, cur);
+      if (this.dropContinue) this.dropContinue = false;
+      const r = IC.cycle(game, delta);
+      if (r && r.ok) {
+        this.openItemCmd(game, r.id);
+      }
+      return r;
+    },
+
     cycleItemCmd(game, delta) {
       const IC = Elona.ItemCmd;
       if (!IC) return null;
@@ -334,6 +401,8 @@
       const exAfter = this.invExchange;
       this.invOpen = false;
       this.invMode = 'bag';
+      this.invCmdBar = false;
+      this.invCmdId = 0;
       this.equipSlotN = -1;
       this.invInfo = null;
       this.invInfoPage = 0;

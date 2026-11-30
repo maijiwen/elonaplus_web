@@ -1072,10 +1072,10 @@
         //   再按一次解除全部封印（var_496）。非施法列表时 `/` 仍是消息栏展开。
         e.preventDefault();
         UI.toggleSpellSeal(game);
-      } else if (e.key === 'Tab' && mode === 'use') {
-        // 0-GU / 299322-299344：Tab = 命令切换（原版 Tab 换组，这里在组内环绕）
+      } else if (e.key === 'Tab' && UI.invCmdBar) {
+        // 0-GU / 299322-299344：Tab / Shift+Tab 在当前命令组内切换道具窗口
         e.preventDefault();
-        const r = UI.cycleItemCmd(game, e.shiftKey ? -1 : 1);
+        const r = UI.switchItemCmd(game, e.shiftKey ? -1 : 1);
         if (r && r.ok) UI.pushMessage(`切换到「${Elona.ItemCmd.name(r.id, 'ch')
           || Elona.ItemCmd.name(r.id, 'jp')}」。`);
       } else if (e.key === '*' && mode === 'bag') {
@@ -1218,6 +1218,31 @@
     if (UI.invOpen) {
       // 道具的知识窗：点窗口外/内都关闭（cursor_check 的「左键=确定」）
       if (UI.invInfo) { UI.closeInvInfo(); return; }
+      // 0-GU / 297030：点击右上方命令页签栏切换道具窗口 / 标签
+      if (sy >= 10 && sy <= 62 && sx >= 306 && sx <= 781) {
+        if (UI.invMode === 'shop' && game.shopSession && (game.shopSession.role | 0) !== 1016) {
+          const ti = Math.floor((sx - 326) / 44);
+          if (ti === 0 && UI.shopMode !== 'buy') { UI.toggleShopMode(game); return; }
+          if (ti === 1 && UI.shopMode === 'buy') { UI.toggleShopMode(game); return; }
+        } else if (UI.invMode === 'container' && UI.invContainer) {
+          const ti = Math.floor((sx - 326) / 44);
+          if (ti === 0 && UI.invContainer.tab !== 'take') { UI.toggleContainerTab(); return; }
+          if (ti === 1 && UI.invContainer.tab !== 'put') { UI.toggleContainerTab(); return; }
+        } else if (UI.invMode === 'exchange' && UI.invExchange && UI.invExchange.allowTake !== false) {
+          const ti = Math.floor((sx - 326) / 44);
+          if (ti === 0 && UI.invExchange.tab !== 'give') { UI.toggleExchangeTab(); return; }
+          if (ti === 1 && UI.invExchange.tab !== 'take') { UI.toggleExchangeTab(); return; }
+        } else if (UI.invCmdBar && Elona.ItemCmd) {
+          const grp = UI.dropContinue ? 4 : Elona.ItemCmd.group(game);
+          const cmds = Elona.ItemCmd.commands(grp);
+          const ti = Math.floor((sx - 326) / 44);
+          if (ti >= 0 && ti < cmds.length && cmds[ti] !== UI.currentItemCmdId(game)) {
+            if (UI.dropContinue) UI.dropContinue = false;
+            UI.openItemCmd(game, cmds[ti]);
+            return;
+          }
+        }
+      }
       // 装备窗：点行 = 选中 + 确认（cs_list 的鼠标分支）
       if (UI.invMode === 'equip') {
         const eq = UI.equipmentRows(game);

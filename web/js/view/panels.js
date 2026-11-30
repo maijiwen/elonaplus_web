@@ -213,6 +213,8 @@
         Elona.UI.openItemPicker(Elona.game, {
           title,
           rows: this.rows,
+          cmdBar: !!(opts && opts.cmdBar),
+          cmdId: (opts && opts.cmdId) | 0,
           decorate: (it) => {
             const Kit = Elona.UiKit;
             const w = (it.f[7] | 0) * (it.f[0] | 0);
@@ -2841,7 +2843,9 @@
     // ======================================================================
     openDrop(g) {
       this.openItemPicker(g, {
-        title: '丢弃哪件物品？',
+        title: '放下：选择道具',
+        cmdBar: true,
+        cmdId: 2,
         filter: (it) => it.eqSlot < 0,
         contDrop: true,                       // 299352-299381：可按 `*` 开启连续丢弃
         onPick: (idx, it) => {
@@ -2869,15 +2873,17 @@
      * 效果 id 与充能来自 `*label_1934` 的 `var_59 == 14` 分支（见 core/wand.js）。
      * 选中后交给 `game.useItem` → `Wand.use`，它会自己判断自身系/需要目标。
      */
-    openZap(g) {
+    openZap(g, opts) {
       const W = Elona.Wand;
       if (!W) { Elona.UI.pushMessage('魔杖模块未加载。'); return; }
       const isWand = (it) => W.isWand(it);
       const any = g.player.inv.some((it) => it && (it.f[0] | 0) > 0 && isWand(it));
-      if (!any) { g.log('你没有可使用的魔杖。'); return; }
+      if (!any && !(opts && opts.allowEmpty)) { g.log('你没有可使用的魔杖。'); return; }
 
       this.openItemPicker(g, {
-        title: '使用哪根魔杖？',
+        title: '挥动：选择道具',
+        cmdBar: true,
+        cmdId: 9,
         filter: (it) => it && (it.f[0] | 0) > 0 && isWand(it),
         decorate: (it) => {
           const charges = W.chargesOf(it);
@@ -2912,13 +2918,14 @@
      * 两步：先选要打开哪件容器，再进入存取窗口。
      * 存取窗口里 Enter 取出、p 放入；内容物随物品一起进存档（见 core/container.js）。
      */
-    openContainer(g) {
+    openContainer(g, opts) {
       const C = Elona.Container;
       if (!C) { Elona.UI.pushMessage('容器模块未加载。'); return; }
-      if (C.blockedOnWorldMap(g)) { Elona.UI.pushMessage('在世界地图上不能整理容器。'); return; }
+      const blocked = C.blockedOnWorldMap(g);
+      if (blocked && !(opts && opts.allowEmpty)) { Elona.UI.pushMessage('在世界地图上不能整理容器。'); return; }
 
-      const list = C.listContainers(g);
-      if (!list.length) { g.log('背包和脚下都没有可以打开的容器。'); return; }
+      const list = blocked ? [] : C.listContainers(g);
+      if (!list.length && !(opts && opts.allowEmpty)) { g.log('背包和脚下都没有可以打开的容器。'); return; }
       // 源码 296368-296375 → 298813-298818：按 o 一律先进入容器选择列表
       //   （var_486 == 15 的过滤结果）。即使背包里只有一个小宝箱（734），
       //   也必须先选容器再开锁，不能因为「只有一件」就跳过选择直接开锁。
@@ -2929,8 +2936,9 @@
           + `<span class="pui-name">${esc(Elona.ItemDB.name(r.item.id))}</span>`
           + `<span class="pui-dim">${sm.kinds} 种 / ${sm.count} 件</span></div>`;
       }).join('');
-      this.open('container-pick', '打开哪个容器？', html, {
+      this.open('container-pick', '打开：选择道具', html, {
         wide: true, hint: '↑↓ 选择　Enter 打开　Esc 关闭',
+        cmdBar: true, cmdId: 15,
         onPick: (row) => {
           const it = (row && row.item) ? row.item : row;
           if (!it) return;
@@ -3002,7 +3010,10 @@
       const isMixable = (it) => (D && D.isLiquid ? D.isLiquid(it) : (Elona.ItemDB.ref(it.id, 5) === 52000))
         || (it.id | 0) === 617;
       this.openItemPicker(g, {
-        title: '把什么浸入？', filter: isMixable,
+        title: '调和：选择道具',
+        cmdBar: true,
+        cmdId: 17,
+        filter: isMixable,
         onPick: (srcIdx, src) => {
           const isBait = (src.id | 0) === 617;
           this.openItemPicker(g, {
