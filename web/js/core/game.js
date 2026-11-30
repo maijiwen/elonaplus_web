@@ -5373,6 +5373,15 @@
       }
       if (it.eqSlot >= 0) { this.log('装备中的物品不能使用。'); return { ok: false, reason: 'equipped' }; }
 
+      // 344924-345507 *label_2998/3000：打开有内容的物品（新年红包 752 / 猫窝 744 /
+      //   卡包 784 / 白金币袋 1105 …）。giftpack.js 早已实现，但 useItem 没有分派入口。
+      if (Elona.GiftPack && Elona.GiftPack.has && Elona.GiftPack.has(it.id | 0)) {
+        const r = Elona.GiftPack.open(this, p, it);
+        for (const m of (r && r.messages) || []) this.log(m);
+        this.endTurn();
+        return { ok: !!(r && r.ok), action: 'gift-pack', result: r };
+      }
+
       // 井 / 圣井 / 马桶：背包里的井用「使用」动作喝水（原版 *label_2954）。
       //   地面上的井由 useGroundItem 直接调用 Well.drink，不进背包。
       if (Elona.Well && Elona.Well.isWellItem(it.id | 0)) {
