@@ -20,7 +20,7 @@
   const MSG_TOP = UI_TOP;           // var_208 = 512
   const MSG_LINE_H = 15;            // var_207
   const MSG_LINES = 4;              // var_206 默认 4：消息区显示 4 行，新消息在底部
-  const FONT_UI = (px) => px + 'px "Courier New", "MS Gothic", "ＭＳ ゴシック", "Microsoft YaHei", monospace';
+  const FONT_UI = (px) => px + 'px "Courier New", "Microsoft YaHei", "MS Gothic", "ＭＳ ゴシック", monospace';
   const FONT_HP = FONT_UI(10);      // 12 - var_205*2（英文）
   const FONT_STAT = FONT_UI(11);    // 13 - var_205*2
   const FONT_MAP = FONT_UI(10);     // 12 + var_892 - var_205*2
@@ -73,18 +73,36 @@
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.ctx.imageSmoothingEnabled = false;
+      this.backingScale = 1;
       this.sheets = {};   // tileset -> Image
       this.ui = null;     // interface.bmp（1440×800）
       this.uik = null;    // 0-DG：黑底透明版（图标切片用）
       this.itemSheet = null;   // item.bmp（33×46 个 48px 图标）
       this.decoInv = null;     // deco_inv.bmp（240×264）
       // 原版地图视口：var_537=17 列、var_538=11 行（800×512），玩家固定在 (8,5) 图块
-      this.viewW = Math.ceil(canvas.width / TILE);
-      this.viewH = Math.ceil((canvas.height - 88) / TILE);
+      this.viewW = Math.ceil(UI_W / TILE);
+      this.viewH = Math.ceil(UI_TOP / TILE);
       this.loadInterfaceSheet().catch(() => { });
       this.loadItemSheet().catch(() => { });
       this.loadDecoInv().catch(() => { });
       this.loadDecoSpell().catch(() => { });
+    }
+
+    /** 同步画布物理像素倍率（dpr * stageScale），逻辑坐标保持 800×600 不变以消除文字缩放发虚 */
+    syncBackingScale(scale) {
+      const s = Math.max(1, Math.min(4, Number(scale) || 1));
+      this.backingScale = s;
+      const pw = Math.round(UI_W * s);
+      const ph = Math.round(UI_H * s);
+      if (this.canvas.width !== pw) this.canvas.width = pw;
+      if (this.canvas.height !== ph) this.canvas.height = ph;
+    }
+
+    /** 每帧渲染前重置逻辑坐标系与像素风采样开关 */
+    beginFrame() {
+      const s = this.backingScale || 1;
+      this.ctx.setTransform(s, 0, 0, s, 0, 0);
+      this.ctx.imageSmoothingEnabled = false;
     }
 
     loadItemSheet() {
@@ -286,6 +304,70 @@
       this.gspr(48, 360, 16, 16, x + ww - 20, y + 3, 16, 16);
     }
 
+    /**
+     * display_window 的深色木纹标题页签（window2：x+34, y-4, tabW, 32）+ 48×48 分类图标 + 描边标题。
+     *   iconIdx >= 0 时在 (x+12, y-10) 画 interface.bmp (288 + iconIdx*48, 48, 48, 48)。
+     */
+    drawWindowTitleTab(x, y, w, title, iconIdx) {
+      const ctx = this.ctx, K = Elona.UiKit;
+      if (!K) return;
+      const h = 32;
+      const grd = ctx.createLinearGradient(0, y, 0, y + h);
+      grd.addColorStop(0, '#4a3521');
+      grd.addColorStop(0.45, '#2f2012');
+      grd.addColorStop(1, '#1d1208');
+      ctx.fillStyle = grd;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = '#120b05';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.fillStyle = 'rgba(255,226,180,0.22)';
+      ctx.fillRect(x + 1, y + 1, w - 2, 1);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(x + 1, y + h - 2, w - 2, 1);
+      if (iconIdx >= 0) {
+        this.gspr(288 + iconIdx * 48, 48, 48, 48, x + 12, y - 10, 48, 48);
+      }
+      ctx.font = K.FONT(14);
+      const tw = ctx.measureText(title).width;
+      const tx = x + 46 + Math.max(0, (w - 46 - tw) / 2);
+      K.btext(ctx, title, tx, y + 8, '#f6ecd8', K.FONT(14));
+    }
+
+    /** display_key（36940-36943）：24×18 米色梯形快捷键帽 + 字母 */
+    drawKeyCap(x, y, ch, isSel) {
+      const ctx = this.ctx, K = Elona.UiKit;
+      if (!K) return;
+      const kw = 24, kh = 18;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + 1);
+      ctx.lineTo(x + kw - 3, y + 1);
+      ctx.lineTo(x + kw - 1, y + kh - 1);
+      ctx.lineTo(x + 1, y + kh - 1);
+      ctx.closePath();
+      ctx.fillStyle = isSel ? '#e8d7b4' : '#d9c9a8';
+      ctx.fill();
+      ctx.strokeStyle = isSel ? '#8a7448' : '#6b5636';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.font = K.FONT(11);
+      const cw = ctx.measureText(ch).width;
+      K.vtext(ctx, ch, x + (kw - cw) / 2, y + 9, '#3a2410', K.FONT(11));
+    }
+
+    /** display_window 底部提示分隔线 + 图标 + 按键说明（37115-37128） */
+    drawWindowBottomHint(x, y, w, h, hint) {
+      const ctx = this.ctx, K = Elona.UiKit;
+      if (!K) return;
+      const lineY = y + h - 48;
+      ctx.fillStyle = '#eadcbc';
+      ctx.fillRect(x + 50, lineY - 1, w - 90, 1);
+      ctx.fillStyle = '#c2aa92';
+      ctx.fillRect(x + 50, lineY, w - 90, 1);
+      this.gspr(96, 360, 24, 16, x + 30, lineY + 1);
+      K.text(ctx, hint, x + 58, lineY + 5, '#1a1208', K.FONT(10));
+    }
+
     /** 预加载图块表 */
     loadSheet(tileset) {
       if (this.sheets[tileset]) return Promise.resolve(this.sheets[tileset]);
@@ -300,7 +382,7 @@
     clear() {
       const c = this.ctx;
       c.fillStyle = '#000';
-      c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      c.fillRect(0, 0, UI_W, UI_H);
     }
 
     /**
@@ -369,6 +451,7 @@
     }
 
     drawMap(game) {
+      this.beginFrame();
       this._maybeUserGraphics();
       const map = game.map, ctx = this.ctx;
       const sheet = this.sheets[map.tileset];
@@ -894,7 +977,7 @@
       const scale = [0.67, 1.0, 1.33, 1.6, 1.73, 1.8, 1.87, 1.93, 2.0, 2.0][fi];
       const spin = (200 + fi * 80) * Math.PI / 180;
       const ctx = this.ctx;
-      const W = ctx.canvas.width, H = ctx.canvas.height;
+      const W = UI_W, H = UI_H;
       ctx.save();
       ctx.globalAlpha = 0.98;                    // gmode 4, alpha 250
       ctx.translate(W / 2, H / 2 - 40);          // 源码 y 偏移 -88
@@ -1546,16 +1629,7 @@
       // 标题页签「装備品」
       const title = '装备品';
       const tabW = 288 + Math.max(0, Math.min(200, title.length * 16 - 120));
-      ctx.fillStyle = '#cfc3b2';
-      ctx.fillRect(INV_X + 34, INV_Y - 4, tabW, 32);
-      ctx.strokeStyle = '#6b5d49';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(INV_X + 34.5, INV_Y - 3.5, tabW - 1, 31);
-      ctx.font = K.FONT(13);
-      K.btext(ctx, title, INV_X + 34 + (tabW - ctx.measureText(title).width) / 2,
-        INV_Y + 2, '#fff', K.FONT(13));
-      // 分类图标（装备页签位：装甲）
-      this.gspr(288 + 48, 48, 48, 48, INV_X + 46, INV_Y - 14, 48, 48);
+      this.drawWindowTitleTab(INV_X + 34, INV_Y - 4, tabW, title, 1);
       if (this.decoInv) {
         const d = this.decoInv;
         ctx.drawImage(d, 0, 0, 144, 48, INV_X + INV_W - 136, INV_Y - 6, 144, 48);
@@ -1663,12 +1737,12 @@
       ctx.textBaseline = 'top';
       ctx.fillStyle = '#000';
       ctx.fillText(note, INV_X + 30, INV_Y + 367);
-      // 295616：var_346 + var_347 + var_343（既知の情報 / 情報切替 / 閉じる）
-      ctx.fillText('↑↓[选择]  x[知识]  z[切换]  Enter[穿脱]  a~n[部位]  Esc[关闭]',
-        INV_X + 30, INV_Y + 386);
       ctx.textAlign = 'right';
       ctx.fillText(`Page.${page + 1}/${pages}`, INV_X + INV_W - 40, INV_Y + 367);
       ctx.textAlign = 'left';
+      // 295616：var_346 + var_347 + var_343（既知の情報 / 情報切替 / 閉じる）
+      this.drawWindowBottomHint(INV_X, INV_Y, INV_W, INV_H,
+        '↑↓[选择]  x[知识]  z[切换]  Enter[穿脱]  a~n[部位]  Esc[关闭]');
       if (UI.invInfo) this.drawItemKnowledge(game);
     }
 
@@ -1749,31 +1823,10 @@
       K.drawWindow(ctx, this.ui, X, Y, W, H);
 
       // ---- 标题页签（display_window 的 window2：x+34, y-4, 45%W+clamp, 32）
-      // 原版 window2 是深色木纹页签，文字白色带黑描边；先前用浅米色+白字，对比度与原版差距明显。
       const title = '魔法咏唱';
       const clamp = Math.max(0, Math.min(200, title.length * 8 - 120));
       const tabW = ((45 * W / 100) | 0) + clamp;
-      const tabX = X + 34, tabY = Y - 4, tabH = 32;
-      const grd = ctx.createLinearGradient(0, tabY, 0, tabY + tabH);
-      grd.addColorStop(0, '#4a3521');
-      grd.addColorStop(0.45, '#2f2012');
-      grd.addColorStop(1, '#1d1208');
-      ctx.fillStyle = grd;
-      ctx.fillRect(tabX, tabY, tabW, tabH);
-      ctx.strokeStyle = '#120b05';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tabX + 0.5, tabY + 0.5, tabW - 1, tabH - 1);
-      ctx.fillStyle = 'rgba(255,226,180,0.22)';
-      ctx.fillRect(tabX + 1, tabY + 1, tabW - 2, 1);
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(tabX + 1, tabY + tabH - 2, tabW - 2, 1);
-      // 291963-291964：gcopy 3, 288 + 13*48, 48, 48, 48 —— interface.bmp 的法术书徽记 48×48
-      this.gspr(288 + 13 * 48, 48, 48, 48, X + 46, Y - 16, 48, 48);
-      // window2 的标题文字（font 15，bmes 白字黑边）
-      ctx.font = K.FONT(14);
-      const tw = ctx.measureText(title).width;
-      const tx = tabX + 46 + (tabW - 46 - tw) / 2;
-      K.btext(ctx, title, tx, Y + 5, '#f6ecd8', K.FONT(14));
+      this.drawWindowTitleTab(X + 34, Y - 4, tabW, title, 13);
 
       // ---- 表头（display_topic）
       const topic = (x, label) => {
@@ -1809,26 +1862,8 @@
         }
         // cs_list 的光标只加亮「名字」这一小块，行底纹保持不变（31598-31612）
         const fg = '#2a1a08';
-        // display_key（36940-36943）：24×18 的按键帽 + 字母。素材表里这一块对不上，
-        // 直接画原版那种「下宽上窄」的米色梯形键帽，避免取样到别的图块。
-        {
-          const kx = X + 58, ky = rowY - 2, kw = 24, kh = 18;
-          ctx.beginPath();
-          ctx.moveTo(kx + 4, ky + 1);
-          ctx.lineTo(kx + kw - 3, ky + 1);
-          ctx.lineTo(kx + kw - 1, ky + kh - 1);
-          ctx.lineTo(kx + 1, ky + kh - 1);
-          ctx.closePath();
-          ctx.fillStyle = isSel ? '#e8d7b4' : '#d9c9a8';
-          ctx.fill();
-          ctx.strokeStyle = isSel ? '#8a7448' : '#6b5636';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          ctx.font = K.FONT(11);
-          const ch = String.fromCharCode(97 + i);
-          const cw = ctx.measureText(ch).width;
-          K.vtext(ctx, ch, kx + (kw - cw) / 2, ky + 9, '#3a2410', K.FONT(11));
-        }
+        // display_key（36940-36943）：24×18 的按键帽 + 字母
+        this.drawKeyCap(X + 58, rowY - 2, String.fromCharCode(97 + i), isSel);
         // 291991-291994：属性图标 —— grotate 的源区 48×48、倍率 48/64 = 0.75，即 36×36；
         //   图元本身只有 20~29px，所以可见部分约 17px，比 14px 文字略大（原版即如此）。
         const attr = S.field(sid, 0) | 0;
@@ -1935,22 +1970,10 @@
 
       K.drawWindow(ctx, this.ui, INV_X, INV_Y, INV_W, INV_H);
 
-      // 标题页签
+      // 标题页签（与魔法咏唱窗统一的深色木纹页签 + 48×48 分类图标）
       const tabW = 288 + Math.max(0, Math.min(200, title.length * 8 - 120));
-      ctx.fillStyle = '#cfc3b2';
-      ctx.fillRect(INV_X + 34, INV_Y - 4, tabW, 32);
-      ctx.strokeStyle = '#6b5d49';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(INV_X + 34.5, INV_Y - 3.5, tabW - 1, 31);
-      ctx.font = K.FONT(13);
-      K.btext(ctx, title, INV_X + 34 + (tabW - ctx.measureText(title).width) / 2,
-        INV_Y + 2, '#fff', K.FONT(13));
-
-      // 分类图标（gcopy 3, 288 + var_558(var_486)*48, 48, 48,48）
-      {
-        const ic = (IC && UI.invMode === 'use') ? IC.icon(useCmd || 14) : -1;
-        this.gspr(288 + (ic >= 0 ? ic : 1) * 48, 48, 48, 48, INV_X + 46, INV_Y - 14, 48, 48);
-      }
+      const ic = (IC && UI.invMode === 'use') ? IC.icon(useCmd || 14) : -1;
+      this.drawWindowTitleTab(INV_X + 34, INV_Y - 4, tabW, title, ic >= 0 ? ic : 1);
       // 0-GU / 297059-297084：命令条（当前组 + 高亮当前命令）
       if (IC && UI.invMode === 'use') this.drawItemCmdBar(game, ctx, K);
       // 0-Z92：商店上方买卖切换条（购买 / 出售，1016 奖章店只有兑换）
@@ -2133,29 +2156,35 @@
 
         // 选中行（cs_list 31598-31612：名字块加亮 + 右端 ◆，不是整行压黑）
 
+        // display_key（297278 / 36940-36943）：快捷键字母帽 a..p
+        this.drawKeyCap(INV_X + 58, rowY - 2, String.fromCharCode(97 + i), idx === sel);
+
         // 物品图标（item.bmp 的 48px 切片，优先读实例 f[2]）
+        const rowIt = (row && typeof row === 'object') ? (row.f ? row : row.item) : null;
         if (id >= 0 && this.itemSheet) {
           const g = Elona.ItemDB.graphic((typeof row === 'object' && row) ? row : id);
           if (Number.isFinite(g) && g >= 0) {
             const sx = (g % COLS) * TILE, sy = Math.floor(g / COLS) * TILE;
             if (sx + TILE <= this.itemSheet.width && sy + TILE <= this.itemSheet.height) {
               // 297332-297334：`grotate 1, 0,960,0, w*var_452/h, var_452`
-              //   与咏唱窗同一套 0.75 倍率 → 48×0.75 = 36px 的格子，中心对齐行中线。
-              //   图元本身只占 48 格里的一小块，36px 才是原版的视觉大小（26px 会显得又小又碎）。
+              //   中心对齐 (INV_X+37, rowY+9) → 左上角 (INV_X+19, rowY-9)，与右侧快捷键帽(INV_X+58)不重叠。
               //   48→36 是非整数缩放，必须开平滑，否则 1px 细线会被整行丢掉。
               const sm = ctx.imageSmoothingEnabled;
               ctx.imageSmoothingEnabled = true;
               ctx.imageSmoothingQuality = 'high';
-              ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 26, rowY - 9, 36, 36);
+              ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
               // 0-Z97：标本叠加怪物贴图后再盖上箱体（源码 33822-33977）
-              const rowIt = (row && typeof row === 'object') ? (row.f ? row : row.item) : null;
               if (g === 531 && rowIt && (rowIt.f[22] | 0) > 0) {
-                this.drawSpecimenSprite(ctx, rowIt, INV_X + 26, rowY - 9, 36, 36);
-                ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 26, rowY - 9, 36, 36);
+                this.drawSpecimenSprite(ctx, rowIt, INV_X + 19, rowY - 9, 36, 36);
+                ctx.drawImage(this.itemSheet, sx, sy, TILE, TILE, INV_X + 19, rowY - 9, 36, 36);
               }
               ctx.imageSmoothingEnabled = sm;
             }
           }
+        }
+        // 297347-297349：已装备物品（var_99(18) != 0）画 12×12 黄色「E」标记（interface.bmp 12,348）
+        if (rowIt && (rowIt.eqSlot | 0) >= 0) {
+          this.gspr(12, 348, 12, 12, INV_X + 46, rowY + 4);
         }
 
         // 名称
@@ -2208,6 +2237,10 @@
       ctx.fillStyle = '#000';
       // 0-FJ：原来右对齐到 INV_X+580，运费文字一长就会压到右下角的 Page.x/x
       ctx.fillText(note, INV_X + 30, INV_Y + 367);
+      const pageText = `Page.${page + 1}/${pages}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(pageText, INV_X + INV_W - 40, INV_Y + 367);
+      ctx.textAlign = 'left';
       // 297101：var_340 + var_346 + var_347 + var_343（+ 保持指定，仅 Examine）
       const hint = isShop
         ? (medalShop
@@ -2228,11 +2261,7 @@
               : (UI.invMode === 'bag')
               ? '↑↓[选择]  x[知识]  z[情报切换]  *[保持]  Enter[决定]  Esc[关闭]'
               : '↑↓[选择]  x[知识]  z[切换]  Enter[决定]  Esc[关闭]';
-      ctx.fillText(hint, INV_X + 30, INV_Y + 386);
-      const pageText = `Page.${page + 1}/${pages}`;
-      ctx.textAlign = 'right';
-      ctx.fillText(pageText, INV_X + INV_W - 40, INV_Y + 367);
-      ctx.textAlign = 'left';
+      this.drawWindowBottomHint(INV_X, INV_Y, INV_W, INV_H, hint);
       // 道具的知识窗盖在列表上（原版从列表按 x / 回车进入，Esc 返回列表）
       if (UI.invInfo) this.drawItemKnowledge(game);
     }
@@ -2773,15 +2802,16 @@
      * 与普通地图同样的 48px 图块与视野跟随，而不是把 world.bmp 拉伸。
      */
     drawWorldMap(game) {
-      const ctx = this.ctx, cv = this.canvas;
+      this.beginFrame();
+      const ctx = this.ctx;
       const WM = Elona.WorldMap;
       ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillRect(0, 0, UI_W, UI_H);
       if (!WM || !WM.cells) {
         ctx.fillStyle = '#e8d18a';
         ctx.font = FONT_MSG;
         ctx.textAlign = 'center';
-        ctx.fillText('正在载入世界地图……', cv.width / 2, cv.height / 2);
+        ctx.fillText('正在载入世界地图……', UI_W / 2, UI_H / 2);
         return;
       }
       // 0-GW：世界地图上要画玩家立绘，角色表也必须就绪（平时只在进城时载入）

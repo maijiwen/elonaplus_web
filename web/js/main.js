@@ -1198,8 +1198,8 @@
     if (game.isTurnLocked && game.isTurnLocked()) return;
     const canvas = ev.currentTarget;
     const rect = canvas.getBoundingClientRect();
-    const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);
-    const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    const sx = (ev.clientX - rect.left) * (800 / rect.width);
+    const sy = (ev.clientY - rect.top) * (600 / rect.height);
 
     // 0-FS：装修模式 —— 左键铺砖
     //   0-FT：镜头在装修时跟随光标（光标居中），所以格子换算必须走
@@ -1268,8 +1268,8 @@
     ev.preventDefault();
     const canvas = ev.currentTarget;
     const rect = canvas.getBoundingClientRect();
-    const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);
-    const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    const sx = (ev.clientX - rect.left) * (800 / rect.width);
+    const sy = (ev.clientY - rect.top) * (600 / rect.height);
     const D = Elona.Home.design;
     const c = renderer.screenToCell(game, sx, sy);
     if (game.map && game.map.inBounds(c.x, c.y)) {
@@ -1854,6 +1854,10 @@
     if (typeof document !== 'undefined' && document.documentElement
       && document.documentElement.style && document.documentElement.style.setProperty) {
       document.documentElement.style.setProperty('--stage-scale', String(s));
+    }
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+    if (renderer && renderer.syncBackingScale) {
+      renderer.syncBackingScale(Math.max(1, Math.min(3, dpr)) * s);
     }
   }
   // B5：选项面板改窗口大小后立即生效

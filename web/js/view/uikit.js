@@ -8,8 +8,8 @@
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
 
-  // config.txt 的 font2（英文）= Courier New
-  const FONT = (px) => px + 'px "Courier New", "MS Gothic", "ＭＳ ゴシック", "Microsoft YaHei", monospace';
+  // config.txt 的 font2（英文）= Courier New；中文优先微软雅黑避免落到日文字体发虚
+  const FONT = (px) => px + 'px "Courier New", "Microsoft YaHei", "MS Gothic", "ＭＳ ゴシック", monospace';
 
   function loadImage(src) {
     return new Promise((resolve) => {
@@ -25,7 +25,7 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = color;
-    ctx.fillText(s, x, y);
+    ctx.fillText(s, Math.round(x), Math.round(y));
   }
 
   /**
@@ -42,18 +42,19 @@
     const desc = (m.actualBoundingBoxDescent || 0);
     const off = (asc || desc) ? (asc - desc) / 2 : 0;
     ctx.fillStyle = color;
-    ctx.fillText(s, x, cy + off);
+    ctx.fillText(s, Math.round(x), Math.round(cy + off));
   }
 
   /** bmes：带黑色描边（左下偏移 1px）的文字 */
   function btext(ctx, s, x, y, color, font) {
+    const rx = Math.round(x), ry = Math.round(y);
     ctx.font = font;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#000';
-    ctx.fillText(s, x + 1, y + 1);
+    ctx.fillText(s, rx + 1, ry + 1);
     ctx.fillStyle = color;
-    ctx.fillText(s, x, y);
+    ctx.fillText(s, rx, ry);
   }
 
   /** cnvweight：克 → "1.5s"（19957-19959） */
