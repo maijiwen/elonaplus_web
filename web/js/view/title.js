@@ -17,12 +17,12 @@
   const ROW_X_KEY = 120, ROW_X_TEXT = 160, ROW_Y = 190, ROW_H = 35;
 
   const ITEMS = [
-    { key: 'a', label: 'Restore an Adventurer', action: 'load' },
-    { key: 'b', label: 'Generate an Adventurer', action: 'new' },
-    { key: 'c', label: 'Incarnate an Adventurer', action: 'incarnate' },
-    { key: 'd', label: 'View the Homepage', action: 'home' },
-    { key: 'e', label: 'Options', action: 'options' },
-    { key: 'f', label: 'Exit', action: 'exit' },
+    { key: 'a', label: '再续冒险之旅', action: 'load' },
+    { key: 'b', label: '新的冒险之旅', action: 'new' },
+    { key: 'c', label: '冒险者的传承', action: 'incarnate' },
+    { key: 'd', label: '访问elona主页', action: 'home' },
+    { key: 'e', label: '设置', action: 'options' },
+    { key: 'f', label: '退出', action: 'exit' },
   ];
 
   const HINTS = {

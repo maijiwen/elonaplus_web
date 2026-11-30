@@ -259,193 +259,193 @@
  "texts": [
   {
    "src": 341434,
-   "jp": "{arg1}は{arg2}をかばった！",
+   "jp": "{arg1}保护了{arg2}！",
    "en": "{arg1} guarded {arg2}.",
-   "rawJp": "name(var_244) + \"は\" + name(var_58(167, var_244)) + \"をかばった！\"",
+   "rawJp": "name(var_244) + \"保护了\" + name(var_58(167, var_244)) + \"！\"",
    "rawEn": "name(var_244) + \" guarded \" + name(var_58(167, var_244)) + \".\""
   },
   {
    "src": 341442,
-   "jp": "{arg1}に見事に命中した！",
+   "jp": "完美命中{arg1}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"に見事に命中した！\"",
+   "rawJp": "\"完美命中\" + name(var_244) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341460,
-   "jp": "「お、おのれ！卑劣な真似を！」",
+   "jp": "「可、可恶！竟耍卑鄙手段！」",
    "en": "Chestnut giant yells, You idiot!",
-   "rawJp": "\"「お、おのれ！卑劣な真似を！」\"",
+   "rawJp": "\"「可、可恶！竟耍卑鄙手段！」\"",
    "rawEn": "\"Chestnut giant yells, \" + cnvtalk(\"You idiot!\")"
   },
   {
    "src": 341479,
-   "jp": "{arg1}の足元に落ちた。",
+   "jp": "落在了{arg1}的脚边。",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"の足元に落ちた。\"",
+   "rawJp": "\"落在了\" + name(var_244) + \"的脚边。\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341495,
-   "jp": "{arg1}の足元に落ちた。",
+   "jp": "落在了{arg1}的脚边。",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"の足元に落ちた。\"",
+   "rawJp": "\"落在了\" + name(var_244) + \"的脚边。\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341503,
-   "jp": "ブランクカードに{arg1}の情報が刻まれた。",
+   "jp": "空白卡上刻下了{arg1}的信息。",
    "en": "The information of {arg1} was engraved on the blank card.",
-   "rawJp": "\"ブランクカードに\" + name(var_244) + \"の情報が刻まれた。\"",
+   "rawJp": "\"空白卡上刻下了\" + name(var_244) + \"的信息。\"",
    "rawEn": "\"The information of \" + name(var_244) + \" was engraved on the blank card.\""
   },
   {
    "src": 341530,
-   "jp": "{arg1}の足元に落ちた。",
+   "jp": "落在了{arg1}的脚边。",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"の足元に落ちた。\"",
+   "rawJp": "\"落在了\" + name(var_244) + \"的脚边。\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341544,
-   "jp": "{arg1}は手袋を拾い上げ、臨戦態勢に入った。＊決闘開始＊",
+   "jp": "{arg1}捡起手套，进入临战状态。＊决斗开始＊",
    "en": "*Duel!!*",
-   "rawJp": "name(var_244) + \"は手袋を拾い上げ、臨戦態勢に入った。＊決闘開始＊\"",
+   "rawJp": "name(var_244) + \"捡起手套，进入临战状态。＊决斗开始＊\"",
    "rawEn": "\"*Duel!!*\""
   },
   {
    "src": 341559,
-   "jp": "{arg1}に鼻で笑われた。",
+   "jp": "被{arg1}嗤笑。",
    "en": "{arg1} ridiculed you.",
-   "rawJp": "name(var_244) + \"に鼻で笑われた。\"",
+   "rawJp": "\"被\" + name(var_244) + \"嗤笑。\"",
    "rawEn": "name(var_244) + \" ridiculed you.\""
   },
   {
    "src": 341575,
-   "jp": "{arg1}に見事に命中した！",
+   "jp": "完美命中{arg1}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"に見事に命中した！\"",
+   "rawJp": "\"完美命中\" + name(var_244) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341616,
-   "jp": "{arg1}は{arg2}をかばった！",
+   "jp": "{arg1}保护了{arg2}！",
    "en": "{arg1} guarded {arg2}.",
-   "rawJp": "name(var_244) + \"は\" + name(var_58(167, var_244)) + \"をかばった！\"",
+   "rawJp": "name(var_244) + \"保护了\" + name(var_58(167, var_244)) + \"！\"",
    "rawEn": "name(var_244) + \" guarded \" + name(var_58(167, var_244)) + \".\""
   },
   {
    "src": 341625,
-   "jp": "{arg1}に見事に命中した！",
+   "jp": "完美命中{arg1}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"に見事に命中した！\"",
+   "rawJp": "\"完美命中\" + name(var_244) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341645,
-   "jp": "{arg1}は思わず{item}に食いついた！",
+   "jp": "{arg1}不由自主地咬住了{item}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"は思わず\" + itemname(var_579, 1) + \"に食いついた！\"",
+   "rawJp": "name(var_244) + \"不由自主地咬住了\" + itemname(var_579, 1) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341660,
-   "jp": "{arg1}はむせた。「げほっげほっ！」",
+   "jp": "{arg1}呛到了。“咳咳！”",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"はむせた。「げほっげほっ！」\"",
+   "rawJp": "name(var_244) + \"呛到了。「咳咳！」\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   {
    "src": 341813,
-   "jp": "{arg1}の脳で何かがうごめきだした！",
+   "jp": "{arg1}的脑中有什么开始蠕动！",
    "en": "Something began to stir in {arg1}'s brain!",
-   "rawJp": "name(var_244) + \"の脳で何かがうごめきだした！\"",
+   "rawJp": "name(var_244) + \"的脑中有什么开始蠕动！\"",
    "rawEn": "\"Something began to stir in \" + name(var_244) + \"'s brain!\""
   },
   {
    "src": 341850,
-   "jp": "それは地面に落ちて砕けた。",
+   "jp": "它掉到地上摔碎了。",
    "en": "It falls on the ground and shatters.",
-   "rawJp": "\"それは地面に落ちて砕けた。\"",
+   "rawJp": "\"它掉到地上摔碎了。\"",
    "rawEn": "\"It falls on the ground and shatters.\""
   }
  ],
  "keyed": {
   "guard": {
    "src": 341434,
-   "jp": "{arg1}は{arg2}をかばった！",
+   "jp": "{arg1}保护了{arg2}！",
    "en": "{arg1} guarded {arg2}.",
-   "rawJp": "name(var_244) + \"は\" + name(var_58(167, var_244)) + \"をかばった！\"",
+   "rawJp": "name(var_244) + \"保护了\" + name(var_58(167, var_244)) + \"！\"",
    "rawEn": "name(var_244) + \" guarded \" + name(var_58(167, var_244)) + \".\""
   },
   "hit": {
    "src": 341442,
-   "jp": "{arg1}に見事に命中した！",
+   "jp": "完美命中{arg1}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"に見事に命中した！\"",
+   "rawJp": "\"完美命中\" + name(var_244) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   "fell": {
    "src": 341479,
-   "jp": "{arg1}の足元に落ちた。",
+   "jp": "落在了{arg1}的脚边。",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"の足元に落ちた。\"",
+   "rawJp": "\"落在了\" + name(var_244) + \"的脚边。\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   "chestnut": {
    "src": 341460,
-   "jp": "「お、おのれ！卑劣な真似を！」",
+   "jp": "「可、可恶！竟耍卑鄙手段！」",
    "en": "Chestnut giant yells, You idiot!",
-   "rawJp": "\"「お、おのれ！卑劣な真似を！」\"",
+   "rawJp": "\"「可、可恶！竟耍卑鄙手段！」\"",
    "rawEn": "\"Chestnut giant yells, \" + cnvtalk(\"You idiot!\")"
   },
   "card": {
    "src": 341503,
-   "jp": "ブランクカードに{arg1}の情報が刻まれた。",
+   "jp": "空白卡上刻下了{arg1}的信息。",
    "en": "The information of {arg1} was engraved on the blank card.",
-   "rawJp": "\"ブランクカードに\" + name(var_244) + \"の情報が刻まれた。\"",
+   "rawJp": "\"空白卡上刻下了\" + name(var_244) + \"的信息。\"",
    "rawEn": "\"The information of \" + name(var_244) + \" was engraved on the blank card.\""
   },
   "duel": {
    "src": 341544,
-   "jp": "{arg1}は手袋を拾い上げ、臨戦態勢に入った。＊決闘開始＊",
+   "jp": "{arg1}捡起手套，进入临战状态。＊决斗开始＊",
    "en": "*Duel!!*",
-   "rawJp": "name(var_244) + \"は手袋を拾い上げ、臨戦態勢に入った。＊決闘開始＊\"",
+   "rawJp": "name(var_244) + \"捡起手套，进入临战状态。＊决斗开始＊\"",
    "rawEn": "\"*Duel!!*\""
   },
   "ridicule": {
    "src": 341559,
-   "jp": "{arg1}に鼻で笑われた。",
+   "jp": "被{arg1}嗤笑。",
    "en": "{arg1} ridiculed you.",
-   "rawJp": "name(var_244) + \"に鼻で笑われた。\"",
+   "rawJp": "\"被\" + name(var_244) + \"嗤笑。\"",
    "rawEn": "name(var_244) + \" ridiculed you.\""
   },
   "bite": {
    "src": 341645,
-   "jp": "{arg1}は思わず{item}に食いついた！",
+   "jp": "{arg1}不由自主地咬住了{item}！",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"は思わず\" + itemname(var_579, 1) + \"に食いついた！\"",
+   "rawJp": "name(var_244) + \"不由自主地咬住了\" + itemname(var_579, 1) + \"！\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   "choke": {
    "src": 341660,
-   "jp": "{arg1}はむせた。「げほっげほっ！」",
+   "jp": "{arg1}呛到了。“咳咳！”",
    "en": "It hits {arg1}!",
-   "rawJp": "name(var_244) + \"はむせた。「げほっげほっ！」\"",
+   "rawJp": "name(var_244) + \"呛到了。「咳咳！」\"",
    "rawEn": "\"It hits \" + name(var_244) + \"!\""
   },
   "parasite": {
    "src": 341813,
-   "jp": "{arg1}の脳で何かがうごめきだした！",
+   "jp": "{arg1}的脑中有什么开始蠕动！",
    "en": "Something began to stir in {arg1}'s brain!",
-   "rawJp": "name(var_244) + \"の脳で何かがうごめきだした！\"",
+   "rawJp": "name(var_244) + \"的脑中有什么开始蠕动！\"",
    "rawEn": "\"Something began to stir in \" + name(var_244) + \"'s brain!\""
   },
   "shatter": {
    "src": 341850,
-   "jp": "それは地面に落ちて砕けた。",
+   "jp": "它掉到地上摔碎了。",
    "en": "It falls on the ground and shatters.",
-   "rawJp": "\"それは地面に落ちて砕けた。\"",
+   "rawJp": "\"它掉到地上摔碎了。\"",
    "rawEn": "\"It falls on the ground and shatters.\""
   }
  },
