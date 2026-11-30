@@ -385,7 +385,8 @@
       //   原版是全局数组，对话脚本用 `var_1290 = …` / `var_1853 = …` 直接写；
       //   本项目对话变量默认只在会话内（VX），导致 storymap.stairLeaveAlly
       //   （344604-344613）永远读不到。这里把这两个槽同步到 g，离层判定即可生效。
-      for (const [key, field] of [[1290, 'var1290'], [1853, 'var1853']]) {
+      for (const [key, field] of [[1290, 'var1290'], [1853, 'var1853'],
+        [2405, 'anniversaryTalk']]) {
         // 跨会话：脚本再次对话时要接着上一次的进度（1034 的 2→3→4→5、637 领奖）。
         let val = (g && (g[field] | 0)) || 0;
         Object.defineProperty(VX, key, {
@@ -1692,11 +1693,23 @@
             this.pc++;
             break;
           }
+          case 'evadd': {
+            // 源码 `evadd 25`（421573 女仆「见客人」）等事件入队指令。
+            // 此前落在 default 只记账，导致女仆接客 / 谜之科学家等事件链不可达。
+            const args = splitTopArgs(String(d.e || ''));
+            const id = ev(args[0] || '0', S) | 0;
+            const a = args.length > 1 ? (ev(args[1], S) | 0) : 0;
+            const b = args.length > 2 ? (ev(args[2], S) | 0) : 0;
+            if (id && this.g && this.g.events && typeof this.g.events.add === 'function') {
+              this.g.events.add(id, a, b);
+            }
+            this.pc++;
+            break;
+          }
           case 'modgrowth':
           case 'cellfind':
           case 'cellchara':
           case 'cellmove':
-          case 'evadd':
           case 'msg_halt':
           case 'raw':
           default: {

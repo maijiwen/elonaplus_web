@@ -1468,6 +1468,11 @@
       if (Elona.Travel && this.player) {
         try { Elona.Travel.onEnterMap(this, prevMapId); } catch (e) { /* 结算失败不影响换图 */ }
       }
+      // 246183 *label_2466：进入场景时的随机事件（生日 69 / 弗伦·13层恶魔 65）。
+      // 放在换图后、地图事件点生成前，与源码的 map_init 末尾顺序一致。
+      if (Elona.RandomEvent && Elona.RandomEvent.onMapEnter && this.state === STATE.PLAY) {
+        try { Elona.RandomEvent.onMapEnter(this); } catch (e) { /* 事件失败不影响换图 */ }
+      }
       // 0-Z48 / 源码 241305-242815：进入对方公会/狗神森时生成公会战复仇者
       if (Elona.Guild && Elona.Guild.onEnterMap) {
         try { Elona.Guild.onEnterMap(this, mapId); } catch (e) { /* 生成失败不影响换图 */ }
@@ -2317,6 +2322,9 @@
      */
     useStairs(up) {
       if (this.transitioning) return { ok: false, reason: 'busy' };
+      // 237253-237280：上楼梯 → var_1831 = 100（供 247252 的「13 层恶魔」判定消费）；
+      // 下楼梯则清零。onMapEnter 读到 100 且满足层数/日期时 evadd 65。
+      this.var1831 = up ? 100 : 0;
       // 344614-344628：先 `actionsp 0, 15`（SP 见底时判定失败、失败必定踏空，15 点 SP
       //   成败都扣），成功时再按负重：>= 3 档 rnd(5 - tier)==0（tier3 = 1/2、tier4 = 1）。
       if (Elona.Travel && Elona.Travel.stairFall) Elona.Travel.stairFall(this);

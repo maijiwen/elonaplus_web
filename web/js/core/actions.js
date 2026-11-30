@@ -1113,7 +1113,14 @@
       g.setV65(635, 0);                                    // 312218
       if (g.txtef) g.txtef(2);
       g.log(`睡得很舒服。潜在能力提升了（主能力 ${mainGain}%／技能 ${skillGain}%）。`);
-      return { ok: true, hours, quality, points: total, mainGain, skillGain };
+      // 312238-312361：起床后的强制事件链与「相遇纪念日」判定。
+      const RE = Elona.RandomEvent;
+      const wake = RE ? (RE.onWake ? RE.onWake(g) : { events: RE.wakeChain(g) }) : null;
+      if (wake) {
+        for (const msg of (wake.messages || [])) g.log(msg);
+        if (wake.anniversary) g.log('「今天，对我们来说是个特别的日子吧？」');
+      }
+      return { ok: true, hours, quality, points: total, mainGain, skillGain, wake };
     },
 
     /**

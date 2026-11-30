@@ -286,6 +286,17 @@
       if (id) monsters.push({ id, level, x: 0, y: 0 });
     }
 
+    // 231014-231021：允许生成采集点的地图（var_126(7)==1）按
+    //   1 / limit(15 + 小妹妹死亡数(var_65(810))*2, 15, 35)*2/3 的概率生成大爹地（318）。
+    //   —— 即死亡数 0 时 1/10，死亡数 ≥10 时降到 1/23。
+    if (opt.allowGather !== false) {
+      const kills = (g && g.getV65 ? (g.getV65(810) | 0) : 0);
+      const denom = Math.floor(Math.min(35, 15 + kills * 2) * 2 / 3);
+      if (denom > 0 && R(denom) === 0) {
+        monsters.push({ id: 318, level: Math.min(300, Math.max(30, level | 0)), x: 0, y: 0 });
+      }
+    }
+
     return {
       json: { name: 'wilderness', width: W, height: H, tileset: 1, header, cells, objects: [] },
       entry, exit, monsters, items, terrain,

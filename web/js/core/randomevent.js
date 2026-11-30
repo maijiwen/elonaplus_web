@@ -2086,6 +2086,93 @@
     return fn(g, st);
   }
 
+  /**
+   * 246183 *label_2466：进入新场景时的随机事件判定（生日 / 弗伦 / 13 层恶魔）。
+   * 源码这一段在 `map_init` 末尾执行，网页版在 `Game.loadMap` 载入完成后调用。
+   * @returns {{events:number[], messages:string[]}}
+   */
+  function onMapEnter(g) {
+    const out = { events: [], messages: [] };
+    if (!g || !g.player || g.state !== undefined && g.state !== 1) return out;
+    const add = (id, a, b) => {
+      if (g.events && typeof g.events.add === 'function') g.events.add(id, a, b);
+      out.events.push(id);
+    };
+
+    // 246244-246245：真实生日（var_65(250+327) <= 当前年，生日月/日吻合）→ evadd 69
+    // 本项目 hourly.js 已在跨日结算里发礼物；这里补齐「进入场景时」的触发入口。
+    const d = new Date();
+    if ((V(g, 250 + 327) | 0) <= d.getFullYear()
+      && V(g, 250 + 322) === d.getMonth() + 1
+      && V(g, 250 + 323) === d.getDate()) {
+      add(69, 0, 0);
+    }
+
+    // 247193-247205：城镇 + 进度 var_65(250+2)>=402 + 当日旗标 295==0
+    //   + rnd(100)==0 + 没有 685 → evadd 65（弗伦 / 地城版 793）
+    if (mapKind(g) === 3 && V(g, 250 + 2) >= 402 && V(g, 250 + 295) === 0) {
+      if (R(g, 100) === 0) {
+        const has = (g.charas || []).some((c) => c && (c.get ? (c.get(27) | 0) : 0) === 685);
+        if (!has) { add(65, 0, 0); S(g, 250 + 295, 1); }
+      }
+    }
+
+    // 247252-247265：地城（var_126(6)>=20）+ 上楼梯标记 var_1831==100
+    //   + 当前层 >=66 + rnd(130)==0 + 特定日期 → evadd 65（生成 793）
+    const kind = mapKind(g);
+    if (kind >= 20 && (g.var1831 | 0) === 100 && subMapOf(g) >= 66 && R(g, 130) === 0) {
+      const day = V(g, 12);
+      if ([1, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 23, 30].includes(day)) {
+        add(65, 0, 0);
+        out.messages.push('有什么东西从楼梯里爬了出来！');
+      }
+      g.var1831 = 0;
+    }
+    return out;
+  }
+
+  /**
+   * 312258-312361：睡醒时的「相遇纪念日」判定。
+   *   在场好感 >=150 的同伴，若其 400/401/402（加入时的月/日/年）与当前月日相同
+   *   且当前年份更大，则设置它的表情并让对话框注入「ふたりの特別な日」五个选项
+   *   （台词表由 talkscripts.json 的 414156-414370 承担）。
+   *   选最后一项并确认后，源码把 var_65(250+380)=1 → 312279-312360 的末日降临。
+   */
+  function onWake(g) {
+    const out = { anniversary: 0, events: [], messages: [] };
+    if (!g || !g.player) return out;
+    const month = V(g, SLOT.MONTH), day = V(g, SLOT.DAY), year = V(g, 10);
+    for (let i = 1; i < 16; i++) {
+      const c = g.charas && g.charas[i];
+      if (!c || !c.get || (c.get(0) | 0) !== 1) continue;
+      if ((c.get(17) | 0) < 150) continue;
+      if ((c.get(400) | 0) !== month || (c.get(401) | 0) !== day) continue;
+      if ((c.get(402) | 0) >= year) continue;
+      c.set(79, 6 + 100 * 3);
+      g.anniversaryChara = i;
+      g.anniversaryTalk = 1;      // dialogue.js 的 var_2405 跨会话槽
+      out.anniversary = i;
+      out.messages.push(`${nameOf(c)}似乎想说些什么。`);
+      break;
+    }
+    // 末日降临：选项 4 → 414363 设 250+380=1 → 312279 起的风雨 + 973 侵略者
+    if ((V(g, 250 + 380) | 0) === 1) {
+      out.messages.push('终末之日降临了。');
+      if (g.events && typeof g.events.add === 'function') g.events.add(18, 0, 0);
+      const C = Elona.CharaFactory;
+      if (C && C.create) {
+        const p = g.player;
+        for (let i = 0; i < 8; i++) {
+          const c = C.create(g, 973, p.level | 0, (p.x | 0) + (i % 2 ? 1 : -1), p.y | 0);
+          if (c && c.set) c.set(29, 0);
+        }
+      }
+      S(g, 250 + 380, 0);
+      out.events.push(18);
+    }
+    return out;
+  }
+
   const RandomEvent = {
     SLOT, MAP_SLOT, State,
     handlers: H,
@@ -2093,6 +2180,8 @@
     chooser: null,
     stateOf,
     tickHour,
+    onMapEnter,
+    onWake,
     dispatch,
     choose,
     mapKind,

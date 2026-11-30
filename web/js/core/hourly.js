@@ -281,6 +281,18 @@
     const bm = V(g, 250 + 322), bd = V(g, 250 + 323), by = V(g, 250 + 327);
     if (bm !== rm || bd !== rd) return;
     if (by > ry) return;
+    // 607700-607745：场景里的角色最多 15 位依次祝贺生日（清醒、未眩晕、未睡、好感>0）。
+    let greeters = 0;
+    if (g.player) {
+      for (let i = 1; i < 246 && greeters < 15; i++) {
+        const c = (g.charas || [])[i];
+        if (!c || !c.get || (c.get(0) | 0) !== 1 || (c.get(251) | 0) > 0) continue;
+        if ((c.get(256) | 0) >= 60 || (c.get(14) | 0) <= 0) continue;
+        const nm = typeof c.name === 'function' ? (c.name('ch') || c.name('jp') || '某人') : (c.name || '某人');
+        out.messages.push(`${nm}：「生日快乐！」`);
+        greeters++;
+      }
+    }
     if (g.player && Elona.ItemDB && Elona.ItemDB.createItem && g.groundItems) {
       const it = Elona.ItemDB.createItem(1059, 1);       // 607748：礼物
       if (it) {

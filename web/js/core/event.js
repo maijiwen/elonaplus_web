@@ -90,7 +90,11 @@
      */
     18(g, a, b) {
       if (!g) return { handled: false };
-      const isWorld = (g.getV65 && (g.getV65(20) | 0) === 2) || (g.isWorldMap && g.isWorldMap());
+      // 611785：src 判 `var_126(6) == 1`（地图种类=世界地图），不是地图 id 2。
+      // 用与 game.js 一致的判定入口（header[6] / Sites.field(0) 兜底）。
+      const isWorld = (typeof g.isWorldMapType === 'function' && g.isWorldMapType())
+        || !!(g.map && g.map.header && (g.map.header[6] | 0) === 1)
+        || (g.isWorldMap && g.isWorldMap());
       if (isWorld) return { handled: true, skipped: 'world_map' };
 
       if (g.setV65 && g.getV65) {
