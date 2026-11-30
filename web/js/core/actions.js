@@ -934,7 +934,9 @@
         p.set(F_ROWLEFT, left - 1);
         return { type, left: left - 1 };
       }
-      if (type !== 3 && type !== 4 && type !== 9) return null;   // 1=进食由 advanceEating 处理
+      // 0-Z9g：rowact 3（moving）是世界地图移动，由 Game.worldMove 的旅行循环驱动，
+      //   不再走 advanceRowAct；这里只剩休息（4）与挖掘（9）。
+      if (type !== 4 && type !== 9) return null;   // 1=进食由 advanceEating 处理
       const left = (p.get(F_ROWLEFT) | 0);
 
       if (left <= 0) {
@@ -948,15 +950,8 @@
             return { finished: true, type, slept: this.finishSleep(g, -1) };
           }
           g.log('你结束了休息。');                             // 312421
-        } else if (type === 3) {
-          // 312687-312705：打盹（rowact 3）结束 → var_1479 = 1、游玩时间 +1/+4、rowactend。
-          //   注意原版打盹**不走** *label_2935 的起床结算（那是床铺 / 休息转睡才走）。
-          g.setV65(26, (g.getV65(26) | 0) + (((g.getV65(20) | 0) === 47) ? 1 : 4));
-          g.log('你打了个盹，醒了过来。');
-          p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0);
-          return { finished: true, type, nap: true };
         } else if (type === 9) this.finishDig(g, p);
-        if (type !== 3) { p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0); }
+        p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0);
         return { finished: true, type };
       }
 
@@ -979,45 +974,6 @@
             }
           }
         }
-      } else if (type === 3) {
-        // 打盹中（*label_2937 的续行段 312467-312686）：
-        //   · 312477-312510：饱腹 <= 1600 且 rnd(10)==0 → 吃掉背包里的食物（category 91000）
-        //   · 312530-312586：积雪（天气 2 或 feat 4）→ rnd(100) 拟声 +10 回合、rnd(1000) 迟滞 +50 回合，
-        //     饱腹 <= 1200 时抓雪吃（饱腹 +5000、冻伤 dmgcon 7）
-        //   · 312637-312686：豪雨 → rnd(100) 拟声 +5 回合
-        //   注意原版打盹**不回复** HP/MP（那是休息/床铺的事）。
-        const rnd = (n) => (g.rng ? g.rng.rnd(Math.max(1, n | 0)) : 0);
-        const satiety = p.get(22) | 0;
-        if (satiety <= 1600 && rnd(10) === 0) {
-          const idx = (p.inv || []).findIndex((it) => it && (it.f[0] | 0) > 0
-            && Elona.ItemDB && Elona.ItemDB.ref(it.f[3] | 0, 5) === 91000);   // 312484
-          if (idx >= 0) {
-            const it = p.inv[idx];
-            const nm = Elona.ItemDB ? Elona.ItemDB.name(it) : '食物';
-            it.f[0] = (it.f[0] | 0) - 1;
-            if ((it.f[0] | 0) <= 0) p.inv[idx] = null;
-            g.log(`你在睡梦中吃掉了${nm}。`);                        // 312495
-            if ((p.get(446) | 0) < 12000) {                          // 312498-312507
-              p.set(446, (p.get(446) | 0) + 2000);
-              g.log('顺便把附带的饮料也喝了。');
-            }
-          }
-        }
-        const w = g.getV65(17) | 0;
-        const feat = this.cellFeat(g, p.x, p.y);
-        if ((w === 2 || feat === 4) && (g.getV65(83) | 0) === 0) {
-          if (rnd(100) === 0) { g.log(' *ずぶっ* '); p.set(F_ROWLEFT, left + 10); return { type, left: left + 10 }; }   // 312551
-          if (rnd(1000) === 0) { g.log('积雪拖慢了你的脚步。'); p.set(F_ROWLEFT, left + 50); return { type, left: left + 50 }; }  // 312570
-          if ((p.get(22) | 0) <= 1200) {                            // 312573-312584
-            g.log('太饿了，你抓起积雪往嘴里塞。');
-            p.set(22, (p.get(22) | 0) + 5000);
-          }
-        }
-        if (w === 4 && (g.getV65(83) | 0) === 0 && rnd(100) === 0) {   // 312637-312656
-          g.log(' *ザブッ* ');
-          p.set(F_ROWLEFT, left + 5);
-          return { type, left: left + 5 };
-        }
       } else if (type === 9) {
         // 每 5 回合一次拟声（313028-313036）
         if (left % 5 === 0) g.log(['*咔嘧*', '*砰*', '*咔嚓*', '*沙沙*'][g.rng.rnd(4)]);
@@ -1033,46 +989,11 @@
     },
 
     /**
-     * 躺下打盹 —— *label_2937（312425-312464）。
-     *   141 = 20；天气 `var_65(17)`：3 雪 ×13/10、4 豪雨 ×16/10、2 雨 或 脚下积雪（feat 4）×22/10、1 以太 ×5/10；
-     *   地图 47（海上）再 ×2，`var_65(694)` 决定 `var_2406`（500 / 0），其余地图看 `var_65(667)`；
-     *   最后 ×100/(100 + var_65(28) + 疲労 var_82(182) + var_2406)，
-     *   并在 `var_65(667) == 2` 且脚下是 33..56（除 44）的野地时再 ×3/5（312460-312463）。
-     * @param {object} g
-     * @param {object} [bedItem] 仅用于提示文案
+     * 【已移出】*label_2937 不是「打盹」而是**大地图移动**（var_366(3) = moving，
+     *   `var_58(140) = 3`）。原来这里实现的 `startSleep` 其实抄的是旅行回合数公式，
+     *   且没有任何调用者。0-Z9g 起该公式搬到 `core/travel.js` 的
+     *   `planTurns()` / `travelTurnTick()`，由 `Game.worldMove` 驱动，这里不再保留副本。
      */
-    startSleep(g, bedItem) {
-      const p = g.player;
-      if (!p) return { ok: false, message: '现在不能睡。' };
-      if ((p.get(F_ROWACT) | 0) !== 0) {
-        return { ok: false, reason: 'busy', message: '你正在做别的事情。' };
-      }
-      const rnd = (n) => (g.rng ? g.rng.rnd(Math.max(1, n | 0)) : 0);
-      let t = 20;                                  // 312428
-      const w = g.getV65(17) | 0;                  // var_65(17) 天候
-      const feat = this.cellFeat(g, p.x, p.y);
-      if (w === 3) t = idiv(t * 13, 10);           // 312429-312431 雪
-      if (w === 4) t = idiv(t * 16, 10);           // 312432-312434 豪雨
-      if (w === 2 || feat === 4) t = idiv(t * 22, 10);   // 312435-312437 雨 / 积雪地块
-      if (w === 1) t = idiv(t * 5, 10);            // 312438-312440 以太风
-      let bonus = 0;                               // var_2406
-      if ((g.getV65(20) | 0) === 47) {             // 312441-312450 海上
-        bonus = (g.getV65(694) | 0) > 0 ? 500 : 0;
-        t *= 2;
-      } else {
-        bonus = (g.getV65(667) | 0) > 0 ? 500 : 0; // 312451-312458
-      }
-      // 312459：按 疲劳 / var_65(28) / var_2406 缩短
-      t = idiv(t * 100, 100 + (g.getV65(28) | 0) + (p.get(182) | 0) + bonus);
-      // 312460-312463：野地（33..56，除 44）再 ×3/5
-      if ((g.getV65(667) | 0) === 2 && feat >= 33 && feat < 57 && feat !== 44) t = idiv(t * 3, 5);
-      const turns = Math.max(1, t);
-      p.set(F_ROWACT, 3);
-      p.set(F_ROWLEFT, turns);
-      p.set(F_ROWARG, 0);
-      g.log(`你躺在${bedItem ? Elona.ItemDB.name(bedItem) : '地上'}打了个盹。`);
-      return { ok: true, turns, rnd };
-    },
 
     /** 脚下地块的 feat 号（原版 `var_704(x, y, 0)`） */
     cellFeat(g, x, y) {

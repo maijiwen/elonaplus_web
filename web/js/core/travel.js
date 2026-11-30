@@ -70,8 +70,7 @@
    * @param {object} g   game
    * @param {boolean} isWorld 是否世界地图（var_126(6) == 1）
    * @returns {null | {reason:string}} null = 不阻挡
-   */
-  function blockMove(g, isWorld) {
+   */  function blockMove(g, isWorld) {
     const p = g && g.player;
     if (!p) return null;
     // 0-Z9f：源码 *label_2225（216702）每回合重算 var_58(43/44/45)，这里再按
@@ -273,9 +272,174 @@
     return TIER_NAMES[(c.get(45) | 0)] || '';
   }
 
+  // ==========================================================================
+  // 大地图「旅行」—— *label_2937（312425-312706）
+  //
+  // 按方向键不是立刻挪一格，而是先起一个 `var_58(140) = 3`（moving）的持续行动：
+  //   var_58(141) = 20 × 天气系数 × 大地图系数 × 旅行修正 × 运输车修正
+  // 每回合（`var_58(141)--`）只推进时间；跑到 0 的那一回合才 `var_1479 = 1`，
+  // 下一次按键才真正踩到下一格（343547-343556）。这一个格子因此要花上
+  // 二十来分钟游戏内时间 —— 原版「大地图移动很慢」就是这个机制。
+  // ==========================================================================
+
+  /**
+   * 脚下格子的图块 id（原版 `var_704(x, y, 0)` = cell[0]，不是 feat id）。
+   * 世界地图上格子来自世界地图网格（WorldMap.tileAt），不是城镇地图的 cell。
+   */
+  function cellTile(g, x, y) {
+    if (!g) return 0;
+    if (g.worldMap && Elona.WorldMap && Elona.WorldMap.tileAt) {
+      return Elona.WorldMap.tileAt(x, y) | 0;
+    }
+    if (!g.map || !g.map.inBounds || !g.map.inBounds(x, y)) return 0;
+    const c = g.map.cell ? g.map.cell(x, y) : null;
+    return c ? (c[0] | 0) : 0;
+  }
+
+  /** 旅行判定的坐标：世界地图用 worldMap 的格子坐标（网页版世界地图是独立面板） */
+  function travelPos(g) {
+    if (g && g.worldMap) return { x: g.worldMap.x | 0, y: g.worldMap.y | 0 };
+    const p = g && g.player;
+    return { x: p ? (p.x | 0) : 0, y: p ? (p.y | 0) : 0 };
+  }
+
+  /** 图块属性 `var_593(0, tile)`（字段 0：3 水 / 4 积雪 / 7 沙地 …） */
+  function tileAttr(g, tile) {
+    if (!g) return 0;
+    if (g.worldMap && Elona.WorldMap && Elona.WorldMap.attr) {
+      return Elona.WorldMap.attr(tile | 0, 0) | 0;
+    }
+    if (!g.map || !g.map.attr) return 0;
+    return g.map.attr(tile | 0, 0) | 0;
+  }
+
+  /**
+   * 312428-312463：一次世界地图移动需要的「旅行回合数」。
+   *   20 × 天气（3 雪 1.3 / 4 豪雨 1.6 / 2 雨或积雪地 2.2 / 1 以太风 0.5）
+   *   海域（地图 47）×2；`var_2406` = 有陆上/海上载具时的 500
+   *   ×100 / (100 + var_65(28) 七团附魔 + 旅行技能 + var_2406)
+   *   运输车（载具等级 2）在大路图块（33..56，除 44）上再 ×3/5。
+   * @returns {{turns:number, weather:number, tile:number, attr:number, vehicle:number, sea:boolean}}
+   */
+  function planTurns(g) {
+    const p = g && g.player;
+    const out = { turns: 1, weather: 0, tile: 0, attr: 0, vehicle: 0, sea: false };
+    if (!p) return out;
+    const w = V(g, 17);                       // var_65(17) 天候
+    const pos = travelPos(g);
+    const tile = cellTile(g, pos.x, pos.y);   // var_704(x, y, 0)
+    const attr = tileAttr(g, tile);
+    const veh = V(g, 667);                    // var_65(250+417) 陆上载具等级
+    const sea = V(g, 20) === 47;
+    let t = 20;                               // 312428
+    if (w === 3) t = idiv(t * 13, 10);        // 312429-312431 雪
+    if (w === 4) t = idiv(t * 16, 10);        // 312432-312434 豪雨
+    if (w === 2 || attr === 4) t = idiv(t * 22, 10);    // 312435-312437 雨 / 积雪
+    if (w === 1) t = idiv(t * 5, 10);         // 312438-312440 以太风
+    let bonus = 0;                            // var_2406
+    if (sea) {                                // 312441-312450
+      bonus = V(g, 694) > 0 ? 500 : 0;        // var_65(250+444) 海上载具
+      t *= 2;                                 // 大地图系数：海域 2
+    } else {
+      bonus = veh > 0 ? 500 : 0;              // 312451-312458 陆上载具
+    }
+    const skill = (p.skill ? (p.skill(182) | 0) : 0);   // var_82(182) 旅行
+    t = idiv(t * 100, 100 + V(g, 28) + skill + bonus);  // 312459
+    // 312460-312463：运输车（等级 2）走大路（33..56，除 44）×3/5
+    if (veh === 2 && tile >= 33 && tile < 57 && tile !== 44) t = idiv(t * 3, 5);
+    out.turns = Math.max(1, t);
+    out.weather = w; out.tile = tile; out.attr = attr; out.vehicle = veh; out.sea = sea;
+    return out;
+  }
+
+  /**
+   * 312467-312686：旅行途中**每一回合**的追加判定。
+   *   · 312477-312510：饱腹 <= 1600 且 rnd(10)==0 → 吃掉背包里的食物
+   *   · 312530-312586：积雪（天气 2 或积雪地块）且非魔导机车（等级 3）：
+   *       rnd(100)==0 → 回合 +10（浮游中排除）；rnd(1000)==0 → 回合 +50；
+   *       饱腹 <= 1200 且没有「饱食」buff → 抓雪吃（饱腹 +5000，冻伤）
+   *   · 312588-312636：沙地图块（属性 7）且非陆上战舰（等级 4）→ 日晒伤害
+   *   · 312637-312656：豪雨 rnd(100)==0 → 回合 +5（极光戒指 var_65(83) 免疫）
+   * @param {object} g
+   * @returns {{extra:number, messages:string[]}}
+   */
+  function travelTurnTick(g) {
+    const out = { extra: 0, messages: [] };
+    const p = g && g.player;
+    if (!p) return out;
+    const w = V(g, 17);
+    const pos = travelPos(g);
+    const tile = cellTile(g, pos.x, pos.y);
+    const attr = tileAttr(g, tile);
+    const veh = V(g, 667);
+    const sea = V(g, 20) === 47;
+    const aurora = V(g, 83) !== 0;            // 极光戒指的天气防护附魔
+    const floating = !!(Elona.Status && Elona.Status.cbit && Elona.Status.cbit(p, 5));
+    const canSlip = !floating || (p.get(262) | 0) > 0;   // cbit(5) 浮游时不再陷入雪中
+
+    // 312477-312510：太饿了，梦里（旅途中）把背包里的食物吃掉
+    if ((p.get(22) | 0) <= 1600 && R(g, 10) === 0) {
+      const inv = p.inv || [];
+      const idx = inv.findIndex((it) => it && (it.f[0] | 0) > 0
+        && Elona.ItemDB && Elona.ItemDB.ref(it.f[3] | 0, 5) === 91000);
+      if (idx >= 0) {
+        const it = inv[idx];
+        const nm = Elona.ItemDB ? Elona.ItemDB.name(it) : '食物';
+        it.f[0] = (it.f[0] | 0) - 1;
+        if ((it.f[0] | 0) <= 0) inv[idx] = null;
+        out.messages.push(`旅途中你吃掉了${nm}。`);
+        if ((p.get(446) | 0) < 12000) {
+          p.set(446, (p.get(446) | 0) + 2000);
+          out.messages.push('顺便把附带的饮料也喝了。');
+        }
+        Elona.Feat && Elona.Feat.applyWeight && Elona.Feat.applyWeight(p, g);
+      }
+    }
+
+    // 312530-312586：积雪
+    if (!sea && veh !== 3 && (w === 2 || attr === 4)) {
+      if (!aurora) {
+        if (canSlip && R(g, 100) === 0) { out.extra += 10; out.messages.push(' *ずぶっ* 你陷进了雪里。'); }
+        if (R(g, 1000) === 0) { out.extra += 50; out.messages.push('积雪拖慢了你的脚步。'); }
+      }
+      if ((p.get(22) | 0) <= 1200 && !(Elona.Status && Elona.Status.cbit && Elona.Status.cbit(p, 986))) {
+        out.messages.push('太饿了，你抓起积雪往嘴里塞。');
+        p.set(22, (p.get(22) | 0) + 5000);
+        if (Elona.Resist && Elona.Resist.dmgcon && g.dmgconTable) {
+          try { Elona.Resist.dmgcon(g, g.dmgconTable, p, 7, 1000); } catch (e) { /* 免疫时静默 */ }
+        }
+      }
+    }
+
+    // 312588-312636：沙地的日晒（陆上战舰免疫）
+    if (veh !== 4 && attr === 7) {
+      if (w === 0 && R(g, 20) === 0) {
+        const hour = V(g, 13);
+        if (hour > 7 && hour < 19) {
+          out.messages.push('热风夺走了你的体力……');
+          p.set(52, (p.get(52) | 0) - 30);
+          p.set(446, (p.get(446) | 0) - 3000);
+          const dmg = R(g, 10) + idiv(p.get(51) | 0, 20) + 1;
+          if (Elona.Battle && Elona.Battle.applyDamage) {
+            Elona.Battle.applyDamage(p, dmg, g, null, 0, 0);
+          }
+        }
+      }
+    }
+
+    // 312637-312656：豪雨
+    if (w === 4 && !aurora && canSlip && R(g, 100) === 0) {
+      out.extra += 5;
+      out.messages.push(' *ザブッ* 暴雨阻碍了你的脚步。');
+    }
+    return out;
+  }
+
   Elona.Travel = {
     TIER_NAMES,
     blockMove, worldStep, onEnterMap, cargoHurt, stairFall, tierName,
     cargoWeight, cargoLimit, totalHours, actionsp,
+    cellTile, tileAttr, planTurns, travelTurnTick,
   };
 })(window);
+

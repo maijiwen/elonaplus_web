@@ -269,6 +269,11 @@
       // 603113-603118：地图 54 的第 3 层每回合走 3000~9000 时间单位
       const special = (this.getV65(20) | 0) === 54 && (this.getV65(22) | 0) === 3;
       let units = special ? limit(base, 3000, 9000) : limit(base, 7, 21);
+      // 0-Z9g / 603060-603066 + 312688：大地图旅行的每一回合，行动计被钉死在
+      //   var_126(9)（`var_58(10,0) = var_126(9)` → var_2839 = 1），只走 7 秒；
+      //   另外 *label_2937 每回合 `var_65(14)++`（+1 分钟），折算成 67 秒。
+      //   'last' = 141 归零的那一回合，只走 7 秒（那一回合不再加分钟）。
+      if (this.travelTurn) units = (this.travelTurn === 'last') ? 7 : 67;
       // 603119-603122：地图 30 且天气为 1/2/4（雨雪豪雨）→ 每回合额外 3000
       if ((this.getV65(20) | 0) === 30) {
         const w = this.getV65(17) | 0;
@@ -4172,6 +4177,29 @@
         this.log('那里无法通行。');
         return false;
       }
+      // 0-Z9g / *label_2937（312425-312706）：大地图移动是一次「旅行」持续行动。
+      //   原版按方向键只是起一个 var_58(140) = 3 的行动，var_58(141) = 旅行回合数
+      //   （base 20，按天气 / 海域 / 旅行技能 / 载具 / 运输车修正），每回合只推进
+      //   时间（7 秒 + 1 分钟），跑完后下一次按键才真正踩到下一格。
+      //   这里把它折成一次按键：先把旅行回合全部走完，再结算这一格的移动。
+      if (Elona.Travel && Elona.Travel.planTurns) {
+        const plan = Elona.Travel.planTurns(this);
+        let left = plan.turns;
+        let guard = 0;
+        while (left-- > 0 && guard++ < 400) {
+          this.travelTurn = (left === 0) ? 'last' : 'full';
+          this.endTurn();
+          this.travelTurn = null;
+          // 旅行途中改了地图（归返 / 进入遭遇）或状态变化 → 中止这一格
+          if (this.state !== STATE.PLAY || this.worldMap !== w) return false;
+          const tick = Elona.Travel.travelTurnTick(this);
+          if (tick) {
+            for (const m of tick.messages) this.log(m);
+            if (tick.extra) left += tick.extra;
+          }
+        }
+        this.travelTurn = null;
+      }
       w.x = nx; w.y = ny;
       // 每日任务「在世界地图上走走」（312467）
       if (Elona.DailyQuest && Elona.DailyQuest.checkWorldMap) Elona.DailyQuest.checkWorldMap(this);
@@ -4190,6 +4218,9 @@
       }
       // 343594-343604：回避遇敌（var_65(250+375)）每走一格 −1，并按 ×4 英里提示
       this.tickEncounterCancel();
+      // 343920-343925 / 344029-344034：魔导机车（陆上载具等级 3）每走一格消耗
+      //   limit(最大MP/200, 1, 100)；MP <= -9999 时不再扣。
+      if (Elona.Vehicle && Elona.Vehicle.onWorldStep) Elona.Vehicle.onWorldStep(this);
       this.advanceClock();
       if (Elona.Quest) Elona.Quest.tick(this);
       // 378449-378451：海域跳帮成功 → 进入船内白刃战（地图 47 / 子图 701）
@@ -4223,6 +4254,18 @@
       if (!site && !town && Elona.Encounter && !this.encounterTrip) {
         const enc = Elona.Encounter.rollWorld(this);
         if (enc) this.startWorldEncounter(enc);
+      }
+      // 343831-343838：海域（地图 47）在豪雨 / 以太风中按 1/(10+海上载具等级*2)
+      //   触发「怒涛之海」——船体受损，状态归零则沉船（278166-278210）。
+      if ((this.getV65(20) | 0) === 47 && Elona.Vehicle) {
+        const wt = this.getV65(17) | 0;
+        if (wt === 4 || wt === 1) {
+          const lv = Elona.Vehicle.seaLevel(this) | 0;
+          if (this.rng.rnd(10 + lv * 2) === 0) {
+            const r = Elona.Vehicle.stormTick(this);
+            if (r && r.ok) this.log(r.message);
+          }
+        }
       }
       return true;
     }
@@ -8241,7 +8284,9 @@
       }
       // 0-R3 / 251443-252302：*label_2476 的每回合地图事件（源码 604168 处 gosub）。
       //   按地图 id / 深度分派（诺伊尔的守卫、地图 41 监狱、地图 81 跟踪者、地图 11 传令等）。
-      if (Elona.MapTurnEvent) Elona.MapTurnEvent.tick(this);
+      //   0-Z9g：大地图旅行时 this.map 还是出发城镇的地图，这些「地图事件」不该在
+      //   世界地图上按旅行回合触发 20 次，所以世界地图期间跳过。
+      if (!this.worldMap && Elona.MapTurnEvent) Elona.MapTurnEvent.tick(this);
       // 605294-605313：每回合的 feat 触发（药物成瘾 / 空间扭曲）
       this.tickFeatTurnEvents();
       // 时间推进（603094-603157）：每个行动约 7~21 时间单位，60 单位 = 1 分钟

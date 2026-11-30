@@ -17,6 +17,7 @@
   let grid = null;              // 通行网格（1 = 可走）
   let promise = null;
   let curWorld = 0;
+  let tileAttrs = null;         // 当前世界的图块属性表（0-Z9g：旅行判定要用）
 
   /**
    * A49：世界地图 id → 提取产物文件名，统一由 world_sites.worldMapFile 提供
@@ -48,6 +49,7 @@
         tileset = json.tileset | 0;
         cells = (json.cells || []).map((row) => row.map((c) => c.slice()));
         const attrs = (await Elona.Data.tileAttributes()).tilesets[String(tileset)] || {};
+        tileAttrs = attrs;
         grid = cells.map((row) => row.map((c) => {
           const a = attrs[String(c[0] | 0)] || [];
           return ((a[ATTR_WALK] | 0) & 4) ? 0 : 1;
@@ -116,11 +118,19 @@
     return row[x][0] | 0;
   }
 
+  /** 世界地图图块属性 `var_593(field, tile)`（0-Z9g） */
+  function attr(tileId, field) {
+    if (!tileAttrs) return 0;
+    const v = tileAttrs[String(tileId | 0)];
+    return v ? (v[field | 0] || 0) : 0;
+  }
+
   Elona.WorldMap = {
     load,
     walkable,
     turnCost,
     tileAt,
+    attr,
     /** A49：当前载入的世界 id（var_65(850)：4 北ティリス / 44 南 / 70 ロスト / 91 エーテル） */
     get world() { return curWorld; },
     get width() { return width; },

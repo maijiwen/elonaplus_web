@@ -368,6 +368,9 @@
    */
   function tick(g) {
     if (!g || !g.player || (g.player.get(0) | 0) !== 1) return null;
+    // 0-Z9g：世界地图的遇敌只在**移动**里掷（343587-343805 由 worldMove 调
+    //   rollWorld），不是每回合 tick。否则大地图旅行的每个回合都会刷怪。
+    if (g.worldMap) return null;
     if (g.questMap || g.dungeonDepth > 0) return null;   // 委托地图 / 地下城不判野外遭遇
     const rollRes = roll(g);
     if (!rollRes) return null;

@@ -360,6 +360,23 @@
   /** 渔船特权（278236）：海上等级 2（漁船）时渔获量翻倍 */
   function isFishingShip(g) { return seaLevel(g) === 2; }
 
+  /**
+   * 世界地图每走一格时载具的副作用（343920-343925 / 344029-344034）：
+   *   魔导机车（陆上载具等级 3）消耗 `limit(最大MP/200, 1, 100)` 点 MP，
+   *   但 MP <= -9999 时不再扣（当作魔力枯竭，机车仍能走）。
+   * @returns {number} 实际扣除的 MP（0 = 没扣）
+   */
+  function onWorldStep(g) {
+    const p = g && g.player;
+    if (!p) return 0;
+    if (landLevel(g) !== 3) return 0;
+    if ((p.get(55) | 0) <= -9999) return 0;
+    const maxMp = p.get(56) | 0;
+    const cost = Math.max(1, Math.min(100, Math.trunc(maxMp / 200)));
+    p.set(55, (p.get(55) | 0) - cost);
+    return cost;
+  }
+
   /** 载具一览（给 UI 用） */
   function list(g) {
     const out = [];
@@ -384,7 +401,7 @@
     landLevel, seaLevel, currentLand, currentSea, shipState, setShipState,
     maintenance, updateCurrent, landLevelOfItem,
     callLand, sail, damageShip, stormTick, seabirdEncounter, sharkEncounter, wetAll,
-    canTravel, isFishingShip, list,
+    canTravel, isFishingShip, list, onWorldStep,
     cargoLimit, syncCargoLimit, cargoWeight, overweightPenalty, discardLand,
     CARGO_BASE, CARGO_BONUS,
   };
