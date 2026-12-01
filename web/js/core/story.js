@@ -22,14 +22,18 @@
  *   var_65(20)      当前地图 id（本项目的约定，见 docs/01-dev-progress.md）
  *   var_65(22)      同一地点的子地图/楼层（原版 237233、237307）
  *   var_65(250 + n) 主任务状态与标记（n = 2 是主状态）
- *   var_132(col,id) 地图属性表 —— 原版运行时构建，见下方已知限制
+ *   var_132(col,id) 地图属性表 —— 原版运行时构建，见下方数据源说明
  *   var_58(f, i)    第 i 个角色的第 f 个字段
  *
- * 【已知限制（详见 docs/02-diff-report.md）】
- *   var_132 在原版是 `dim var_132, 40, 500`（23393）的运行时表，地图进入时才填充，
- *   项目没有静态数据源。本实现只对**城镇**给出 v132(16, id) = id
- *   （依据：mapfile() 11977-12110 中 vernis=5 / palmia=15 等，类型与地图 id 相同），
- *   其余返回 null → 依赖它的规则判定为「未知」而**不会触发**，并在诊断里计数。
+ * 【var_132 数据源 / 0-Z9q】
+ *   var_132 在原版是 `dim var_132, 40, 500`（23393）的运行时表。项目由
+ *   `core/sites.js::field/setField` 统一提供全部 40 列（合并 g.v132Fields 覆盖层、
+ *   旧 g.v132、动态地城、玩家地产、静态 site 表），随存档保存。
+ *   · 城镇的 var_132(16, id) = id（mapfile 11977-12110：vernis=5 / palmia=15）；
+ *   · col 29 节日标志由 festivalmap.js 按月份写入（245917/245933）；
+ *   · col 32 觉醒地城由 randdungeon.js 写入（359885-359918）。
+ *   本模块 makeCtx().v132(col,row) 已按任意列读取该表；仅当 Sites 模块未加载、
+ *   或该 (col,row) 无任何数据源且 Sites 不可用时返回 null（判为「未知」不触发）。
  */
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
@@ -110,13 +114,19 @@
         return v === undefined || v === null ? 0 : (v | 0);
       },
       v132(col, row) {
-        if ((col | 0) !== 16) return null;
-        // 城镇：id 就是 var_132(16) 的值
-        const t = townType(row);
-        if (t !== null) return t;
-        // 其他地图：查各站点数据表（等价 var_132(16, mapId)）
+        const c = col | 0, r = row | 0;
+        // 城镇：var_132(16, id) 的 id 就是类型（mapfile 11977-12110 的约定）
+        if (c === 16) {
+          const t = townType(r);
+          if (t !== null) return t;
+        }
+        // 0-Z9q：var_132 是 dim var_132,40,500 的**运行时表**（23393），
+        // 全部 40 列都由 Sites.field 统一提供（它合并了 g.v132Fields 覆盖层 /
+        // 旧 g.v132 / 动态地城 / 玩家地产 / 静态 site 表）。
+        // 此前这里硬编码只放行 col=16，导致 col 29（节日）/ col 32（觉醒地城）
+        // 的进图规则恒为 unknown 而永不触发。改为按任意列查同一张表。
         if (Elona.Sites && typeof Elona.Sites.field === 'function') {
-          const v = Elona.Sites.field(16, row | 0, g);
+          const v = Elona.Sites.field(c, r, g);
           return (v === undefined || v === null) ? null : (v | 0);
         }
         return null;

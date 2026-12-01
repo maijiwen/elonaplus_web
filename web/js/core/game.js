@@ -3392,6 +3392,30 @@
       this.log(`你回到了地下 ${depth} 层。`);
     }
 
+    /**
+     * 0-Z9q：地城每层 map_init 的非剧情副作用（start.hsp 246741-248481）。
+     *   247596-247607：`if ( var_132(32, var_65(20)) != 0 ) { evadd 61;
+     *                  var_132(32, var_65(20)) = 100 + 层数 - 层数/10*10 }`
+     *   col 32 是「觉醒地城」标志（RandDungeon.awakenOrb 写入站点表），
+     *   这里统一经 Sites.field 读取（含 g.v132Fields 覆盖层），使 Story.runMapEvents
+     *   的 247606 规则真正能触发，并按源码回写层环境码。
+     */
+    applyDungeonMapInit(mapId, depth) {
+        const S = Elona.Sites;
+        if (!S || !S.field) return { awakened: false };
+        const id = (mapId | 0) || (this.getV65(20) | 0);
+        const d = depth | 0;
+        if ((S.field(32, id, this) | 0) === 0) return { awakened: false };
+        // evadd 61：与 loadMap 的副作用一致，异步执行但不阻塞换图
+        if (Elona.Story && Elona.Story.runMapEvents) {
+            Elona.Story.runMapEvents(this).catch(() => { /* 副作用失败不阻塞进层 */ });
+        }
+        // 247607：层环境代码写回同一张运行时表（col 32 = 100 + 层数%10）
+        const code = 100 + (((d % 10) + 10) % 10);
+        if (S.setField) S.setField(32, id, code, this);
+        return { awakened: true, code, evadd: 61 };
+    }
+
     /** 进入/切换地下楼层（缓存已生成的地图） */
     async enterDungeon(depth, fromBelow, opts) {
       if (this.transitioning) return;
@@ -3416,6 +3440,7 @@
         let live = this.dungeonFloorLive && this.dungeonFloorLive[floorKey];
         if (live) {
           this.restoreDungeonFloorLive(live, depth, restoreOpts);
+          this.applyDungeonMapInit(siteId, depth);   // 0-Z9q：247596-247607
           return;
         }
         // 按需从存档槽位的分文件读取该楼层 JSON（仅当该层已落盘过）
@@ -3427,6 +3452,7 @@
             if (restored) {
               this.dungeonFloorLive[floorKey] = restored;
               this.restoreDungeonFloorLive(restored, depth, restoreOpts);
+              this.applyDungeonMapInit(siteId, depth);   // 0-Z9q
               return;
             }
           } catch (e) { /* 分文件读取失败时回退到正常生成 */ }
@@ -3437,6 +3463,7 @@
         if (customBottom && (depth | 0) === (this.dungeonMaxDepth | 0)) {
           await this.enterCustomDungeonFloor(customBottom, depth);
           this.stashDungeonFloorLive();
+          this.applyDungeonMapInit(siteId, depth);   // 0-Z9q
           return;
         }
         let f = this.dungeonFloors[depth];
@@ -3537,6 +3564,7 @@
         this.map.header[4] = f.down.y * 1000 + f.down.x;
         this.map.header[5] = f.up.y * 1000 + f.up.x;
         this.stashDungeonFloorLive();
+        this.applyDungeonMapInit(siteId, depth);   // 0-Z9q：247596-247607
         if (this.onMapChange) this.onMapChange(this.map);
         this.log(`你进入了地下 ${depth} 层。`);
         if (Elona.Quest) {

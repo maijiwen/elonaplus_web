@@ -1070,6 +1070,35 @@
   }
 
   /**
+   * 0-Z9p：物种 701「沉睡的巨人」每回合前置副作用（start.hsp 592374-592385，*label_4302）。
+   *   源码：
+   *     if ( var_58(27,c) == 701 ) {
+   *       if ( var_58(251,c) == 0 ) {
+   *         if ( rnd(2) == 0 ) { var_58(251,c) += 20 }               ← 1/2 睡 20 回合
+   *         else if ( findbuff(c,17) == -1 ) { addbuff c,17,20,10 }  ← 1/2 补 buff 17
+   *       }
+   *     }
+   *   该段**没有** `goto *label_4358`，只是副作用，不结束本回合，因此 npcTurn
+   *   不因它 return；结果挂在 c.__lastGiant 上供诊断/验证断言（不参与存档）。
+   */
+  function sleepingGiantAiPre(g, c) {
+    if (!g || !c) return null;
+    if ((c.get(27) | 0) !== 701) return null;
+    if ((c.get(251) | 0) !== 0) return null;             // 已睡着则本段整个跳过
+    const R = (n) => (g.rng ? g.rng.rnd(n) : 0);
+    if (R(2) === 0) {
+      c.set(251, (c.get(251) | 0) + 20);                 // 592377
+      return { slept: true, turns: 20 };
+    }
+    const S = Elona.Status;
+    if (S && S.findbuff && S.findbuff(c, 17) === -1 && S.addbuff) {
+      S.addbuff(g, c, 17, 20, 10, c);                    // 592381，自己给自己加
+      return { buffed: true, buff: 17 };
+    }
+    return null;
+  }
+
+  /**
    * 0-Z9o：主线剧情 BOSS 前置 AI 分支（源码 592386-592539）。
    *   · 物种 1017（虚伪的造物主）在 map 76 且阵营(58)==0：
    *     - story==865 且 (var1875==21 || HP<=maxHP/2) → var1875=22, snd 118, evadd 85, 结束回合
@@ -1205,6 +1234,11 @@
 
   function npcTurn(g, c) {
     if (!c || c.get(0) !== 1 || c.index === 0) return { acted: false };
+
+    // 0-Z9p：物种 701 沉睡的巨人（592374-592385）—— 纯副作用，不结束回合。
+    //   源码位置在 592386 的主线 BOSS 分支之前，故调用顺序保持一致。
+    const giantR = sleepingGiantAiPre(g, c);
+    if (giantR) c.__lastGiant = giantR;
 
     // 0-Z9o：主线剧情 BOSS 前置 AI 分支（592386-592539）
     const storyR = storyBossAiPre(g, c);
@@ -1805,6 +1839,7 @@
 
   Elona.AI = {
     adjacentCheck, npcTurn, runAll, childAiPre, findNearestHostile, castBranch,
+    sleepingGiantAiPre, storyBossAiPre,
     tryHealPotion, tryIdle, tryUseItem, findInvItem, sightRange, tryPetPickup,
     mercyCheck, mountSync, greetTalk, tamerIdle, TAMER_ABILITY, TAMER_SPECIES,
     isHostile, hostileTowards, stepToward, stepAway, randomStep, combatMove,
