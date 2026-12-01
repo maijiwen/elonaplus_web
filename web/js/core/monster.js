@@ -640,9 +640,12 @@
    * （`*label_2238` 219533 `repeat 245-57, 57` 的空槽查找即为此区间）。
    * 这里默认取 57 起的第一个空槽，避免占用玩家槽 0。
    */
-  function firstFreeSlot(g) {
-    for (let k = 57; k < 245; k++) if (!g.charas[k]) return k;
-    return g.charas.length;
+  function firstFreeSlot(g, strict) {
+    for (let k = 57; k < 245; k++) {
+      const c = g.charas[k];
+      if (!c || (typeof c.get === 'function' && (c.get(0) | 0) === 0)) return k;
+    }
+    return strict ? -1 : g.charas.length;
   }
   // var_550 标签表（*label_4270，587755 起）—— 索引 = monster.json 的 tagIdx
   const TAGS = { data: null };
@@ -784,17 +787,36 @@
      */
     create(g, speciesId, level, x, y, opt) {
       opt = opt || {};
-      const idx = opt.index !== undefined ? opt.index : firstFreeSlot(g);
+      const idx = opt.index !== undefined ? opt.index : firstFreeSlot(g, !!opt.strictSlot);
+      if (idx < 0) return null;
       const c = new Elona.Chara(idx);
       c.set(0, 1);
       const ctx = new Ctx(g, c);
       ctx.routines = CRA.data && CRA.data.routines;
       ctx.var60 = speciesId === 0 || speciesId === -1 || speciesId === undefined
         ? CharaFactory.pick(g, level, opt) : speciesId;
-      ctx.vars['var_640'] = level;
-      ctx.vars['var_641'] = opt.var641 || 0;
+      let effLevel = level | 0;
+      let effQ = opt.var641 || 0;
+      let isShade = false;
+      // 源码 *label_2238（219597-219609）：var_60 == 323（シェイド/阴影）时，
+      //   80% 概率（rnd(5) != 0）将等级乘 120/100、品质 >=4 压成 3，标记 var_1474 = 1，
+      //   再走 pick() 随机挑选一种怪物并把名字/图形强制覆写为「阴影 / 280」。
+      if (ctx.var60 === 323) {
+        const rnd = (n) => ((g && g.rng) ? g.rng.rnd(n) : (Elona.rng ? Elona.rng.rnd(n) : 0));
+        if (rnd(5) !== 0) {
+          effLevel = idiv(effLevel * 120, 100);
+          if (effQ >= 4) effQ = 3;
+          isShade = true;
+          const picked = CharaFactory.pick(g, effLevel, opt);
+          if (picked) ctx.var60 = picked;
+        }
+      }
+      ctx.vars['var_640'] = effLevel;
+      ctx.vars['var_641'] = effQ;
       ctx.vars['var_1023'] = opt.var1023 || 0;
       ctx.vars['var_1024'] = opt.var1024 || 0;
+      ctx.vars['var_1474'] = isShade ? 1 : 0;
+      ctx.vars['var_1475'] = opt.var1475 ? 1 : 0;
       ctx.vars['var_582'] = ctx.var60 + 1;
       // 选怪失败（*label_3105 无候选）→ 原版 characreate 走 `stat = 0` 分支，
       //   用临时槽 56 收尾并且不留下任何角色（192889-192906），这里等价地返回 null。
@@ -808,10 +830,15 @@
       // 其中再 gosub *label_3103/3104 完成种族/职业初始化，末尾 `gosub *label_2240` 完成后处理。
       runOps(ctx.routines && ctx.routines.main, ctx);
       if (!ctx.ranCreature) ctx.mark('creature-ops-not-run(var_60=' + ctx.var60 + ')');
+      // 源码 219653-219656：var_1474 == 1 时覆写名字为「阴影」与图形 280
+      if (isShade) {
+        c.name = '阴影';
+        c.set(7, 280);
+      }
       // *label_2240 末尾已把 HP/MP/SP 填满；若未跑到则补算（对应 label_2174 段）
       if (!c.get(STATUS_ATTR.HP_MAX)) statRecalc(ctx);
       c.hp = c.hpMax; c.mp = c.mpMax; c.sp = c.spMax;
-      c.level = c.get(STATUS_ATTR.LEVEL) || (level | 0);
+      c.level = c.get(STATUS_ATTR.LEVEL) || (effLevel | 0);
       if (Elona.Stats && Elona.Stats.expNeeded) c.set(36, Elona.Stats.expNeeded(c));   // *label_2151
       c.raceName = c.raceName || (rec.race || 'creature');
       // 0-X0：固定 NPC 的日文专名由 ops 的 `var_63(0) = "…"` 直接写进 c.name，

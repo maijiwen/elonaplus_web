@@ -1333,6 +1333,8 @@
       if (Elona.TurnGauge && Elona.TurnGauge.reset) Elona.TurnGauge.reset(this);
       // 离开当前持久图前暂存现场（NPC 57..244 + 地形修改 + MEF）
       this.stashPersistMapLive();
+      // 0-Z9o：*label_2459（236918-236942）—— 切换地图清理影分身并清零所有角色 cbit 1035
+      this.cleanupMapTempCharas();
       // 0-EA：离开自建建筑前先把地面物品收进 site.stock（原版 235253-235255 写 inv_*.s2）
       if (Elona.Property && Elona.Property.stashStock) Elona.Property.stashStock(this);
       const json = await Elona.Data.map(mapFile);
@@ -1756,25 +1758,67 @@
     }
 
     /**
-     * 0-DG：换图后把在场同伴放回角色池（原版同伴随身移动）。
-     * 0-HF / A323：换图同时执行 *label_2459 的 `var_58(166,cnt)=1`（236918-236921），
-     *   即「切换区域后重新获得一次复活额度」。读档不经过 *label_2459，
-     *   所以 restoreCharasFromSave 会传 skipReviveReset。
-     * 只是 Elona.Party.restore 的入口，便于各处统一调用。
+     * 0-Z9o：*label_2459（236918-236942）—— 切换地图清理影分身等临时召唤物并清零 cbit 1035。
+     *   · 源码 236922-236928：idx >= 16 且 !cbit(960) && cbit(1035) && cbit(992) → vanquish
+     *   · NPC 召唤的影分身带 cbit(964) && cbit(1035) 且不带 cbit(960)，同样随换图消失
+     *   · 源码 236942：对所有角色（含 PC/同伴）清零 cbit(1035)，允许新地图再次召唤
      */
+    cleanupMapTempCharas() {
+      const ST = Elona.Status;
+      const cbitOf = (ch, b) => (ST && ST.cbit ? (ST.cbit(ch, b) | 0) : 0);
+      const clearBit = (ch, b) => { if (ST && ST.cbitmod) ST.cbitmod(ch, b, 0); };
+      if (Array.isArray(this.charas)) {
+        for (let i = 0; i < this.charas.length; i++) {
+          const c = this.charas[i];
+          if (!c || typeof c.get !== 'function') continue;
+          const isTempClone = i >= 16 && cbitOf(c, 960) !== 1 && cbitOf(c, 1035) === 1
+            && (cbitOf(c, 992) === 1 || cbitOf(c, 964) === 1);
+          if (isTempClone) {
+            if (this.map && typeof this.map.cell === 'function') {
+              const cell = this.map.cell(c.x | 0, c.y | 0);
+              if (cell) cell[1] = 0;
+            }
+            c.set(0, 0);
+            this.charas[i] = null;
+            continue;
+          }
+          if (cbitOf(c, 1035) === 1) clearBit(c, 1035);
+        }
+      }
+      if (this.player) clearBit(this.player, 1035);
+      if (Array.isArray(this.party)) {
+        for (const m of this.party) if (m) clearBit(m, 1035);
+      }
+    }
+
     /** 换图时重置角色池：保留玩家与槽 16..39 的全局冒险者（原版 cdata 全图共享） */
     resetCharasForMap() {
+      if (Elona.Status && Elona.Status.cbitmod) {
+        if (this.player) Elona.Status.cbitmod(this.player, 1035, 0);
+        if (Array.isArray(this.party)) {
+          for (const m of this.party) if (m) Elona.Status.cbitmod(m, 1035, 0);
+        }
+      }
       const next = [this.player];
       if (Array.isArray(this.charas)) {
         for (let i = 16; i <= 39; i++) {
           const c = this.charas[i];
-          if (c && c.adventurer) next[i] = c;
+          if (c && c.adventurer) {
+            if (Elona.Status && Elona.Status.cbitmod) Elona.Status.cbitmod(c, 1035, 0);
+            next[i] = c;
+          }
         }
       }
       this.charas = next;
       return next;
     }
 
+    /**
+     * 0-DG：换图后把在场同伴放回角色池（原版同伴随身移动）。
+     * 0-HF / A323：换图同时执行 *label_2459 的 `var_58(166,cnt)=1`（236918-236921），
+     *   即「切换区域后重新获得一次复活额度」。读档不经过 *label_2459，
+     *   所以 restoreCharasFromSave 会传 skipReviveReset。
+     */
     restoreParty(opts) {
       if (!(opts && opts.skipReviveReset) && Elona.Companion
         && Elona.Companion.resetReviveFlags) {
@@ -3148,6 +3192,8 @@
       const key = this.persistMapKey(mapId, this.getV65(22) | 0);
       if (!key) return null;
       const partySet = new Set(this.party || []);
+      const ST = Elona.Status;
+      const cbitOf = (ch, b) => (ST && ST.cbit ? (ST.cbit(ch, b) | 0) : 0);
       const npcs = [null];
       for (let i = 57; i < (this.charas ? this.charas.length : 0); i++) {
         const c = this.charas[i];
@@ -3156,6 +3202,9 @@
         if (c === this.player || c.__ally || c.__pet || c.__necro || partySet.has(c)) continue;
         if (i >= 236 && i <= 240) continue; // 护送委托人随行，不留原地
         if (c.arenaAudience) continue;
+        // 0-Z9o：影分身/临时召唤不存入持久图，留存 NPC 离图时清零 cbit 1035
+        if (cbitOf(c, 960) !== 1 && cbitOf(c, 1035) === 1 && (cbitOf(c, 992) === 1 || cbitOf(c, 964) === 1)) continue;
+        if (cbitOf(c, 1035) === 1 && ST && ST.cbitmod) ST.cbitmod(c, 1035, 0);
         npcs[i] = c;
       }
       this.dungeonFloorLive[key] = {
@@ -3274,12 +3323,16 @@
       if (!key || !this.dungeonFloorLive || !this.map || !this.player) return;
       if ((this.dungeonDepth | 0) <= 0) return;      // 当前不在楼层里（例如刚回城）
       const partySet = new Set(this.party || []);
+      const ST = Elona.Status;
+      const cbitOf = (ch, b) => (ST && ST.cbit ? (ST.cbit(ch, b) | 0) : 0);
       const floorCharas = [null];
       for (let i = 1; i < (this.charas ? this.charas.length : 0); i++) {
         const c = this.charas[i];
         if (!c || typeof c.get !== 'function') continue;
         if ((c.get(0) | 0) !== 1) continue;
         if (c === this.player || c.__ally || c.__pet || c.__necro || partySet.has(c)) continue;
+        if (i >= 16 && cbitOf(c, 960) !== 1 && cbitOf(c, 1035) === 1 && (cbitOf(c, 992) === 1 || cbitOf(c, 964) === 1)) continue;
+        if (cbitOf(c, 1035) === 1 && ST && ST.cbitmod) ST.cbitmod(c, 1035, 0);
         floorCharas[i] = c;
       }
       this.dungeonFloorLive[key] = {
@@ -3353,6 +3406,7 @@
         if (this._floorKey && (this.dungeonDepth | 0) > 0 && this._floorKey !== floorKey) {
           this.stashDungeonFloorLive();
         }
+        this.cleanupMapTempCharas();
         this._floorKey = floorKey;
         const restoreOpts = {
           fromEntrance: !!(opts && opts.fromEntrance),
@@ -4085,6 +4139,7 @@
       const home = (Elona.Home && Elona.Home.inHome(this)) ? Elona.Home.site(this) : null;
       if (!town && !home) return false;
       this.stashPersistMapLive();
+      this.cleanupMapTempCharas();
       // A49：世界地图按 var_65(850) 切换（4 北ティリス / 44 南 / 70 ロスト / 91 エーテル）
       const wid = (home ? (home.world | 0) : 0) || (this.getV65(850) | 0) || 4;
       if (Elona.WorldMap) await Elona.WorldMap.load(wid);
@@ -4922,6 +4977,7 @@
       // 0-S0：野外（2 号）是非持久图，但**进来之前**那张图可能是持久城镇，
       //   要先按 `*label_2461` 把它的地面物品存进 mapGround，否则回城时找不到快照。
       this.stashPersistMapLive();
+      this.cleanupMapTempCharas();
       this.stashGroundItems();
       this.map = new Elona.GameMap(built.json, this.tileAttrs);
       this.mef = new Elona.Mef();

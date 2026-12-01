@@ -315,6 +315,11 @@
       const c = list[i];
       if (!c || (c.get(0) | 0) !== 1) continue;
       if (!cbitOf(c, CG_HOST)) continue;
+      // 332879-332882：cbit(1035)==1 且非 875..878 融合死灵时跳过（影分身等不能吃 743 前四项）
+      if ((cbitOf(c, 1035) | 0) === 1) {
+        const sp = c.get(27) | 0;
+        if (sp < 875 || sp > 878) continue;
+      }
       const d = Math.max(Math.abs((c.x | 0) - (p.x | 0)), Math.abs((c.y | 0) - (p.y | 0)));
       if (d > r) continue;
       if (Elona.Spell && Elona.Spell.fovLos && !Elona.Spell.fovLos(g, p.x, p.y, c.x, c.y)) continue;

@@ -654,8 +654,13 @@
     const dx = (c.x | 0) - (p.x | 0), dy = (c.y | 0) - (p.y | 0);
     const distP = Math.max(Math.abs(dx), Math.abs(dy));
 
-    // 592579-592591：失联（距离过远）→ 1/2 概率传送回主人身边
-    if (distP > 12 && R(2) === 0) {
+    // 592579-592591：使役死灵与主人失联（不在主人视野内）→ 1/2 概率直接回到主人身边。
+    //   前置与源码一致：非世界地图（var_126(6) != 1）、非竞技场（var_65(20) != 40）。
+    //   「失联」用「超出视界 / 无视线」表达（源码 synccheck(var_243,-1)==0）。
+    const inWorldMap = !!(g.map && g.map.header && (g.map.header[6] | 0) === 1);
+    const arena = (g.getV65 ? (g.getV65(20) | 0) : 0) === 40;
+    const outOfSight = distP > sightRange() || !hasLos(g, c, p);
+    if (!inWorldMap && !arena && outOfSight && R(2) === 0) {
       const spot = Elona.Necro ? Elona.Necro.nearSpot(g, p.x, p.y) : { x: p.x, y: p.y };
       const cell = (g.map && g.map.cell) ? g.map.cell(c.x | 0, c.y | 0) : null;
       if (cell) cell[1] = 0;
@@ -1064,8 +1069,146 @@
     return null;
   }
 
+  /**
+   * 0-Z9o：主线剧情 BOSS 前置 AI 分支（源码 592386-592539）。
+   *   · 物种 1017（虚伪的造物主）在 map 76 且阵营(58)==0：
+   *     - story==865 且 (var1875==21 || HP<=maxHP/2) → var1875=22, snd 118, evadd 85, 结束回合
+   *     - story==880/890 → healhp(maxHP/4), evadd 86, 结束回合
+   *   · 物种 934（混沌的超宠儿）在 map 76 且阵营(58)==0：
+   *     - story<760 → 按速度比与血量推进 var_65(250+366) 与 story 720→725 / 730→735 / 740→745 / 755 + evadd 78
+   *     - story>=845 → 结束回合
+   *   · 物种 628 在 map 76、阵营(58)==0、story>=760 → 结束回合
+   */
+  function storyBossAiPre(g, c) {
+    if (!g || !c) return null;
+    const sp = c.get(27) | 0;
+    if (sp !== 1017 && sp !== 934 && sp !== 628) return null;
+    if ((c.get(58) | 0) !== 0) return null;
+    const mapId = g.getV65 ? (g.getV65(20) | 0) : 0;
+    if (mapId !== 76) return null;
+    const story = g.getV65 ? (g.getV65(252) | 0) : 0;
+    const playSnd = (idx) => {
+      if (Elona.Audio && Elona.Audio.playIndex) {
+        try { Elona.Audio.playIndex(idx); } catch (e) { /* noop */ }
+      }
+    };
+    const evAdd = (id) => {
+      if (g.events && typeof g.events.add === 'function') g.events.add(id);
+    };
+    const heal = (amt) => {
+      if (Elona.Status && Elona.Status.healhp) Elona.Status.healhp(c, amt);
+      else {
+        const mx = c.get(51) | 0;
+        c.set(50, Math.min(mx, (c.get(50) | 0) + (amt | 0)));
+        if (typeof c.hp === 'number') c.hp = c.get(50) | 0;
+      }
+    };
+
+    if (sp === 1017) {
+      if (story === 865) {
+        if ((g.var1875 | 0) === 21 || (c.get(50) | 0) <= idiv(c.get(51) | 0, 2)) {
+          g.var1875 = 22;
+          playSnd(118);
+          evAdd(85);
+          return { acted: true, storyBoss: 1017, evadd: 85 };
+        }
+      }
+      if (story === 880 || story === 890) {
+        heal(idiv(c.get(51) | 0, 4));
+        evAdd(86);
+        return { acted: true, storyBoss: 1017, evadd: 86 };
+      }
+      return null;
+    }
+
+    if (sp === 934) {
+      if (story < 760) {
+        const pc = g.player;
+        const pcSpd = Math.max(1, (pc && pc.skill ? (pc.skill(18) | 0) : 1) || 1);
+        const cSpd = (c.skill ? (c.skill(18) | 0) : 1) || 1;
+        const spdRatio = Math.max(1, Math.min(10, idiv(cSpd, pcSpd)));
+        let v366 = (g.getV65 ? (g.getV65(250 + 366) | 0) : 0) + 1;
+        if (g.setV65) g.setV65(250 + 366, v366);
+        const rnd = (n) => (g.rng ? g.rng.rnd(n) : 0);
+        if (rnd(20) > 0) c.set(29, 0);
+        const hp = c.get(50) | 0;
+        const hpMax = c.get(51) | 0;
+        if (hp >= idiv(hpMax, 2) && rnd(spdRatio + 1) !== 0) {
+          return { acted: false, storyBoss: 934, skipped: true };
+        }
+        if (pc && Elona.Battle && Elona.Battle.dist(pc.x, pc.y, c.x, c.y) <= 1
+          && hp >= idiv(hpMax, 2) && rnd(spdRatio + 1) !== 0) {
+          return { acted: false, storyBoss: 934, skipped: true };
+        }
+        if (v366 < 70) {
+          v366 = 70;
+          if (g.setV65) g.setV65(250 + 366, v366);
+        }
+        if (story >= 730) c.set(268, 999);
+        if (story >= 745) {
+          // 592437-592487：`var_58(201)=0; var_2773=690`（待機），只在 v366 的
+          //   210/220/230/240/250 拍点播报「忘记了……」；250 之后 story 推进到 755 并 evadd 78。
+          c.set(201, 0);
+          const msgMap = {
+            210: `${c.name}忘记了为何而战。`,
+            220: `${c.name}忘记了如何行走。`,
+            230: `${c.name}忘记了如何呼吸。`,
+            240: `${c.name}忘记了斗争的本能。`,
+          };
+          if (msgMap[v366]) {
+            playSnd(116);
+            if (g.txtef) g.txtef(3);
+            if (g.log) g.log(msgMap[v366]);
+          }
+          if (v366 >= 250) {
+            if (g.setV65) g.setV65(250 + 366, 250);
+            playSnd(116);
+            if (g.txtef) g.txtef(3);
+            if (g.log) g.log(`${c.name}忘却了一切，完全停止了动作……。`);
+            if (g.setV65) g.setV65(252, 755);
+            evAdd(78);
+            return { acted: true, storyBoss: 934, evadd: 78, phase: 755 };
+          }
+          return { acted: false, storyBoss: 934, idle690: true };
+        }
+        if (story === 740 && (v366 >= 200 || hp < idiv(hpMax, 4))) {
+          heal(idiv(hpMax, 4));
+          if (g.setV65) { g.setV65(250 + 366, 200); g.setV65(252, 745); }
+          evAdd(78);
+          return { acted: true, storyBoss: 934, evadd: 78, phase: 745 };
+        }
+        if (story === 730 && (v366 >= 150 || hp < idiv(hpMax, 2))) {
+          heal(idiv(hpMax, 4));
+          if (g.setV65) { g.setV65(250 + 366, 150); g.setV65(252, 735); }
+          c.set(268, 999);
+          evAdd(78);
+          return { acted: true, storyBoss: 934, evadd: 78, phase: 735 };
+        }
+        if (story === 720 && (v366 >= 100 || hp < idiv(hpMax * 3, 4))) {
+          heal(idiv(hpMax, 4));
+          if (g.setV65) { g.setV65(250 + 366, 100); g.setV65(252, 725); }
+          evAdd(78);
+          return { acted: true, storyBoss: 934, evadd: 78, phase: 725 };
+        }
+      }
+      if (story >= 845) {
+        return { acted: false, storyBoss: 934, idleAfter845: true };
+      }
+      return null;
+    }
+
+    if (sp === 628 && story >= 760) {
+      return { acted: false, storyBoss: 628, idleAfter760: true };
+    }
+    return null;
+  }
+
   function npcTurn(g, c) {
     if (!c || c.get(0) !== 1 || c.index === 0) return { acted: false };
+
+    // 0-Z9o：主线剧情 BOSS 前置 AI 分支（592386-592539）
+    const storyR = storyBossAiPre(g, c);
+    if (storyR) return storyR;
 
     // 0-Z14：孩子行动前的走神/嗜睡判定（源码 594466-594520 的孩子分支）
     const childR = childAiPre(g, c);
@@ -1266,6 +1409,27 @@
       if (farTarget || farSelf) {
         const step = stepToward(g, c, pc);
         return { acted: !!step, moved: !!step, intercept: true, target, mercy, mounted };
+      }
+    }
+
+    // 0-Z9o / 595795-595810：物种 477（忍者首领『月影』）/ 529（阴影）在交战且
+    //   未带 cbit(1035)、HP 在 50%..90%、阵营(9)!=0、目标在视野内（dist<=sightRange 且 hasLos）
+    //   时触发 853 阴影跳行。
+    {
+      const sp = c.get(27) | 0;
+      if ((sp === 477 || sp === 529)
+        && (c.get(9) | 0) !== 0
+        && !(Elona.Status && Elona.Status.cbit && Elona.Status.cbit(c, 1035))
+        && Elona.Spell && Elona.Spell.cast) {
+        const hp = c.get(50) | 0;
+        const hpMax = c.get(51) | 0;
+        if (hp <= idiv(hpMax * 9, 10) && hp >= idiv(hpMax, 2)
+          && d <= sightRange() && hasLos(g, c, target)) {
+          const r = Elona.Spell.cast(g, c, 853, target);
+          if (r && r.implemented) {
+            return { acted: true, cast: true, ability: 853, target, result: r, mercy, mounted };
+          }
+        }
       }
     }
 

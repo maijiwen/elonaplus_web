@@ -1695,10 +1695,74 @@
     }
     return { implemented: true, shadow: true, x: c.x, y: c.y };
   };
-  // 853 阴影跳行：322089 起是「分出 25 个影分身（chroma 323）」的自伤式大招，
-  //   依赖 characreate 批量生成与 245 槽的有效位管理；目前按已登记差异（A46x）处理，
-  //   返回 nothing 而不是请求 —— 旧写法发的 'shadow' 请求没有消费方，属于死链。
-  T[853] = () => ({ implemented: true, nothing: true, reason: 'shadow-clone-unimplemented' });
+  /**
+   * 853 阴影跳行 —— 源码 322083-322136。
+   *   · HP < maxHP/2 或已带 cbit(1035)（本图已召唤/分身本身）→ 「什么也没有发生……」
+   *   · 消耗 maxHP/2，置位自身 cbit(1035)=1（切换地图后由 *label_2459 清零）
+   *   · 等级 = 隐蔽(157)，主角施放时上限为 var_65(189)*3/2
+   *   · 最多在 57..244 空槽生成 25 个物种 323（*label_2238 中 20% 阴影 / 80% 随机怪物+阴影外壳），
+   *     HP/maxHP = limit(half/25, 1, 2000)，置位 cbit 964（召唤物）与 cbit 1035（防再分裂）
+   *   · PC 召唤：置位 cbit 992（残缺死灵特性，可被 743 召集/ai 视野外传送，854/融合因 1035 跳过），关系 10/10
+   *   · NPC 召唤：继承施法者的外观 7 / 435 / 名字 / 阵营 9,69 / 锁定目标 29,201
+   */
+  T[853] = (g, c) => {
+    const hp = c.get(50) | 0;
+    const hpMax = c.get(51) | 0;
+    if (hp < idiv(hpMax, 2) || cbit(c, 1035)) {
+      say(g, '什么也没有发生……');
+      return { implemented: true, nothing: true };
+    }
+    const CF = Elona.CharaFactory;
+    if (!CF || !CF.create) {
+      say(g, '什么也没有发生……');
+      return { implemented: true, nothing: true, reason: 'no-charafactory' };
+    }
+    const half = idiv(hpMax, 2);
+    c.set(50, hp - half);
+    if (typeof c.hp === 'number') c.hp = c.get(50) | 0;
+    if (Elona.Audio && Elona.Audio.playIndex) { try { Elona.Audio.playIndex(65); } catch (e) { /* noop */ } }
+    let lv = c.skill ? (c.skill(157) | 0) : 0;
+    if ((c.index | 0) === 0) {
+      const cap = idiv((v65(g, 189) | 0) * 3, 2);
+      if (lv > cap) lv = cap;
+    }
+    setCbit(c, 1035, 1);
+    const cloneHp = limit(idiv(half, 25), 1, 2000);
+    const isPc = (c.index | 0) === 0;
+    let spawned = 0;
+    for (let i = 0; i < 25; i++) {
+      const m = CF.create(g, 323, Math.max(1, lv), c.x | 0, c.y | 0, {
+        var641: 2, var1023: lv, var1475: 1, strictSlot: true,
+      });
+      if (!m) break;
+      m.set(50, cloneHp);
+      m.set(51, cloneHp);
+      m.hp = cloneHp;
+      m.hpMax = cloneHp;
+      setCbit(m, 964, 1);
+      setCbit(m, 1035, 1);
+      if (isPc) {
+        setCbit(m, 992, 1);
+        m.__necro = true;
+        m.set(9, 10);
+        m.set(69, 10);
+        m.set(29, c.get(29) | 0);
+        m.set(201, c.get(201) | 0);
+      } else {
+        m.set(7, c.get(7) | 0);
+        m.set(435, c.get(435) | 0);
+        m.name = c.name;
+        m.set(9, c.get(9) | 0);
+        m.set(69, c.get(69) | 0);
+        m.set(29, c.get(29) | 0);
+        m.set(201, c.get(201) | 0);
+      }
+      spawned++;
+    }
+    if (g.syncCharaCells) g.syncCharaCells();
+    if (visible(g, c)) say(g, `${nm(c)}分出了影分身！`);
+    return { implemented: true, clones: spawned };
+  };
   T[855] = (g, c, t) => {                                   // 神填之杖 321386
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
     if (morale(c) < 100) return { implemented: true, nothing: true };
