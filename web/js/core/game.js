@@ -6992,7 +6992,14 @@
       this.throwFlyFx(r, r.itemId);
       // animeload（命中专例 87/10 等）→ 角色格上的动画
       for (const a of (r.anims || [])) this.playCharaAnim(a);
-      const nm = Elona.ItemDB ? Elona.ItemDB.name(r.itemId) : `#${r.itemId}`;
+      // 0-Z9r：源码 340855 用 `itemname(var_579,1)` 传的是**物品实例**，
+      // 已烹饪食物（f[26]>0）会显示料理名（乌冬面）。此前传数字 id 只得到原材料名（面粉）。
+      // throwState.item 就是投出的那件实例；回退到背包槽位，再退到 id 名。
+      const thrown = item || (this.player && this.player.inv
+        ? this.player.inv[idx] : null);
+      const nm = (thrown && Elona.ItemDB && Elona.ItemDB.instanceName)
+        ? Elona.ItemDB.instanceName(thrown)
+        : (Elona.ItemDB ? Elona.ItemDB.name(r.itemId) : `#${r.itemId}`);
       // 340846-340864：投掷「X は Y を投げた」/ 自泼「X は Y を浴びた」（var_2518）
       if (r.verb === 'pour') this.log(`你把 ${nm} 倒在了自己身上。`);
       else this.log(`你投出了 ${nm}${r.missed ? '（落点偏移）' : ''}。`);

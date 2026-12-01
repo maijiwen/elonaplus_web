@@ -551,8 +551,10 @@
           const tile = r.tile || (r.kind === 'ground' ? { x: r.x, y: r.y } : null);
           if (tile && game.map && game.map.inBounds(tile.x, tile.y)) {
             const res3 = game.throwAt(tile.x, tile.y);
+            // 0-Z9r：game.throwAt 内部已逐条 this.log(r.messages)，这里再 push
+            // 会让同一条落地文案出现两次（截图中 shatter 连出两行）。只保留
+            // throwAt 未输出的单条 message 兜底。
             if (res3 && res3.message) UI.pushMessage(res3.message);
-            for (const m of ((res3 && res3.messages) || [])) UI.pushMessage(m);
           } else {
             game.throwState = null;
             UI.pushMessage('那里无法投掷。');

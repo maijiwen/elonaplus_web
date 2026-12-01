@@ -87,12 +87,17 @@
   }
   function nm(c) { return (c && c.name) ? c.name : '对方'; }
 
-  /** 双语文案（jp/en）—— 与项目其余模块一致，运行时取 en，界面层可换 jp */
+  /**
+   * 双语文案（jp/en）—— 0-Z9r：数据表 throwhit.json 的 `jp` 槽实际存的是
+   * **中文本地化文案**（例如 shatter 的 jp = "它掉到地上摔碎了。"），
+   * `en` 槽才是英文原文。原 `text()` 默认 zh 却取了 `e.en`，导致界面出现英文。
+   * 与项目其余模块一致：默认中文取 `jp` 槽，显式 'en' 才取英文。
+   */
   function text(g, key, args) {
     const T = table();
     const e = (T && T.keyed && T.keyed[key]) || null;
     const lang = (g && g.lang) ? g.lang : 'zh';
-    let raw = e ? (lang === 'jp' ? e.jp : e.en) : key;
+    let raw = e ? (lang === 'en' ? e.en : e.jp) : key;
     return String(raw)
       .replace(/\{arg1\}/g, (args && args.arg1) || '')
       .replace(/\{arg2\}/g, (args && args.arg2) || '')
@@ -494,10 +499,13 @@
    *   587 溶けた / 1181 炸裂した / 1228 絶命した / 772 ぷちゅ /
    *   1072·1073·1081 べちゃ / 其余「砕けた」。
    */
+  // 0-Z9r：587/1181/1228 三条原先是「日文 / 英文」混排原文串，直接输出会在
+  // 中文界面冒出英文（与 shatter 同一问题）。改为中文。
+  // 772/1072/1073/1081 是纯拟声词，没有英文，保留原文本（既有测试与文案契约）。
   const GROUND_TEXT = {
-    587: 'それは地面に落ちて溶けた。/ It falls on the ground and melts.',
-    1181: 'それは地面に落ちて炸裂した。/ It falls on the ground and explodes.',
-    1228: 'それは地面に落ちて絶命した。/ It falls on the ground and died.',
+    587: '它落在地上溶化了。',
+    1181: '它落在地上炸裂了。',
+    1228: '它落在地上绝命了。',
     772: ' *ぷちゅ* ',
     1072: ' *べちゃ* ', 1073: ' *べちゃ* ', 1081: ' *べちゃ* ',
   };

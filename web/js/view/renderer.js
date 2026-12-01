@@ -74,6 +74,7 @@
       this.ctx = canvas.getContext('2d');
       this.ctx.imageSmoothingEnabled = false;
       this.backingScale = 1;
+      this.frame = 0;                 // 0-Z9u：drawMap 帧号（黑暗遮罩的帧组种子）
       this.sheets = {};   // tileset -> Image
       this.ui = null;     // interface.bmp（1440×800）
       this.uik = null;    // 0-DG：黑底透明版（图标切片用）
@@ -512,6 +513,7 @@
     drawMap(game) {
       this.beginFrame();
       this._maybeUserGraphics();
+      this.frame = ((this.frame | 0) + 1) | 0;   // 0-Z9u：帧号供 dark 遮罩取帧组种子
       const map = game.map, ctx = this.ctx;
       const sheet = this.sheets[map.tileset];
       if (!sheet) { this.drawHud(game); return; }
@@ -588,7 +590,11 @@
       }
       this.drawEffects(game, startX, startY);
       this.drawWeatherOverlay(game);      // 天气滤镜（雨/雪/以太风）
-      this.drawTorchLight(game, startX, startY);   // 0-FY：火把光照遮罩
+      // 0-Z9t/0-Z9u：昼夜色调（249342-249564）与黑暗遮罩（33039-35901），
+      // 两者都在天气之后、光斑/UI 之前叠加，顺序与源码的 map_prepareTile 一致。
+      this.drawDayNightTone(game);
+      this.drawDarkness(game);
+      this.drawTorchLight(game, startX, startY);   // 0-FY：火把光照遮罩（暖光）
       this.drawTargetOverlay(game, startX, startY);
       this.drawDesignCursor(game, startX, startY);
       this.drawDirArrows(game, startX, startY);
@@ -1458,6 +1464,51 @@
         }
         ctx.stroke();
       }
+    }
+
+    /**
+     * 0-Z9t：全图昼夜色调 —— *label_2468（start.hsp 249342-249564）。
+     * 原版按小时算 var_400 RGB 后以 `gmode 4 alpha 30` 半透明盖在整张地图上。
+     * 项目已有 ResidualMap.lighting() 计算（数据表 residual_map.json），
+     * 此前是死代码；这里把它的结果真正画出来。
+     */
+    drawDayNightTone(game) {
+      if (!game || !Elona.Light || !Elona.Light.tone) return;
+      const t = Elona.Light.tone(game);
+      if (!t) return;
+      const [r, g, b] = t.rgb;
+      if ((r | 0) === 0 && (g | 0) === 0 && (b | 0) === 0) return;  // 白天不遮
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, UI_W, UI_TOP);
+      ctx.clip();
+      ctx.fillStyle = `rgba(${r},${g},${b},${t.alpha})`;
+      ctx.fillRect(0, 0, UI_W, UI_TOP);
+      ctx.restore();
+    }
+
+    /**
+     * 0-Z9u：黑暗遮罩 —— 源码 33039-33050 / 35858-35901 的 var_828。
+     * alpha 越小越亮（看得越远）：夜晚变浓、白天变淡；火把点燃且在地城 -50；
+     * 可见格上的光源（火把 mef1 / 灯笼 mef19 等）按距离递减；下限 25。
+     * 这正是原版「晚上视野变小、拿火把/灯笼能改善」的机制（不是改 fov 半径）。
+     */
+    drawDarkness(game) {
+      if (!game || !Elona.Light || !Elona.Light.darkness) return;
+      // 夜晚的 rnd(10) 用帧组种子，**不碰 game.rng**（源码 cell_draw 是 randomize 重播种）
+      const roll = (Elona.Light.rollForFrame ? Elona.Light.rollForFrame(this.frame | 0) : 0);
+      const a = Elona.Light.darkness(game, { roll });
+      if (a === null) return;
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, UI_W, UI_TOP);
+      ctx.clip();
+      // gmode 6 alpha var_828：逐格画黑色，等价整块视口覆盖
+      ctx.fillStyle = `rgba(0,0,0,${(a / 255).toFixed(3)})`;
+      ctx.fillRect(0, 0, UI_W, UI_TOP);
+      ctx.restore();
     }
 
     /**
