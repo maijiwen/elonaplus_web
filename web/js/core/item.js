@@ -30,6 +30,7 @@
   // 0-DF：大件图标的 graphic 集合（高度 96），由 data/tables/item_icons.json 注入
   let ICON_TALL = null;
   let ICON_TALL_H = 96;
+  let ICON_OFFSET = null;      // var_598(4, graphic)：贴图向上偏移像素（0-Z9x）
   const idiv = (a, b) => (b === 0 ? 0 : ((a / b) | 0));   // HSP 整除（向零截断）
   const mod = (a, b) => (b === 0 ? 0 : (a % b));
   const limit = (v, a, b) => (v < a ? a : (v > b ? b : v));
@@ -1012,6 +1013,7 @@
     setIconTable(t) {
       ICON_TALL = new Set(((t && t.tall) || []).map((x) => x | 0));
       ICON_TALL_H = (t && (t.tallHeight | 0)) || 96;
+      ICON_OFFSET = (t && t.offsets) || null;
     },
     async loadIconTable() {
       if (ICON_TALL) return ICON_TALL;
@@ -1023,6 +1025,16 @@
       const g = gid | 0;
       if (ICON_TALL && ICON_TALL.has(g)) return ICON_TALL_H;
       return TILE;
+    },
+    /**
+     * 0-Z9x：物品贴图的向上偏移（`var_598(4, graphic)`，start.hsp 24961-25110）。
+     *   源码绘制是 `pos var_835, var_832 - var_598(4, g)`（33890），
+     *   所以 48 = 画在**上一格**：窗户 608/609/612/644/657（graphic 378/379/382/639/651）
+     *   就是这样贴到墙壁格上、与墙重叠显示的；22 是多数立体家具的常规抬高。
+     */
+    iconOffset(gid) {
+      if (!ICON_OFFSET) return 0;
+      return ICON_OFFSET[String(gid | 0)] | 0;
     },
 
     /**

@@ -32,9 +32,12 @@
     if (!map) return false;
     if (map._fovReady) return true;
     const MT = Elona.MapTileset;
-    const fog = MT ? MT.fogTile(g) : 531;
+    // 越界格/兜底用 `var_812` 本身（33080/33643 的 `var_838 = var_812`），即 base，
+    // 不取变体；变体只在 initFog 里逐格生成。
+    const spec = MT && MT.fogSpec ? MT.fogSpec(g) : null;
+    const fog = spec ? spec[0] : (MT ? MT.fogTile(g) : 531);
     const open = MT ? MT.isOpen(g) : false;
-    map.initFog(fog, open);
+    map.initFog(fog, open, spec, g && g.rng);
     return true;
   }
 
@@ -126,7 +129,8 @@
     const map = g && g.map;
     if (!map) return false;
     const MT = Elona.MapTileset;
-    const fog = MT ? MT.fogTile(g) : 531;
+    const spec = MT && MT.fogSpec ? MT.fogSpec(g) : null;
+    const fog = spec ? spec[0] : (MT ? MT.fogTile(g) : 531);
     const open = MT ? MT.isOpen(g) : false;
     const saved = [];
     for (let y = 0; y < map.height; y++) {
@@ -135,7 +139,7 @@
       for (let x = 0; x < map.width; x++) line.push(row[x][2] === undefined ? 0 : (row[x][2] | 0));
       saved.push(line);
     }
-    map.initFog(fog, open);
+    map.initFog(fog, open, spec, g && g.rng);
     // 整图揭示的地图：initFog 已经把 seen 全部置 1，不需要再判断记忆图块
     if (open) return true;
     for (let y = 0; y < map.height; y++) {

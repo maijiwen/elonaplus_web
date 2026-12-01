@@ -131,42 +131,39 @@
     return mef;
   }
 
-  /**
-   * 夜晚 `rnd(10)` 的取值 —— 复刻 33031-33047 的写法：
-   * `var_825 = var_255 / 5` 变化时 `randomize var_825`，所以**同一帧组（5 帧）内取值恒定**，
-   * 并且它是重新播种，不消耗游戏主随机流。这里用同一 seed 的确定性哈希达到同样效果，
-   * 绝不能在渲染里调 g.rng.rnd()（那会打乱战斗/掉落等玩法的随机序列）。
-   */
-  function rollForFrame(frame) {
-    const seed = Math.floor((frame | 0) / 5);
-    let x = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-    x ^= x >>> 13;
-    return ((x >>> 0) % 10) | 0;
-  }
+  /* 33046-33051 的 `var_829`（夜 rnd(10) / 昼 -15）只用于 33104 玩家脚下的火把光晕
+   * （`gmode 5 ..., 50 + var_829`），与 var_828 无关。网页版把火把光晕做成静态径向
+   * 渐变（renderer.drawTorchLight），不复刻这 ±9 的逐帧抖动，避免画面闪烁。 */
 
   /**
    * 黑暗遮罩 alpha（var_828）。返回 0..255，越小越亮。
+   *
+   * 【源码口径】start.hsp 里 `var_828` 只有三处来源（grep 全部 7 处引用）：
+   *   33039 `var_828 = var_65(89)`（画面亮度选项，默认 70，读档迁移时 90）
+   *   33043 火把点燃 + 地城 kind 20..27 时 `-= 50`
+   *   35809 可见格的光源按距离递减（见下）
+   *   35858 下限 25
+   * **没有昼夜项**：33046-33051 的 `var_829`（夜里 rnd(10)、白天 -15）只用于
+   * 33104/33122 玩家脚下那圈火把光晕（`gmode 5 ..., 50 + var_829`），
+   * 与 var_828 无关。此前把 var_829 混进 var_828，导致整屏明暗每 5 帧跳一次
+   * （0-Z9x 已修正）。
+   *
    * @param {object} g
-   * @param {object} opts { px, py, roll } —— roll 是当晚的 rnd(10) 结果；
-   *        渲染层传 rollForFrame(frame)，测试可显式传值。
+   * @param {object} opts { px, py } 玩家坐标（默认取 g.player）
    */
   function darkness(g, opts) {
     if (!g || !g.player) return null;
     const o = opts || {};
     const px = o.px !== undefined ? (o.px | 0) : (g.player.x | 0);
     const py = o.py !== undefined ? (o.py | 0) : (g.player.y | 0);
-    const roll = o.roll !== undefined ? limit(o.roll | 0, 0, 9) : rollForFrame(0);
     let a = V(g, 89) || DEFAULT_BRIGHT;
     // 33041-33044：火把点燃 + 地城(kind 20..27) -50
     if (V(g, 37) === 1) {
       const h = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
       if (h >= 20 && h <= 27) a -= 50;
     }
+    // 35807：光源只在夜里（hour>17|<6）或 `var_595(6,id)` 为真时生效
     const night = isNight(g);
-    // 33046-33051：白天 -15，夜晚 rnd(10)
-    if (night) a += roll;
-    else a -= 15;
-
     // 35805-35815：可见格光源按距离递减 var_828
     const R = 6;
     const map = g.map;
@@ -188,6 +185,6 @@
 
   Elona.Light = {
     DEFAULT_BRIGHT, DARK_FLOOR, MEF_ALPHA, LIGHT_MEF,
-    isNight, tone, lightAt, lightMefOf, darkness, rollForFrame,
+    isNight, tone, lightAt, lightMefOf, darkness,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

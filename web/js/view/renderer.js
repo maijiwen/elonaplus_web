@@ -661,7 +661,11 @@
         const sx = (gid % COLS) * TILE, sy = Math.floor(gid / COLS) * TILE;
         if (sx + TILE > this.itemSheet.width || sy + ih > this.itemSheet.height) continue;
         const dx = vx * TILE;
-        const dy = vy * TILE + TILE - ih;      // 底对齐格底
+        // 0-Z9x：`pos var_835, var_832 - var_598(4, g)`（33890）。
+        //   窗户类（graphic 378/379/382/639/651）offset=48 → 贴图落在**上一格**，
+        //   与墙壁格重叠显示；物品本身仍在这一格（光晕/触发/拾取都在这一格）。
+        const iyoff = (Elona.ItemDB.iconOffset ? Elona.ItemDB.iconOffset(gid) : 0) | 0;
+        const dy = vy * TILE + TILE - ih - iyoff;      // 底对齐格底，再按 var_598(4) 上移
         ctx.drawImage(this.itemSheet, sx, sy, TILE, ih, dx, dy, TILE, ih);
         // 0-Z97：标本先把怪物贴图叠进箱内，再把箱体图标盖回去（源码 33822-33977）
         if ((gid | 0) === 531 && (it.f[22] | 0) > 0) {
@@ -724,11 +728,16 @@
       const night = L.isNight ? L.isNight(game) : true;
       const ctx = this.ctx;
       const frame = this.frame | 0;
-      // 抖动值：同一帧组内稳定（原版是 randomize 重播种，不消耗主随机流）
+      // 抖动值：同一帧组内稳定（原版是 `randomize var_255/5` 重播种，不消耗主随机流）。
+      //   **必须取无符号**：`x ^ (x>>>13)` 在 JS 里会得到有符号 int32，
+      //   负值再做 % 会得到负数，alpha 就会跌到 base-fv（火把甚至跌到 0）——
+      //   表现为光源疯狂闪烁（0-Z9x 已修）。
       const jitter = (k, mod) => {
+        const m = mod | 0;
+        if (m <= 0) return 0;
         let x = Math.imul((frame >> 3) + k * 2654435761, 2246822519) >>> 0;
         x ^= x >>> 13;
-        return (mod | 0) > 0 ? (x % (mod | 0)) : 0;
+        return (x >>> 0) % m;
       };
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';      // gmode 5 = 加算合成
@@ -1566,16 +1575,15 @@
     }
 
     /**
-     * 0-Z9u：黑暗遮罩 —— 源码 33039-33050 / 35858-35901 的 var_828。
-     * alpha 越小越亮（看得越远）：夜晚变浓、白天变淡；火把点燃且在地城 -50；
-     * 可见格上的光源（火把 mef1 / 灯笼 mef19 等）按距离递减；下限 25。
-     * 这正是原版「晚上视野变小、拿火把/灯笼能改善」的机制（不是改 fov 半径）。
+     * 0-Z9u：黑暗遮罩 —— 源码 33039 / 35858 / 35901 的 var_828。
+     * alpha 越小越亮：`var_65(89)`（画面亮度选项，默认 70）；
+     * 火把点燃且在 地城 kind20..27 时 -50；可见格上的光源按距离递减；下限 25。
+     * 注意 `var_828` **没有昼夜项** —— 33046 的 `var_829` 只喂 33104 玩家脚下的火把光晕，
+     * 见 drawTorchLight；此前误把它加进来会导致整屏每 5 帧跳一次（0-Z9x 已修）。
      */
     drawDarkness(game) {
       if (!game || !Elona.Light || !Elona.Light.darkness) return;
-      // 夜晚的 rnd(10) 用帧组种子，**不碰 game.rng**（源码 cell_draw 是 randomize 重播种）
-      const roll = (Elona.Light.rollForFrame ? Elona.Light.rollForFrame(this.frame | 0) : 0);
-      const a = Elona.Light.darkness(game, { roll });
+      const a = Elona.Light.darkness(game);
       if (a === null) return;
       const ctx = this.ctx;
       ctx.save();

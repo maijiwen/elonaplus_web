@@ -163,6 +163,16 @@
   }
 
   /**
+   * var_812 的三元组 [base, range, div]（228466 的逐格取法）。
+   * 与 fogTile 的区别：这里**不掷骰**，交给 GameMap.initFog 逐格取变体。
+   */
+  function fogSpec(g) {
+    const t = mapType(g);
+    const spec = FOG[t] || [531, 1, 1];
+    return [spec[0] | 0, Math.max(1, spec[1] | 0), Math.max(1, spec[2] | 0)];
+  }
+
+  /**
    * 判断一个记忆图块值是否属于本图的「雾图块」变体。
    *   var_812 在部分地图会随机取变体（如地图类型 1 取 396..399），
    *   读档重建 seen 时不能只比较 fogTile() 当时的某一个具体值。
@@ -175,6 +185,6 @@
     return t >= base && t < base + range;
   }
 
-  Elona.MapTileset = { mapType, kindOf, isOpen, hiddenGround, fogTile, isFog, FOG, HIDDEN };
+  Elona.MapTileset = { mapType, kindOf, isOpen, hiddenGround, fogTile, fogSpec, isFog, FOG, HIDDEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = Elona.MapTileset;
 })(typeof window !== 'undefined' ? window : global);

@@ -61,24 +61,42 @@
 
     // ==================== 迷雾 / 视野（0-DW） ====================
     /**
-     * 初始化迷雾 —— 对应原版 map_setfog（228461-228521）。
-     *   · 所有格子的记忆图块（var_704(x,y,2)）先写 fogTile（var_812）
+     * 初始化迷雾 —— 对应原版 map_setfog（228461-228469）。
+     *   · 所有格子的记忆图块（var_704(x,y,2)）先写雾图块 `var_812`
      *   · open 地图（城镇/野外/自家…）再把记忆图块写成真实图块，等于「全图已探索」
-     * @param {number} fogTile var_812
+     *
+     * 【变体】228466 的写法是**逐格**取值：
+     *     `var_704(x, y, 2) = var_812 + (rnd(var_812(2)) == 0) * rnd(var_812(1))`
+     *   大多数地图 `var_812` 是标量（227428 复位成 `531, 1, 1`，各分支只写元素 0），
+     *   即 range=1/div=1 → 不产生变体；地图类型 1（227646-227648）是 `396, 4, 2`，
+     *   于是 50% 的格子取 396+rnd(4) = 396..399，未探索区呈现随机混合的雾。
+     *
+     * @param {number} fogTile var_812（基准值）
      * @param {boolean} open 是否整图揭示
+     * @param {number[]} [spec] [base, range, div]；缺省等于 [fogTile, 1, 1]
+     * @param {object} [rng] 随机源（建议 g.rng，与原版共用同一条随机流）
      */
-    initFog(fogTile, open) {
+    initFog(fogTile, open, spec, rng) {
       const n = this.width * this.height;
       this.fogTile = fogTile | 0;
       this.open = !!open;
       this.seen = new Uint8Array(n);
       this.vis = new Uint8Array(n);
+      const base = spec ? (spec[0] | 0) : this.fogTile;
+      const range = spec ? Math.max(1, spec[1] | 0) : 1;
+      const div = spec ? Math.max(1, spec[2] | 0) : 1;
+      const R = rng && typeof rng.rnd === 'function' ? rng : null;
+      // range<=1 时源码的 rnd(1) 恒为 0，不必消耗随机数
+      const rollFog = () => {
+        if (range <= 1 || !R) return base;
+        return (R.rnd(div) === 0) ? base + R.rnd(range) : base;
+      };
       for (let y = 0; y < this.height; y++) {
         const row = this.cells[y];
         for (let x = 0; x < this.width; x++) {
           const c = row[x];
-          // 原版：记忆图块 = var_812；open 地图随后 = 真实图块
-          if (c[2] !== undefined) c[2] = this.open ? (c[0] | 0) : this.fogTile;
+          // 原版：记忆图块 = var_812(+变体)；open 地图随后 = 真实图块
+          if (c[2] !== undefined) c[2] = this.open ? (c[0] | 0) : rollFog();
           if (this.open) this.seen[y * this.width + x] = 1;
         }
       }
