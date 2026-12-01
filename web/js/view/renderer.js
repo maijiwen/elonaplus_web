@@ -573,16 +573,15 @@
               ctx.globalAlpha = 1;
             }
           }
-          // 0-DW：已探索但不在视野内 → 压暗（原版记忆图块本身偏暗，网页版再叠一层）
-          if (!visible) {
-            ctx.fillStyle = 'rgba(0,0,0,0.45)';
-            ctx.fillRect(dx, dy, TILE, TILE);
-          }
+          // 0-Z9w：已探索但不在视野内 → 压暗，改由 drawFogShade 在物品/角色之后统一叠，
+          //   否则后画的地面物品不会被压暗（原版靠整幅遮罩，物品自然一起变暗）。
         }
       }
       this.drawGroundItems(game, startX, startY);
+      this.drawLightGlows(game, startX, startY);   // 0-Z9w：光源光晕（地图层，在角色之下）
       this.drawMefs(game, startX, startY);
       this.drawCharas(game, startX, startY);
+      this.drawFogShade(game, startX, startY);     // 0-Z9w：视野外已探索区域压暗
       // 玩家不一定在正中（装修时光标居中），按实际相对位置画
       this.drawPlayer(game, game.player.x - startX, game.player.y - startY);
       if (Elona.Hud && Elona.Hud.drawCharaBars) {
@@ -637,8 +636,12 @@
         const x = it.f[5] | 0, y = it.f[6] | 0;
         const vx = x - startX, vy = y - startY;
         if (vx < 0 || vy < -1 || vx >= this.viewW || vy >= this.viewH + 1) continue;
-        // 0-DW：视野外的地面物品不画（原版 var_704(x,y,5) 只在可见时同步）
-        if (game.map && game.map.isVisible && !game.map.isVisible(x, y)) continue;
+        // 0-Z9w：视野外**已探索**的地面物品仍然要画（记忆里有），只是随后被
+        //   drawFogShade 压暗；未探索的格子才完全不画。原版物品层同样取自记忆。
+        if (game.map && game.map.isVisible && !game.map.isVisible(x, y)) {
+          const seen = game.map.isSeen ? game.map.isSeen(x, y) : false;
+          if (!seen) continue;
+        }
         // 同格站着角色时**照常绘制**：原版的物品层（map 对象 kind==0）先画，
         //   角色层随后叠上去；角色贴图的黑色背景已抠成透明，因此物品未与角色
         //   重叠的部分会露出来，只有重叠部分被角色挡住（用户要求的表现）。
@@ -678,6 +681,80 @@
           ctx.restore();
         }
       }
+    }
+
+    /**
+     * 0-Z9w：视野外「已探索」区域的压暗 —— 对应原版 `var_105(x,y) != var_104`。
+     *   原版把记忆图块画完后靠整幅 `gmode 6 alpha var_828` 遮罩压暗；网页版按格叠
+     *   半透明黑，好处是同格的地面物品也会一起变暗（原版同样一起变暗）。
+     *   未探索的格子不压（渲染时已整格换成雾图块）。
+     */
+    drawFogShade(game, startX, startY) {
+      const map = game && game.map;
+      if (!map || !map.isVisible) return;
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      for (let vy = 0; vy < this.viewH; vy++) {
+        for (let vx = 0; vx < this.viewW; vx++) {
+          const mx = startX + vx, my = startY + vy;
+          if (mx < 0 || my < 0 || mx >= map.width || my >= map.height) continue;
+          if (map.isVisible(mx, my)) continue;
+          if (map.isSeen && !map.isSeen(mx, my)) continue;
+          ctx.fillRect(vx * TILE, vy * TILE, TILE, TILE);
+        }
+      }
+      ctx.restore();
+    }
+
+    /**
+     * 0-Z9w：光源/发光物品的光晕 —— 源码 35805-35815。
+     *   `pos var_835, var_832 - var_595(3, id)`
+     *   `gmode 5, 48, 48, var_595(2, id) + rnd(var_595(5, id) + 1)`
+     *   `gcopy 3, 192 + var_595(0, id) * 48 + rnd(var_595(1, id) + 1) * 48, 704`
+     * 缓冲 3 = interface.bmp；光晕精灵在 y=704、x=192+idx*48（已逐格取样核对）。
+     * 只在当前可见格绘制（`var_105 == var_104`），且白天只画 always 的光源。
+     */
+    drawLightGlows(game, startX, startY) {
+      const ui = this.ui;
+      const items = game && game.groundItems;
+      const L = Elona.Light;
+      if (!ui || !items || !L || !L.LIGHT_MEF || !L.lightMefOf) return;
+      const map = game.map;
+      const night = L.isNight ? L.isNight(game) : true;
+      const ctx = this.ctx;
+      const frame = this.frame | 0;
+      // 抖动值：同一帧组内稳定（原版是 randomize 重播种，不消耗主随机流）
+      const jitter = (k, mod) => {
+        let x = Math.imul((frame >> 3) + k * 2654435761, 2246822519) >>> 0;
+        x ^= x >>> 13;
+        return (mod | 0) > 0 ? (x % (mod | 0)) : 0;
+      };
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';      // gmode 5 = 加算合成
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it || (it.f[0] | 0) <= 0) continue;
+        const mef = L.lightMefOf(it.id);
+        const info = mef ? L.LIGHT_MEF[mef] : null;
+        if (!info || info.sprite === undefined) continue;
+        // 35807：白天只画 always 的光源（窗/街灯等只在夜里发光）
+        if (!night && !info.always) continue;
+        const x = it.f[5] | 0, y = it.f[6] | 0;
+        if (map && map.isVisible && !map.isVisible(x, y)) continue;   // 35808
+        const vx = x - startX, vy = y - startY;
+        if (vx < 0 || vy < 1 || vx >= this.viewW || vy >= this.viewH + 1) continue;
+        const fr = jitter(i, (info.frames | 0) + 1);                 // rnd(帧数+1)
+        const sx = 192 + (info.sprite | 0) * TILE + fr * TILE;
+        const sy = 704;
+        if (sx + TILE > ui.width || sy + TILE > ui.height) continue;
+        const a = (info.alpha | 0) + jitter(i + 977, (info.fv | 0) + 1);
+        ctx.globalAlpha = Math.max(0, Math.min(255, a)) / 255;
+        ctx.drawImage(ui, sx, sy, TILE, TILE,
+          vx * TILE, vy * TILE - (info.yoff | 0), TILE, TILE);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
     /**

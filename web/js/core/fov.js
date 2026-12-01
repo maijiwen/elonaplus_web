@@ -46,13 +46,15 @@
     return false;
   }
 
-  /** 整图设为可见（open 地图 / map 40） */
-  function revealAllVisible(map) {
+  /**
+   * 整图「已探索」（open 地图）—— 只写记忆，不动当前可见。
+   *   245630-245640 在 map_setfog 之后只改 `var_704(x,y,2)`（记忆图块），
+   *   从未写 `var_105`（当前光照/可见）。所以城镇是「地形全记得」，
+   *   但**仍然有视野**：视野外要压暗、且看不到 NPC。
+   */
+  function revealAllSeen(map) {
     const n = map.width * map.height;
-    for (let i = 0; i < n; i++) {
-      map.vis[i] = 1;
-      map.seen[i] = 1;
-    }
+    for (let i = 0; i < n; i++) map.seen[i] = 1;
     for (let y = 0; y < map.height; y++) {
       const row = map.cells[y];
       for (let x = 0; x < map.width; x++) {
@@ -69,13 +71,12 @@
     if (!map || !p) return;
     if (!ensureInit(g)) return;
 
-    // 245630：这些地图整图可见（城镇 / 野外 / 自家…），只算一次
-    if (map.open || (g.getV65 && (g.getV65(20) | 0) === 40)) {
-      if (!map._allVisible) {
-        revealAllVisible(map);
-        map._allVisible = true;
-      }
-      return;
+    const mapId = (g.getV65 ? (g.getV65(20) | 0) : 0);
+    // 245630：这些地图「记忆」全开（城镇 / 野外 / 自家…），只执行一次。
+    //   注意它只写记忆图块，**不影响当前可见**（见 revealAllSeen 注释）。
+    if ((map.open || mapId === 40) && !map._allRevealed) {
+      revealAllSeen(map);
+      map._allRevealed = true;
     }
 
     map.vis.fill(0);
@@ -87,6 +88,7 @@
     if (isBlind(p)) return;                    // 失明：只显示自身格
 
     const los = Elona.Spell && Elona.Spell.fovLos;
+    const noLos = mapId === 40;                // 210955：map 40 直接 goto 可见分支
     const r2 = (RADIUS + 1) * (RADIUS + 1);    // dist < 8
     for (let dy = -RADIUS; dy <= RADIUS; dy++) {
       const y = py + dy;
@@ -97,7 +99,7 @@
         const x = px + dx;
         if (x < 0 || x >= map.width) continue;
         // 视线（fov_los）：相邻格恒可见；var_65(173)==10 时全部放行
-        if (los && !los(g, px, py, x, y)) continue;
+        if (!noLos && los && !los(g, px, py, x, y)) continue;
         map.setVisible(x, y);
       }
     }
@@ -150,6 +152,7 @@
     return true;
   }
 
-  Elona.Fov = { RADIUS, compute, ensureInit, reveal, restoreFromSave, isBlind };
+  Elona.Fov = { RADIUS, compute, ensureInit, reveal, restoreFromSave, isBlind,
+    revealAllSeen };
   if (typeof module !== 'undefined' && module.exports) module.exports = Elona.Fov;
 })(typeof window !== 'undefined' ? window : global);

@@ -520,13 +520,25 @@
       if (g && g.map && typeof g.map.isVisible === 'function') visible = !!g.map.isVisible(x, y);
     } catch (e) { /* noop */ }
     if (visible) {
-      // 1181 / 1228 在源码里不播「砕けた」，而是各自的专文；587 是「溶けた」。
-      out.shatter = true;
-      out.messages.push(GROUND_TEXT[id] || text(g, 'shatter'));
-      // 341852 snd 47（crush2）—— 只属于走到 341846 的**普通物品**。
-      //   587/772/1072/1073/1081/1181/1228 在 341266-341384 各有专文并直接
-      //   `goto *label_4358`，不会落到这里，所以不播。
-      if (!GROUND_TEXT[id]) snd(out, 47);
+      // 0-Z9w：**只有液体（药水类）落地才会「摔碎」**。
+      //   341266-341345 的「砕けた / 溶けた / 炸裂した / 絶命した」整段位于
+      //   341014 的 `refitem(id,5)==52000` 分支内（601 空瓶被 341015 排除）。
+      //   341846 那条对普通物品也生效，但用户对照 ElonaPlus 2.16 实测：料理/杂物
+      //   落地不会碎，只有药水会。故此处按液体收窄（差异登记 docs/19 D2-048）。
+      //   `refitem(id,5)`：按**模板**查分类（地面物品的 f[5] 是 x 坐标，不能拿来当分类）
+      const cat = ref(id, 5);
+      const liquid = id !== 601
+        && (cat === 52000 || id === 772 || id === 1072 || id === 1073
+          || id === 1081 || id === 1181 || id === 1228);
+      if (liquid) {
+        // 1181 / 1228 在源码里不播「砕けた」，而是各自的专文；587 是「溶けた」。
+        out.shatter = true;
+        out.messages.push(GROUND_TEXT[id] || text(g, 'shatter'));
+        // 341852 snd 47（crush2）—— 只属于走到 341846 的**普通物品**。
+        //   587/772/1072/1073/1081/1181/1228 在 341266-341384 各有专文并直接
+        //   `goto *label_4358`，不会落到这里，所以不播。
+        if (!GROUND_TEXT[id]) snd(out, 47);
+      }
     }
     if (id === 578 && F(it, 21) !== 5) {
       const n = F(it, 25);

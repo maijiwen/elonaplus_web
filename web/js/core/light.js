@@ -19,9 +19,13 @@
  * 【关键澄清】原版"晚上视野变小"不是缩小 fov 的 7 格半径（那是固定的），
  * 而是这层黑暗遮罩随夜晚变浓、随光源变淡。因此本模块不改 Fov 半径。
  *
- * 物品 → 光源 mef id 用 `var_705(物品id)`（**不是**物品分类值 fields[5]）：
- *   火把 583→1、灯笼 658→19、熔炉 531→6、蜡烛 584→12。
- * 光环强度与「白天也发光」标志取 `var_595(4/6, mefId)`（24929-24946）。
+ * 物品 → 发光类型 id 用 `var_705(物品id)`（**不是**物品分类值 fields[5]）。
+ * 全表共 324 个物品有值（items.json 的 `cat` 字段即此表），覆盖：
+ *   火把 583→1、营火 48→2、烛台 158→3、灯笼 94→4、街灯 278→5、熔炉 531→6、
+ *   宝石→7、镜子 299→8、★神器等宝物闪光→9、钢琴→10、蜡烛 584→12、
+ *   灯笼 656→13、窗 608/609/612/644/657→17、月门 631→18、灯笼 658→19、常世樱 935→20。
+ * 光晕参数（精灵列号/帧数/alpha/偏移/光强/抖动/白天发光）取 `var_595(0..6, id)`；
+ * 渲染见 renderer.drawLightGlows。
  */
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
@@ -32,29 +36,35 @@
   const DARK_FLOOR = 25;           // 35858-35860
   const MEF_ALPHA = 30 / 255;      // 249542 gmode 4 alpha 30
 
-  // 24929-24946 var_595(0..6, id)：逐项抄录。索引 4 = 光强（35809），
-  // 索引 6 = 「白天也发光」（35807 `var_65(13)>17 | <6 | var_595(6,id)`）。
+  // 24929-24946 var_595(0..6, id)：逐项抄录。字段含义见 35807-35812：
+  //   [0]=光晕精灵列号（interface.bmp y=704，x=192+idx*48）
+  //   [1]=额外帧数（gcopy 时 rnd(frames+1) 换帧）
+  //   [2]=基准 alpha（加算合成）
+  //   [3]=向上偏移像素（`pos x, y - var_595(3,id)`）
+  //   [4]=光强（35809 按距离削减 var_828）
+  //   [5]=alpha 抖动幅度（rnd(fv+1)）
+  //   [6]=白天也发光
   const LIGHT_MEF = {
-    1: { strength: 8, always: 1 },    // 火把（583）
-    2: { strength: 8, always: 1 },
-    3: { strength: 8, always: 0 },
-    4: { strength: 6, always: 0 },
-    5: { strength: 10, always: 0 },
-    6: { strength: 2, always: 1 },    // 熔炉（531）
-    7: { strength: 2, always: 1 },
-    8: { strength: 2, always: 1 },
-    9: { strength: 1, always: 1 },
-    10: { strength: 1, always: 1 },
-    11: { strength: 15, always: 0 },
-    12: { strength: 5, always: 1 },   // 蜡烛（584）
-    13: { strength: 5, always: 1 },
-    14: { strength: 10, always: 0 },
-    15: { strength: 10, always: 0 },
-    16: { strength: 5, always: 1 },
-    17: { strength: 3, always: 0 },
-    18: { strength: 2, always: 1 },
-    19: { strength: 3, always: 0 },   // 灯笼（658）：仅夜晚
-    20: { strength: 2, always: 1 },
+    1: { sprite: 1, frames: 1, alpha: 50, yoff: 8, strength: 8, fv: 50, always: 1 },  // 火把 583
+    2: { sprite: 1, frames: 1, alpha: 70, yoff: 28, strength: 8, fv: 70, always: 1 },  // 营火 48 / 熔解炉 111
+    3: { sprite: 3, frames: 0, alpha: 100, yoff: 30, strength: 8, fv: 20, always: 0 },  // 烛台 158 / 台灯 585
+    4: { sprite: 3, frames: 0, alpha: 80, yoff: 0, strength: 6, fv: 40, always: 0 },   // 灯笼 94 / 南瓜灯笼 979
+    5: { sprite: 11, frames: 0, alpha: 140, yoff: 48, strength: 10, fv: 20, always: 0 }, // 街灯 278
+    6: { sprite: 5, frames: 1, alpha: 170, yoff: 4, strength: 2, fv: 80, always: 1 },   // 熔炉 531 / 暖炉 532 / 灶台 533
+    7: { sprite: 9, frames: 1, alpha: 30, yoff: 8, strength: 2, fv: 80, always: 1 },    // 宝石类
+    8: { sprite: 9, frames: 1, alpha: 30, yoff: 24, strength: 2, fv: 80, always: 1 },   // 镜子 299
+    9: { sprite: 7, frames: 0, alpha: 35, yoff: 4, strength: 1, fv: 40, always: 1 },    // 宝物闪光（★神器等）
+    10: { sprite: 7, frames: 0, alpha: 35, yoff: 24, strength: 1, fv: 40, always: 1 },  // 钢琴 88 / 梳妆台
+    11: { sprite: 8, frames: 0, alpha: 120, yoff: 0, strength: 15, fv: 15, always: 0 },
+    12: { sprite: 4, frames: 0, alpha: 50, yoff: 48, strength: 5, fv: 70, always: 1 },  // 蜡烛 584
+    13: { sprite: 4, frames: 0, alpha: 50, yoff: 16, strength: 5, fv: 70, always: 1 },  // 灯笼 656
+    14: { sprite: 0, frames: 0, alpha: 140, yoff: 62, strength: 10, fv: 20, always: 0 }, // 新潮街灯 586
+    15: { sprite: 11, frames: 0, alpha: 100, yoff: 72, strength: 10, fv: 20, always: 0 },
+    16: { sprite: 9, frames: 1, alpha: 30, yoff: 50, strength: 5, fv: 80, always: 1 },  // 圣诞树 599
+    17: { sprite: 12, frames: 0, alpha: 100, yoff: 24, strength: 3, fv: 10, always: 0 }, // 窗 608/609/612/644/657
+    18: { sprite: 12, frames: 0, alpha: 20, yoff: 32, strength: 2, fv: 30, always: 1 },  // 月门 631
+    19: { sprite: 13, frames: 0, alpha: 70, yoff: 35, strength: 3, fv: 10, always: 0 },  // 灯笼 658
+    20: { sprite: 14, frames: 5, alpha: 300, yoff: 20, strength: 2, fv: 80, always: 1 }, // 常世樱 935
   };
 
   /**
