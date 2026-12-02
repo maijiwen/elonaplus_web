@@ -2556,6 +2556,10 @@
      */
     generateDungeon(depth) {
       const FLOOR = 33;
+      const mapIdMM = (this.dungeonSiteId | 0) || (this.getV65(20) | 0);
+      const baseMapTypeMM = (this.dungeonSiteId > 0 && Elona.Sites && Elona.Sites.field)
+        ? (Elona.Sites.field(18, this.dungeonSiteId, this) | 0)
+        : undefined;
       let W, H, cells, rooms, up, down, mm = null;
       if (Elona.MapMake) {
         mm = Elona.MapMake.build(this, {
@@ -2564,6 +2568,8 @@
           maxDepth: this.dungeonMaxDepth | 0,
           siteType: this.siteType | 0,       // var_132(16, mapId)，由宿主地图模块注入
           forced: this.forcedLayout | 0,     // var_3，调试 / 测试可强制布局
+          mapId: mapIdMM,
+          baseMapType: baseMapTypeMM,
         });
       }
       if (mm && mm.ok) {
@@ -2575,41 +2581,176 @@
         rooms = lg.rooms; up = lg.up; down = lg.down;
       }
 
-      // 随机怪物：用 *label_3105 的加权轮盘选生物，等级随层数
-      // 0-FA：觉醒地城（var_132(32)!=0）按源码 213479 把怪物等级提到地城等级
+      const tattrs = (this.tileAttrs || {})[String(1)] || {};
+      const attr7 = (tid) => { const v = tattrs[String(tid)]; return v ? (v[7] || 0) : 0; };
+      const isFloorTile = (tid) => (tid | 0) !== 468 && (attr7(tid) & 4) === 0;
+      const pickAnyFloor = () => {
+        for (let t = 0; t < 200; t++) {
+          const x = 1 + this.rng.rnd(Math.max(1, W - 2));
+          const y = 1 + this.rng.rnd(Math.max(1, H - 2));
+          if (cells[y] && cells[y][x] && isFloorTile(cells[y][x][0])) return { x, y };
+        }
+        return null;
+      };
+
       const isBottom = this.dungeonMaxDepth > 0 && depth >= this.dungeonMaxDepth;
       const awake = !!this.dungeonAwake;
+      const fever = (this.getV65 ? (this.getV65(603) | 0) : 0) === 100;
+      const feverDungeon = fever && !!this.isRandomDungeon;
       const monsters = [];
-      const count = Math.min(12, 4 + idiv(depth, 2));
-      // 0-FB：236719-236753 —— 随机地城按 kind 用 nefia1..nefia8 过滤（1/20 用 nefia0），
-      //   等级 calcobjlv(层数) 且下限 5（236721-236723）。
-      const monLv = Math.max(5, depth);
+      const items = [];
+      const monLvBase = Math.max(5, (Elona.ItemDB && Elona.ItemDB.calcObjLv)
+        ? Elona.ItemDB.calcObjLv(depth, this) : depth);
       const monTag = Elona.DungeonFx ? Elona.DungeonFx.kindTag(this, this.dungeonKind) : '';
-      for (let i = 0; i < count; i++) {
-        const spot = this.randomFloorCell(cells, W, H, up, down);
-        if (!spot) break;
-        let cid = 0;
-        try {
-          cid = Elona.CharaFactory.pick(this, monLv, monTag ? { tagName: monTag } : {});
-        } catch (_) { cid = 0; }
-        if (!cid) continue;
-        monsters.push({
+      const pickMon = (lv, t638) => {
+        if (!Elona.CharaFactory || !Elona.CharaFactory.pick) return 0;
+        const opt = {};
+        if (monTag && !t638) opt.tagName = monTag;
+        if (t638) opt.t638 = t638;
+        try { return Elona.CharaFactory.pick(this, lv, opt) || 0; } catch (_) { return 0; }
+      };
+      const pushMon = (cid, x, y, lv, extra) => {
+        if (!cid) return;
+        const rec = {
           id: cid,
-          level: awake ? Math.max(1, depth) : Math.max(1, depth + this.rng.rnd(3) - 1),
-          x: spot.x, y: spot.y,
-        });
+          level: awake ? Math.max(1, depth) : Math.max(1, lv | 0),
+          x, y,
+        };
+        if (extra && extra.var1023) rec.var1023 = extra.var1023;
+        if (extra && extra.var1475) rec.var1475 = extra.var1475;
+        monsters.push(rec);
+      };
+      const spawnDungeonItem = (x, y, opt) => {
+        if (!Elona.ItemDB || !Elona.ItemDB.create) return null;
+        opt = opt || {};
+        const lvIn = feverDungeon ? idiv(depth * 3, 2) : depth;
+        const lv = Elona.ItemDB.calcObjLv ? Elona.ItemDB.calcObjLv(lvIn, this) : Math.max(1, lvIn);
+        const fix = opt.fix !== undefined ? opt.fix
+          : (Elona.ItemDB.calcFixLv ? Elona.ItemDB.calcFixLv(2, this) : 2);
+        const t638 = opt.t638 !== undefined ? opt.t638
+          : (Elona.ItemDB.fltsetdungeon ? Elona.ItemDB.fltsetdungeon(this) : 0);
+        let it = null;
+        try {
+          it = Elona.ItemDB.create(this, { container: -1, level: Math.max(1, lv), fix, t638 });
+        } catch (_) { it = null; }
+        if (!it) return null;
+        if (feverDungeon && Elona.ItemDB.identify) Elona.ItemDB.identify(it, 3);
+        it.f[5] = x; it.f[6] = y;
+        if (cells[y] && cells[y][x]) cells[y][x][4] = 1;
+        items.push(it);
+        return it;
+      };
+
+      // *label_2413（230873-230944）：房间内物品/怪物、同种群体刷怪、怪兽屋
+      const layout = mm ? (mm.layout | 0) : 1;
+      const upRoomIdx = mm && mm.upRoomIdx !== undefined ? mm.upRoomIdx : -1;
+      const downRoomIdx = mm && mm.downRoomIdx !== undefined ? mm.downRoomIdx : -1;
+      let monsterHouseCount = 0;
+      let groupCount = 0;
+      for (let ri = 0; ri < (rooms ? rooms.length : 0); ri++) {
+        const r = rooms[ri];
+        if (!r) continue;
+        const rx = r.x + 1, ry = r.y + 1;
+        const rw = Math.max(1, r.w - 2), rh = Math.max(1, r.h - 2);
+        const area = rw * rh;
+        const rolls = this.rng.rnd(idiv(area, 8) + 2);
+        for (let k = 0; k < rolls; k++) {
+          const ix = rx + this.rng.rnd(rw), iy = ry + this.rng.rnd(rh);
+          if (cells[iy] && cells[iy][ix] && isFloorTile(cells[iy][ix][0])) {
+            spawnDungeonItem(ix, iy, {});
+          }
+          const mx = rx + this.rng.rnd(rw), my = ry + this.rng.rnd(rh);
+          if (cells[my] && cells[my][mx] && isFloorTile(cells[my][mx][0])) {
+            const cid = pickMon(monLvBase, 0);
+            if (cid) {
+              pushMon(cid, mx, my, depth + this.rng.rnd(3) - 1);
+              const grp = (Elona.CharaFactory && Elona.CharaFactory.groupOf)
+                ? Elona.CharaFactory.groupOf(cid) : 0;
+              if (depth > 3 && grp !== 0 && this.rng.rnd(groupCount * 5 + 5) === 0) {
+                groupCount++;
+                const gCnt = 10 + this.rng.rnd(20);
+                for (let gi = 0; gi < gCnt; gi++) {
+                  const gx = rx + this.rng.rnd(rw), gy = ry + this.rng.rnd(rh);
+                  if (cells[gy] && cells[gy][gx] && isFloorTile(cells[gy][gx][0])) {
+                    const gcid = pickMon(depth, grp);
+                    if (gcid) pushMon(gcid, gx, gy, depth);
+                  }
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (ri === upRoomIdx || ri === downRoomIdx) continue;
+        if ((monsterHouseCount === 0 || layout === 2) && this.rng.rnd(8) === 0 && area < 40) {
+          monsterHouseCount++;
+          for (let yy = ry; yy < ry + rh; yy++) {
+            for (let xx = rx; xx < rx + rw; xx++) {
+              if (cells[yy] && cells[yy][xx] && isFloorTile(cells[yy][xx][0])) {
+                const cid = pickMon(monLvBase, 0);
+                if (cid) pushMon(cid, xx, yy, depth + this.rng.rnd(3) - 1);
+              }
+            }
+          }
+          if (layout !== 2) {
+            const chestN = this.rng.rnd(3) + 1;
+            for (let ci = 0; ci < chestN; ci++) {
+              const cx = rx + this.rng.rnd(rw), cy = ry + this.rng.rnd(rh);
+              if (cells[cy] && cells[cy][cx] && isFloorTile(cells[cy][cx][0])) {
+                spawnDungeonItem(cx, cy, { t638: 72000 });
+              }
+            }
+          }
+        }
       }
 
-      // 0-FA：地城主（609357-609365）—— 最深层、品质 4、等级 = 层数+20（觉醒 +100），
-      //   源码 `cbitmod 976` 与 `var_132(20,id)=var_244`；网页版用 isDungeonBoss 标记。
+      // 230945-230988：全层额外刷怪与刷物（随布局与 mapLevel 缩放）
+      const mapLevel = mm ? (mm.mapLevel | 0) : idiv(W * H, 100);
+      let extraMon = idiv(mapLevel, 4);
+      let extraItem = idiv(mapLevel, 4);
+      if (layout === 3) {
+        const cat645 = (Elona.ItemDB && Elona.ItemDB.CAT_645) || [10000];
+        const p3 = pickAnyFloor() || this.randomFloorCell(cells, W, H, up, down);
+        if (p3) {
+          spawnDungeonItem(p3.x, p3.y, {
+            t638: cat645[this.rng.rnd(cat645.length)],
+            fix: 4,
+          });
+        }
+        extraMon = idiv(mapLevel, 2);
+        extraItem = idiv(mapLevel, 3);
+      } else if (layout === 8) {
+        extraMon = idiv(mapLevel, 4);
+        extraItem = idiv(mapLevel, 10);
+      } else if (layout === 10) {
+        extraMon = idiv(mapLevel, 3);
+        extraItem = idiv(mapLevel, 6);
+      } else if (layout === 9) {
+        extraMon = idiv(mapLevel, 3);
+        extraItem = idiv(mapLevel, 10);
+      }
+      for (let i = 0; i < extraMon; i++) {
+        const spot = this.randomFloorCell(cells, W, H, up, down);
+        if (!spot) break;
+        const cid = pickMon(monLvBase, 0);
+        if (cid) pushMon(cid, spot.x, spot.y, depth + this.rng.rnd(3) - 1);
+      }
+      for (let i = 0; i < extraItem * 2; i++) {
+        const spot = pickAnyFloor();
+        if (!spot) break;
+        spawnDungeonItem(spot.x, spot.y, {});
+      }
+
+      // 0-FA：地城主（609372-609403）—— 最深层、品质 4、普通 depth+rnd(5)、觉醒 depth+100
       let boss = null;
       if (isBottom && !this.dungeonCleared) {
         const spot = this.randomFloorCell(cells, W, H, up, down);
         let bid = 0;
         try { bid = Elona.CharaFactory.pick(this, Math.max(1, depth + 20), monTag ? { tagName: monTag } : {}); } catch (_) { bid = 0; }
         if (spot && bid) {
+          const bossLv = Math.max(1, depth + (awake ? 100 : this.rng.rnd(5)));
           boss = {
-            id: bid, level: Math.max(1, depth + (awake ? 100 : 20)),
+            id: bid, level: bossLv, var1023: bossLv, var1475: 1,
             x: spot.x, y: spot.y, quality: 4,
           };
         }
@@ -2618,7 +2759,6 @@
       // 地面物品 / 特性 —— map_randsite（228777-228919）
       // 原版按地图类型（var_126(6)）分流：类型 2/3 放地面物品，类型 20..27 放祭坛/喷泉/采集点。
       // 本项目的地下城生成器同时代表这两类地图，故两条分支都跑（见差异报告 A68）。
-      const items = [];
       const R = (n) => this.rng.rnd(n);
       // 0-O0 / A59：228795-228802 的落格排除按 `var_126(6)` 判定。
       //   237969 `var_126(6) = var_132(0, var_65(20))`，项目等价源值是 `Sites.field(0, 地图 id)`。
@@ -2645,7 +2785,7 @@
         const dropType = (mapTypeRS === 2 || mapTypeRS === 3) ? mapTypeRS : 2;
         const nSite = Elona.RandSite.countOf(dropType, W, H, R);
         for (let i = 0; i < nSite; i++) {
-          const pos = Elona.RandSite.pickCell(cells, W, H, R, (tile) => tile === FLOOR);
+          const pos = Elona.RandSite.pickCell(cells, W, H, R, isFloorTile);
           if (!pos) break;
           // 0-O0 / A59：228795-228802 —— 世界地图选中格落在海岸/水面等图块时
           //   源码把 var_1668 清零后直接 return，等价于本次调用什么都不放。
@@ -2691,10 +2831,7 @@
       if (kind6 === 1) nSpots = this.rng.rnd(40);
       else if (kind6 === 3) nSpots = this.rng.rnd(this.rng.rnd(this.rng.rnd(12) + 1) + 1);
       else if (kind6 === 2) nSpots = this.rng.rnd(nSpots + 1);
-      const fever = (this.getV65 ? (this.getV65(603) | 0) : 0) === 100;
       const rolls = fever ? nSpots + 10 : nSpots;
-      const tattrs = (this.tileAttrs || {})[String(1)] || {};
-      const attr7 = (tid) => { const v = tattrs[String(tid)]; return v ? (v[7] || 0) : 0; };
       for (let i = 0; i < rolls; i++) {
         // 落格条件（228922-228936）：20 次尝试，属性 7 的第 2 位为 0（非可挖墙）、无 feat、无物品
         let pos = null;
@@ -2752,7 +2889,7 @@
       header[0] = W; header[1] = H; header[2] = 1;
       header[4] = down.y * 1000 + down.x;
       header[5] = up.y * 1000 + up.x;
-      header[12] = 2;
+      header[12] = mm ? (mm.mapType | 0) : 2;
       // 0-HA：原版 var_126(10)（230577 / 231626 / 232274 / 232350）随布局给出地图等级
       header[10] = mm ? (mm.mapLevel | 0) : idiv(W * H, 100);
       // 0-FB：地城地图的 var_126(6) 就是 kind（20..27）——种族分布（236719）与
@@ -2779,6 +2916,19 @@
             });
           }
         }
+        // 231022-231026：デルネフィアの花（item 1264）
+        const flowerDenom = idiv(Math.min(140, Math.max(40, 140 - (depth | 0))), 2);
+        if (flowerDenom > 0 && this.rng.rnd(flowerDenom) === 0 && Elona.ItemDB && Elona.ItemDB.createItem) {
+          const spot = pickAnyFloor();
+          if (spot) {
+            const fl = Elona.ItemDB.createItem(1264, 1);
+            if (fl) {
+              fl.f[5] = spot.x; fl.f[6] = spot.y;
+              cells[spot.y][spot.x][4] = 1;
+              items.push(fl);
+            }
+          }
+        }
       }
 
       // 0-FB：230989-231013 —— 陷阱 / 网 / 木桶（生成阶段直接写 cells）
@@ -2799,9 +2949,12 @@
     }
 
     randomFloorCell(cells, W, H, up, down) {
+      const tattrs = (this.tileAttrs || {})[String(1)] || {};
+      const attr7 = (tid) => { const v = tattrs[String(tid)]; return v ? (v[7] || 0) : 0; };
       for (let t = 0; t < 500; t++) {
         const x = 1 + this.rng.rnd(W - 2), y = 1 + this.rng.rnd(H - 2);
-        if (cells[y][x][0] !== 33) continue;
+        const tid = cells[y][x][0] | 0;
+        if (tid === 468 || (attr7(tid) & 4) !== 0) continue;
         if (Math.abs(x - up.x) <= 2 && Math.abs(y - up.y) <= 2) continue;
         if (Math.abs(x - down.x) <= 2 && Math.abs(y - down.y) <= 2) continue;
         return { x, y };
@@ -3521,6 +3674,7 @@
           try {
             const c = Elona.CharaFactory.create(this, m.id, m.level, m.x, m.y, {
               var1023: m.var1023 || 0,
+              var1475: m.var1475 ? 1 : 0,
             });
             if (c) {
               c.set(9, -3); c.set(69, 0);
@@ -3528,15 +3682,26 @@
             }
           } catch (_) { /* 单只生成失败不影响楼层 */ }
         }
-        // 0-FA：地城主（品质 4、等级 层数+20）与最深层提示
+        // 0-FA：地城主（609372-609403）—— 品质 4、普通 depth+rnd(5)、觉醒 depth+100 + cbit 1003/1004
         if (f.boss) {
           try {
             const b = Elona.CharaFactory.create(this, f.boss.id, f.boss.level,
-              f.boss.x, f.boss.y, { var641: 4 });
+              f.boss.x, f.boss.y, {
+                var641: 4,
+                var1023: f.boss.var1023 || f.boss.level,
+                var1475: 1,
+              });
             if (b) {
               b.set(9, -3); b.set(69, 0);
               b.isDungeonBoss = true;
-              b.name = `${b.name} Lv${f.boss.level}`;
+              if (Elona.Status && Elona.Status.cbitmod) {
+                Elona.Status.cbitmod(b, 976, 1);
+                if (this.dungeonAwake) {
+                  Elona.Status.cbitmod(b, 1004, 1);
+                  Elona.Status.cbitmod(b, 1003, 1);
+                }
+              }
+              b.name = `${b.name} Lv${b.get(38) || f.boss.level}`;
               this.log(`当心！这一层由${b.name}守卫着。`);
             }
           } catch (_) { /* 生成失败不影响楼层 */ }
@@ -7209,7 +7374,7 @@
 
     /** 更新格子的“有物品”标记（var_704(x,y,4)；本实现用 1/0 近似原版的图块打包值） */
     refreshGroundCell(x, y) {
-      const cell = this.map && this.map.cell(x, y);
+      const cell = this.map && typeof this.map.cell === 'function' ? this.map.cell(x, y) : null;
       if (!cell) return;
       cell[4] = this.groundItemAt(x, y) ? 1 : 0;
     }

@@ -117,6 +117,43 @@
     return layout;
   }
 
+  /**
+   * 230606-230803：*label_2413 内的 var_126(12)（map_tileset 参数）解析。
+   * 优先沿用静态/动态站点表传进来的 baseMapType（var_132(18, mapId)），
+   * 再按 kind 20..23 概率覆写为 10/99/96/97/98，以及按 siteType 覆写。
+   */
+  const KIND_BASE_MAPTYPE = { 20: 0, 21: 100, 22: 300, 23: 200, 24: 15, 25: 16, 26: 17, 27: 18 };
+  function resolveMapType(kind, R, opt) {
+    opt = opt || {};
+    const k = kind | 0;
+    let mt = opt.baseMapType !== undefined ? (opt.baseMapType | 0) : (KIND_BASE_MAPTYPE[k] !== undefined ? KIND_BASE_MAPTYPE[k] : 2);
+    if (k === 20) {
+      if (R(20) === 0) mt = 10;
+      if (R(5) === 0) mt = 99;
+    } else if (k === 22) {
+      if (R(5) === 0) mt = 96;
+    } else if (k === 21) {
+      if (R(40) === 0) mt = 10;
+      if (R(5) === 0) mt = 97;
+    } else if (k === 23) {
+      if (R(40) === 0) mt = 10;
+      if (R(5) === 0) mt = 98;
+    }
+    const st = opt.siteType | 0, d = opt.depth | 0;
+    if (st === 3) {
+      mt = 101;
+      if (R(20) === 0) mt = 10;
+      if (d < 35) mt = 0;
+      if (d < 20) mt = 100;
+      if (d < 10) mt = 200;
+      if (d < 5) mt = 0;
+    } else if (st === 16) mt = 7;
+    else if (st === 17) mt = 0;
+    else if (st === 18) mt = 200;
+    else if (st === 69 || st === 88) mt = 300;
+    return mt;
+  }
+
   class Builder {
     constructor(g, opt) {
       this.g = g;
@@ -128,7 +165,10 @@
       this.rooms = [];
       this.doors = [];
       this.up = null; this.down = null;
+      this.upRoomIdx = -1; this.downRoomIdx = -1;
       this.layout = 1;
+      this.mapType = this.opt.mapType !== undefined ? (this.opt.mapType | 0) : 2;
+      this.doorTile = this.opt.doorTile || DOOR_TILE;
       this.margin = 3;       // var_1658
       this.randSize = 4;     // var_1657
       this.roomTarget = 0;   // var_1630
@@ -307,13 +347,14 @@
       if (!this.inBounds(x, y)) return;
       const lv = (this.opt.depth | 0);
       const sub = this.R(clamp(idiv(lv * 3, 2) + 1, 1, 300));
-      this.cell[y][x][6] = DOOR_TILE + DOOR_TYPE * 1000 + sub * 100000;
+      this.cell[y][x][6] = (this.doorTile || DOOR_TILE) + DOOR_TYPE * 1000 + sub * 100000;
       this.doors.push({ x, y, sub });
     }
 
     /** map_placeupstairs / map_placedownstairs（228748-228776） */
     placeStairs(isUp, px, py) {
-      const r = this.rooms[this.rooms.length - 1];
+      const rIdx = this.rooms.length - 1;
+      const r = this.rooms[rIdx];
       let x = px, y = py;
       if (x === undefined || y === undefined) {
         if (!r) return false;
@@ -324,11 +365,13 @@
       const pos = { x, y };
       if (isUp) {
         this.up = pos;
+        if (px === undefined && py === undefined) this.upRoomIdx = rIdx;
         this.cell[y][x][6] = this.cell[y][x][6] || (STAIRS_UP_TYPE * 1000);
       } else {
         // 228762：到最深层不再放下行楼梯（网页版仍保留坐标供 header 使用）
         if (this.opt.maxDepth > 0 && (this.opt.depth | 0) >= this.opt.maxDepth) this.noDown = true;
         this.down = pos;
+        if (px === undefined && py === undefined) this.downRoomIdx = rIdx;
         this.cell[y][x][6] = this.cell[y][x][6] || (STAIRS_DOWN_TYPE * 1000);
       }
       return true;
@@ -394,15 +437,30 @@
       return n;
     }
 
-    /** map_converttile（227391-227418），项目图块语义：地板 33 / 墙 468 */
+    /** map_converttile（227391-227418）：有 MapTileset 时按 var_126(12) 映射真实图块，否则退回 FLOOR/WALL */
     convert() {
+      const MT = Elona.MapTileset;
+      const useTS = !!(MT && MT.tilesetSpec && MT.pick && !this.opt.legacyTiles);
+      const spec = useTS
+        ? MT.tilesetSpec(this.mapType, this.opt.mapId | 0, { depth: this.opt.depth | 0, maxDepth: this.opt.maxDepth | 0 })
+        : null;
+      const rng = rngOf(this.g);
       const cells = [];
       for (let y = 0; y < this.H; y++) {
         const row = [];
         for (let x = 0; x < this.W; x++) {
           const src = this.cell[y][x];
           const s = src[0] | 0;
-          const tile = (s === 3 || s >= 100) ? FLOOR : WALL;
+          let tile;
+          if (spec) {
+            if (s === 0 || s === 4) tile = MT.pick(spec.wall, rng);
+            else if (s === 1) tile = MT.pick(spec.roomWall, rng);
+            else if (s === 3) tile = MT.pick(spec.roomFloor, rng);
+            else if (s >= 100) tile = MT.pick(spec.ground, rng);
+            else tile = MT.pick(spec.wall, rng);
+          } else {
+            tile = (s === 3 || s >= 100) ? FLOOR : WALL;
+          }
           row.push([tile, 0, tile, 0, 0, 0, src[6] | 0, 0, 0, 0]);
         }
         cells.push(row);
@@ -410,16 +468,18 @@
       return {
         ok: true, layout: this.layout, width: this.W, height: this.H,
         cells, up: this.up, down: this.down,
+        upRoomIdx: this.upRoomIdx, downRoomIdx: this.downRoomIdx,
         rooms: this.rooms.slice(), doors: this.doors.slice(),
         roomCount: this.rooms.length, mapLevel: this.mapLevel,
+        mapType: this.mapType, doorTile: this.doorTile,
         noDown: this.noDown,
         header126: { 0: this.W, 1: this.H, 4: this.down ? this.down.y * 1000 + this.down.x : 0,
-          5: this.up ? this.up.y * 1000 + this.up.x : 0, 10: this.mapLevel },
+          5: this.up ? this.up.y * 1000 + this.up.x : 0, 10: this.mapLevel, 12: this.mapType },
       };
     }
 
-    /** 连通性校验（原版靠 stat==0 重掷；这里显式 BFS 保证网页版一定能走通） */
-    connected(cells) {
+    /** 连通性校验（用符号图 3/>=100 判通行，兼容任意 map_tileset 真实图块） */
+    connected() {
       if (!this.up || !this.down) return false;
       const W = this.W, H = this.H;
       const seen = new Uint8Array(W * H);
@@ -432,7 +492,8 @@
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
           const k = ny * W + nx;
-          if (seen[k] || cells[ny][nx][0] !== FLOOR) continue;
+          const s = this.sym(nx, ny);
+          if (seen[k] || (s !== 3 && s < 100)) continue;
           seen[k] = 1; q.push([nx, ny]);
         }
       }
@@ -680,20 +741,24 @@
   function build(g, opt) {
     opt = opt || {};
     const R = (n) => rngOf(g).rnd(Math.max(1, n | 0));
+    const MT = Elona.MapTileset;
     for (let attempt = 0; attempt < 16; attempt++) {
       const W = 34 + R(15), H = 22 + R(15);         // 230575-230576
       const layout = layoutOf(opt.kind, R, opt);
-      const b = new Builder(g, opt);
+      const mapType = resolveMapType(opt.kind, R, opt);
+      const doorTile = (MT && MT.tilesetSpec)
+        ? MT.tilesetSpec(mapType, opt.mapId | 0, opt).doorTile
+        : DOOR_TILE;
+      const b = new Builder(g, Object.assign({}, opt, { mapType, doorTile }));
       b.initialize(W, H);
       if (!b.runLayout(layout)) continue;
-      const out = b.convert();
-      if (!b.connected(out.cells)) continue;
+      if (!b.connected()) continue;
       if (!b.up || !b.down) continue;
-      return out;
+      return b.convert();
     }
     return null;
   }
 
-  Elona.MapMake = { build, layoutOf, Builder, FLOOR, WALL, DIRS };
+  Elona.MapMake = { build, layoutOf, resolveMapType, Builder, FLOOR, WALL, DIRS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Elona.MapMake;
 })(typeof window !== 'undefined' ? window : global);

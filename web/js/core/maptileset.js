@@ -185,6 +185,132 @@
     return t >= base && t < base + range;
   }
 
-  Elona.MapTileset = { mapType, kindOf, isOpen, hiddenGround, fogTile, fogSpec, isFog, FOG, HIDDEN };
+  /**
+   * 完整 `map_tileset` 参数表（start.hsp 227419-227690）。
+   * 返回 { wall, fog, roomWall, roomFloor, ground, doorTile }，
+   * 其中除 doorTile 为整数外，其余均为三元组 [base, range, div]。
+   */
+  function tilesetSpec(prm, mapId, opt) {
+    const p = prm | 0;
+    const id = mapId | 0;
+    const o = opt || {};
+    const depth = o.depth | 0;
+    const maxDepth = o.maxDepth | 0;
+
+    let doorTile = 726;
+    let wall = [396, 1, 1];
+    let fog = [531, 1, 1];
+    let roomWall = [462, 1, 1];
+    let roomFloor = [13, 1, 1];
+    let ground = [33, 1, 1];
+
+    if (id === 53 && depth === 5) doorTile = 730;
+    if ((id === 60 && depth === maxDepth) || (id === 80 && depth !== 100)) doorTile = 728;
+    if (id === 92 || id === 95 || id === 96) doorTile = 734;
+    if (p === 12) doorTile = 733;
+    if (p === 8) doorTile = 728;
+    if (p === 9) doorTile = 730;
+    if (p === 14) doorTile = 734;
+
+    if (p === 3) {
+      roomFloor = [41, 1, 1]; ground = [41, 1, 1];
+      roomWall = [469, 1, 1]; fog = [535, 1, 1];
+    }
+    if (p === 2) { roomWall = [462, 1, 1]; fog = [529, 1, 1]; }
+    if (p === 10) {
+      roomFloor = [316, 1, 1]; ground = [33, 4, 2];
+      roomWall = [469, 1, 1]; wall = [469, 1, 1];
+    }
+    if (p === 11) {
+      wall = [465, 1, 1]; fog = [530, 1, 1];
+      ground = [212, 1, 1]; roomWall = [467, 1, 1]; roomFloor = [203, 1, 1];
+    }
+    if (p === 0) {
+      wall = [469, 1, 1]; fog = [529, 1, 1];
+      ground = [33, 4, 2]; roomWall = [469, 1, 1]; roomFloor = [33, 4, 2];
+    }
+    if (p === 6) {
+      wall = [469, 1, 1]; fog = [529, 1, 1];
+      ground = [45, 3, 2]; roomWall = [469, 1, 1]; roomFloor = [33, 6, 3];
+    }
+    if (p === 7) {
+      wall = [474, 1, 1]; fog = [530, 1, 1];
+      ground = [68, 1, 1]; roomWall = [474, 1, 1]; roomFloor = [66, 2, 2];
+    }
+    if (p === 99) {
+      wall = [412, 1, 1]; fog = [702, 1, 1];
+      ground = [178, 1, 1]; roomWall = [412, 1, 1]; roomFloor = [178, 1, 1];
+    }
+    if (p === 98) {
+      wall = [476, 1, 1]; fog = [542, 1, 1];
+      ground = [23, 1, 1]; roomWall = [476, 1, 1]; roomFloor = [23, 6, 8];
+    }
+    if (p === 97) {
+      wall = [487, 1, 1]; fog = [553, 1, 1];
+      ground = [154, 2, 1]; roomWall = [487, 1, 1]; roomFloor = [80, 1, 1];
+    }
+    if (p === 96) {
+      wall = [541, 1, 1]; fog = [697, 1, 1];
+      ground = [351, 1, 1]; roomWall = [541, 1, 1]; roomFloor = [351, 1, 1];
+    }
+    if (p === 300) {
+      if (id === 88) {
+        wall = [475, 1, 1]; fog = [528, 1, 1];
+        ground = [316, 1, 1]; roomWall = [475, 1, 1]; roomFloor = [315, 2, 2];
+      } else {
+        wall = [475, 1, 1]; fog = [528, 1, 1];
+        ground = [0, 1, 1]; roomWall = [475, 1, 1]; roomFloor = [0, 6, 6];
+      }
+    }
+    if (p === 100) {
+      wall = [472, 1, 1]; fog = [530, 1, 1];
+      ground = [103, 1, 1]; roomWall = [473, 1, 1]; roomFloor = [132, 3, 2];
+    }
+    if (p === 101) {
+      wall = [477, 1, 1]; fog = [530, 1, 1];
+      ground = [100, 1, 1]; roomWall = [477, 1, 1]; roomFloor = [99, 1, 1];
+    }
+    if (p === 200) {
+      wall = [468, 1, 1]; fog = [531, 1, 1];
+      ground = [33, 4, 2]; roomWall = [462, 1, 1]; roomFloor = [119, 4, 2];
+    }
+    if (p === 19) {
+      wall = [38, 1, 1]; fog = [535, 1, 1];
+      ground = [38, 1, 1]; roomWall = [38, 1, 1]; roomFloor = [38, 1, 1];
+    }
+    if (p === 20) {
+      wall = [23, 1, 1]; fog = [533, 1, 1];
+      ground = [23, 1, 1]; roomWall = [23, 1, 1]; roomFloor = [23, 1, 1];
+    }
+    if (p === 15) {
+      wall = [468, 1, 1]; fog = [535, 1, 1];
+      ground = [38, 5, 2]; roomWall = [468, 1, 1]; roomFloor = [23, 6, 8];
+    }
+    if (p === 16) {
+      wall = [493, 1, 1]; fog = [555, 1, 1];
+      ground = [102, 1, 1]; roomWall = [554, 1, 1]; roomFloor = [39, 4, 2];
+    }
+    if (p === 17) {
+      wall = [468, 1, 1]; fog = [531, 1, 1];
+      ground = [14, 1, 1]; roomWall = [468, 1, 1]; roomFloor = [37, 2, 2];
+    }
+    if (p === 18) {
+      wall = [406, 1, 1]; fog = [531, 1, 1];
+      ground = [15, 1, 1]; roomWall = [406, 1, 1]; roomFloor = [168, 1, 1];
+    }
+    if (id === 76) {
+      if (p === 0) {
+        wall = [472, 1, 1]; fog = [538, 1, 1];
+        ground = [211, 1, 1]; roomWall = [472, 1, 1]; roomFloor = [100, 1, 1];
+      } else {
+        wall = [477, 1, 1]; fog = [530, 1, 1];
+        ground = [202, 1, 1]; roomWall = [477, 1, 1]; roomFloor = [202, 2, 1];
+      }
+    }
+    if (p === 13) { fog = [534, 1, 1]; wall = [45, 1, 1]; }
+    return { wall, fog, roomWall, roomFloor, ground, doorTile };
+  }
+
+  Elona.MapTileset = { mapType, kindOf, isOpen, hiddenGround, fogTile, fogSpec, isFog, tilesetSpec, pick, FOG, HIDDEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = Elona.MapTileset;
 })(typeof window !== 'undefined' ? window : global);

@@ -719,6 +719,19 @@
     /** 取生物定义记录（creature.json） */
     ref(id) { return (CRE.data || {})[String(id)] || null; },
 
+    /** 取物种的群体刷怪编号 var_1746（用于 *label_2413 230897 同种群体刷怪） */
+    groupOf(id) {
+      const rec = this.ref(id);
+      if (!rec || !Array.isArray(rec.ops)) return 0;
+      for (const o of rec.ops) {
+        if (o && o.op === 'stmt' && typeof o.s === 'string') {
+          const m = /^var_1746\s*=\s*(-?\d+)$/.exec(o.s.trim());
+          if (m) return parseInt(m[1], 10) | 0;
+        }
+      }
+      return 0;
+    },
+
     /**
      * 玩家角色创建：执行种族 / 职业的 ops 序列。
      *

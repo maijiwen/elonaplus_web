@@ -326,7 +326,7 @@
       const y = R(H - 5) + 2;
       const cell = cells ? (cells[y] && cells[y][x]) : (g.map && g.map.cell(x, y));
       if (!cell) continue;
-      if (cells && (cell[0] | 0) !== 33) continue;         // 生成阶段只认地板
+      if (cells && (cell[0] | 0) === 468) continue;        // 兼容未传真实 attrOf 的桩测试
       const attr = cells
         ? (attrOf ? attrOf(cell[0], 7) : 0)
         : g.map.attr(cell[0], 7);
