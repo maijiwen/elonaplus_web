@@ -52,6 +52,16 @@
 
   const idiv = (a, b) => (b === 0 ? 0 : ((a / b) | 0));
 
+  /** 按 `var_58(n, idx)` 里的 idx 找角色 —— charas 数组下标不等于 chara.index */
+  function byIndex(g, idx) {
+    const n = idx | 0;
+    if (n <= 0) return null;
+    for (const c of (g && g.charas) || []) {
+      if (c && (c.index | 0) === n) return c;
+    }
+    return null;
+  }
+
   /** 格子占用（原版 `var_704(x, y, 1)`：0 = 空，n = 角色槽 + 1） */
   function charaAtCell(g, x, y) {
     for (const c of (g.charas || [])) {
@@ -150,13 +160,23 @@
       || (c.get && (c.get(F_REL) | 0) >= 10)
       || c.__ally || c.__pet));
     const slot = p.get(F_LOCK) | 0;
-    if (slot > 0) {
-      const lc = (g.charas || [])[slot];
-      if (lc && (lc.get(0) | 0) === 1 && (lc.get(F_SN) | 0) === 1
-        && !(isPlayer && isAlly(lc))) return lc;
-      p.set(F_LOCK, 0);                     // 目标已离场 / 是同伴 → 清零后重新挑
-    }
     const cand = candidates(g, p);
+    if (slot > 0) {
+      // 0-ZAc：锁定槽存的是 chara.index，不是 charas 数组下标。
+      // 读档重排角色池后 `(g.charas||[])[slot]` 会指到同伴，这正是
+      // 「默认锁定同伴、出现敌人也不切换」的根因。
+      const lc = byIndex(g, slot);
+      const valid = lc && (lc.get(0) | 0) === 1 && (lc.get(F_SN) | 0) === 1
+        && !((lc.x | 0) === (p.x | 0) && (lc.y | 0) === (p.y | 0));
+      const hostileNow = cand.some((e) => (e.chara.get(F_REL) | 0) <= -3
+        && (!isPlayer || !isAlly(e.chara)));
+      // 原版优先保持手动锁定；但同伴 / 中立目标不该盖过已经出现的敌人。
+      if (valid && !(isPlayer && (isAlly(lc) || ((lc.get(F_REL) | 0) > -3 && hostileNow)))) {
+        return lc;
+      }
+      p.set(F_LOCK, 0);                     // 目标已离场 / 是同伴 / 有敌人 → 重新挑
+      if (g.lockTarget && g.lockTarget !== lc) g.lockTarget = null;
+    }
     if (!cand.length) return null;
     const selfRel = p.get(F_REL) | 0;
     const passes = (isPlayer || selfRel >= 0) ? [-3, -1, 0] : [10, 0, 0];
@@ -641,7 +661,7 @@
       const me = g.player;
       const slot = me ? (me.get(F_LOCK) | 0) : 0;
       if (slot > 0) {
-        const c = (g.charas || [])[slot];
+        const c = byIndex(g, slot);
         if (c && (c.get(F_SN) | 0) === 1) {
           return { chara: c, tile: { x: c.x | 0, y: c.y | 0 }, ground: false };
         }
@@ -681,5 +701,5 @@
   };
 
   Elona.Aim = Aim;
-  Elona.AimInternals = { candidates, inspect, charaAtCell, F_LOCK, F_REL };
+  Elona.AimInternals = { candidates, inspect, charaAtCell, byIndex, F_LOCK, F_REL };
 })(window);

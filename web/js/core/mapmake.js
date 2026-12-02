@@ -442,7 +442,11 @@
       const MT = Elona.MapTileset;
       const useTS = !!(MT && MT.tilesetSpec && MT.pick && !this.opt.legacyTiles);
       const spec = useTS
-        ? MT.tilesetSpec(this.mapType, this.opt.mapId | 0, { depth: this.opt.depth | 0, maxDepth: this.opt.maxDepth | 0 })
+        ? MT.tilesetSpec(this.mapType, this.opt.mapId | 0, {
+          depth: this.opt.depth | 0, maxDepth: this.opt.maxDepth | 0,
+          day: (this.g && this.g.getV65) ? (this.g.getV65(62) | 0) : 0,
+          worldId: (this.g && this.g.getV65) ? (this.g.getV65(850) | 0) : 0,
+        })
         : null;
       const rng = rngOf(this.g);
       const cells = [];

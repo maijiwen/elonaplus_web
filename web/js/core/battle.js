@@ -1537,6 +1537,16 @@
         }
         res.extra.push({ kind: 'buff36', dmg: applyDamage(def, d, g, att, elem | 0, 100), element: elem });
       }
+      // ---- 347224-347235：格闘（var_1322 == 106）的斗志技 708 魂之一击 ----
+      // 旧实现把斗志技统一挂在 `item` 上（347717 那段武器分支），
+      // 于是空手作战永远走不到；源码这里独立判定，不看武器。
+      if (skillId === 106 && var2378 === 100 && (att.get(182) | 0) >= 100
+        && ((att.get(96) | 0) === 0 || (att.get(96) | 0) === 2)
+        && (def.get(0) | 0) === 1 && Elona.Spell && Elona.Spell.dispatchEffect) {
+        const nm = (Elona.Spell.actionName && Elona.Spell.actionName(708)) || {};
+        if (g.log) g.log(`*${nm.ch || nm.jp || nm.en || '魂之一击'}*`);
+        res.moraleBurst = Elona.Spell.dispatchEffect(g, att, 708, def, att.skill(106) | 0);
+      }
       // ---- 347240：武器附魔特效发动（gosub *label_3008）----
       //   吸血36 / 吸魔38 / 终结37 / 时停40·77 / 龙·不死·神特攻 57·58·61 /
       //   对空76 / 对金属84 / 属性追伤(type7) / 特效发动(type8) / 特殊弹后处理

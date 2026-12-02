@@ -39,6 +39,22 @@
     if (owner && typeof owner.rnd === 'function') return (n) => owner.rnd(n);
     return () => 0;
   }
+
+  /**
+   * 324818-324831 / 321628-321644 的 `var_2452`：
+   *   遍历装备中的物品，累加 var_99(20,cnt)（重量，上限 20），
+   *   再 `limit(平均*3+10, 13, 40)`，用作斗志技伤害的体重系数。
+   */
+  function gearFactor(g, c) {
+    let sum = 1, n = 0;
+    for (const it of ((c && c.inv) || [])) {
+      if (!it || !it.f || (it.f[0] | 0) <= 0) continue;
+      if (it.eqSlot === undefined ? ((it.f[18] | 0) === 0) : (it.eqSlot < 0)) continue;
+      sum += limit(it.f[20] | 0, 0, 20);
+      n++;
+    }
+    return limit(idiv(sum, Math.max(1, n)) * 3 + 10, 13, 40);
+  }
   function v65(g, n) {
     if (!g || !g.getV65) return 0;
     const v = g.getV65(n);
@@ -582,20 +598,20 @@
     if (morale(c) < 100) { say(g, '什么也没有发生……'); return { implemented: true, nothing: true }; }
     subMorale(c, 100);
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
-    if ((c.get(9) | 0) !== -3) return { implemented: true, nothing: true };
-    if ((t.get(97) | 0) === 0) return { implemented: true, nothing: true };
-    if ((t.get(96) | 0) === 0) return { implemented: true, nothing: true };
+    // 324758-324759：var_2451 未由调用方传入时取格斗技能；324832 的伤害公式
+    //   还用到 var_58(184,c) 与装备重量 var_2452。旧实现错误地拿 skill(111) /
+    //   skill(152) 并加了目标 97/96 的门限，导致「发动了却没有伤害」。
+    const force = Math.max(0, c.skill(106) | 0);
     const R = rndOf(g);
-    const force = Math.max(1, idiv((c.skill(111) | 0) + 1, 2));
     const d = limit((c.get(184) | 0) + idiv(force + 1, 2), 2, 2500)
-      * Math.sqrt(force) * Math.sqrt(Math.max(1, idiv(c.skill(152) | 0, 3))) + R(force + 1);
+      * Math.sqrt(Math.max(1, force)) * Math.sqrt(Math.max(1, gearFactor(g, c) - 2))
+      + R(force + 1);
     dmg(g, t, d, c, 702, 0);
     if ((t.get(0) | 0) === 1) t.set(60, Math.min(120, (t.get(60) | 0) + 40));
-    skillExp(c, 152, 400);
-    skillExp(c, 106, 400);
+    if (g.var1636 !== 100) { skillExp(c, 152, 400); skillExp(c, 106, 400); }
     addMorale(c, 16);
     c.set(178, 1);
-    return { implemented: true, dmg: d };
+    return { implemented: true, dmg: d, hit: true };
   };
   T[711] = (g, c, t) => {                                   // 扰乱 333679
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
@@ -668,14 +684,17 @@
     if (morale(c) < 100) return { implemented: true, nothing: true };
     subMorale(c, 100);
     const R = rndOf(g);
-    const force = Math.max(1, idiv(c.skill(172) | 0, 2));
-    const d = limit(idiv(force + 1, 2), 2, 2500) * Math.sqrt(force)
-      * Math.sqrt(Math.max(1, idiv(c.skill(152) | 0, 3))) + R(force * 2 + 1);
+    // 321605/321645：var_2451 = 詠唱技能 172，伤害 = limit((力+1)/2,2,2500)
+    //   * sqrt(力) * sqrt(装备重量系数-2) + rnd(力*2+1)。旧实现把力先除 2
+    //   又拿 skill(152) 当体重，结果几乎不造成伤害。
+    const force = Math.max(0, c.skill(172) | 0);
+    const d = limit(idiv(force + 1, 2), 2, 2500) * Math.sqrt(Math.max(1, force))
+      * Math.sqrt(Math.max(1, gearFactor(g, c) - 2)) + R(force * 2 + 1);
     dmg(g, t, d, c, 702, 0);
     if ((t.get(0) | 0) === 1) t.set(60, Math.min(120, (t.get(60) | 0) + 30));
     healHp(c, idiv(d, 5));
     healMp(c, idiv(d, 5));
-    return { implemented: true, dmg: d };
+    return { implemented: true, dmg: d, hit: true };
   };
   T[722] = (g, c, t) => {                                   // 共振音波 339881
     if (morale(c) < 100) return { implemented: true, nothing: true };
@@ -2655,7 +2674,20 @@
     const prevCaster = g._abilityCaster;
     g._abilityCaster = caster;
     try {
-      const r = fn(g, caster, tg || caster, power) || {};
+      const target = tg || caster;
+      const r = fn(g, caster, target, power) || {};
+      // 0-ZAc：源码每个斗志技都 animeload 40（蓄力）+ 92（无过场立绘时）
+      //   与 39（命中目标）。旧实现只播了消息，所以看不到任何演出。
+      const need = (Elona.Morale && Elona.Morale.costOf) ? (Elona.Morale.costOf(id) | 0) : 0;
+      if (need > 0 && !r.nothing && g.playCharaAnim) {
+        g.playCharaAnim({ id: 40, chara: caster.index | 0 });
+        if (g.playCutin && g.playCutin(caster) < 0) {
+          g.playCharaAnim({ id: 92, chara: caster.index | 0 });
+        }
+        if (target && target !== caster && (target.get(0) | 0) === 1) {
+          g.playCharaAnim({ id: 39, chara: target.index | 0 });
+        }
+      }
       return Object.assign({ ok: true, type: 0, implemented: true, id }, r);
     } finally {
       g._abilityCaster = prevCaster;

@@ -212,6 +212,24 @@
     if (p === 9) doorTile = 730;
     if (p === 14) doorTile = 734;
 
+    if (p === 1) {
+      // 227646-227649：世界地图类，房间墙写成 -1（不画墙），雾取 396..399
+      roomWall = [-1, 1, 1]; fog = [396, 4, 2];
+    }
+    if (p === 4) {
+      // 227650-227683：var_65(62)（当前日数）决定地表图块，不能落到默认 396。
+      const day = o.day | 0;
+      let base = 0;
+      if (day >= 4 && day < 9) base = 7;
+      if (day >= 264 && day < 363) base = 12;
+      if (day >= 9 && day < 13) base = 3;
+      if (day >= 13 && day < 17) base = 19;
+      if ((o.worldId | 0) === 47) base = 280;
+      // 227668-227679 的 var_593(0, day) 属性分支依赖“日数当作图块 id”
+      // 的查表，mapmake 侧无法同步；这里不臆测，避免生成出羊圈/农田系图块。
+      wall = [base, 1, 1];
+      fog = [528, 1, 1];
+    }
     if (p === 3) {
       roomFloor = [41, 1, 1]; ground = [41, 1, 1];
       roomWall = [469, 1, 1]; fog = [535, 1, 1];

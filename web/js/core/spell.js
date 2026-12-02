@@ -2059,6 +2059,13 @@
       }
       return { ok: true, type: f1, implemented: true, buff: { id: buffId, added: !!added, power: pw, turns: dur }, target };
     }
+    // 0-ZAc：斗志技在 actions.json 里的 f1 是 12/15/16 等，不是 0。
+    //   `*label_2960` 是按 var_1302（能力 id）分派的，所以这里先按能力表分流，
+    //   否则 708 魂之一击 / 718 魔仪迦 等会落到 `implemented:false` —— 消息照出、
+    //   伤害和动画全没有。
+    if (Elona.Ability0 && Elona.Ability0.has(id)) {
+      return Elona.Ability0.run(g, caster, id, target, power);
+    }
     if (f1 === 0) return effectType0(g, caster, id, target, power);   // type 0 杂项（纯逻辑子集）
     if (f1 === 1) return effectType1(g, caster, id, target, power);   // 弹道
     if (f1 === 2) return effectType2(g, caster, id, target, power);   // 单体魔法
