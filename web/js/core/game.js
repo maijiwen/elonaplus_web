@@ -3998,10 +3998,10 @@
           return null;
         }
       }
-      // 0-Z99：原版 HSP 不保存 rnd 状态 —— 读档后随机序列沿当前进程继续，所以
-      //   反复 SL 再接同一份委托会得到不同的地图。本项目为保持读档确定性会恢复
-      //   存档里的 rng（见 deserialize），故这里在生成随机任务地图前混入当前时间，
-      //   等价于原版「读档后 rnd 继续往前走」，避免每次进入都是同一张图。
+      // 0-Z99 / 0-ZAb：原版 HSP 不保存 rnd 状态 —— 读档后随机序列沿当前进程继续，
+      //   所以反复 SL 再接同一份委托会得到不同的地图。本项目同样不在存档里保存
+      //   rng（读档时 reseed，见 deserialize）；这里再混入当前时间，确保「每次读档
+      //   重建同一张委托地图」也不会发生。
       if (this.rng && this.rng.randomize && this.rng.serialize) {
         const s = this.rng.serialize();
         this.rng.randomize((Date.now() ^ (s.s0 | 0) ^ (s.s1 | 0)) >>> 0);
@@ -9103,11 +9103,10 @@
         // 0-GZ：角色池里的常驻角色（同伴 / 寄放者）与常驻同伴表的槽位索引
         charas: savedCharas,
         party: (this.party || []).map((c) => (c && (c.index | 0)) || 0).filter((i) => i > 0),
-        // 读档时必须恢复 rng：否则读同一份存档会因城镇 NPC / 委托随机重建
-        //   而产生不同的世界（tools/verify_save.js 的确定性断言）。
-        //   「反复 SL 接同一委托得到同一张图」由进入随机任务地图时的加盐解决，
-        //   见 buildQuestMapFor。
-        rng: this.rng.serialize(),
+        // 0-ZAb：原版 HSP 的 rnd 状态不写进存档，读档后随机序列继续往前走。
+        //   这里同样**不保存** rng：旧版写出的 `rng` 字段会让读档后的掉落/挖墙
+        //   从同一个位置重掷（例如每次读档都是第 4 面墙才出金币）。
+        //   读档时统一 reseed，见 deserialize；任务地图也另有加盐，见 buildQuestMapFor。
         mef: this.mef ? this.mef.toJSON() : null,
         v65: this.v65,
         // 0-EA：地产表 var_132（300..449 的建筑类型）与 site 表（含 site.stock）
@@ -9365,11 +9364,17 @@
       this.party = [];
       this.turn = data.turn || 0;
       this.messages = data.messages || [];
-      // 0-FU2：**不恢复**随机数状态。
+      // 0-FU2 / 0-ZAb：**不恢复**随机数状态。
       //   原版 HSP 的 rnd 状态不写进存档；恢复它会让同一存档每次读档后的
-      //   第一次随机结果完全相同（例如每次读档后第一口井水都召唤怪物）。
-      //   存档里仍保留 rng 字段只为兼容旧档，读档时重新播种。
-      this.rng.randomize((Date.now() ^ (Math.random() * 0xffffffff)) | 0);
+      //   第一次随机结果完全相同（例如每次读档后第一口井水都召唤怪物，
+      //   或城镇挖墙总是第 4 面才出金币）。
+      //   旧档里可能还留着 rng 字段，直接忽略；用 fresh 熵 + 自增 nonce 重播，
+      //   保证连续读档、甚至同一毫秒读档都会得到不同的随机序列。
+      if (this.rng && typeof this.rng.randomizeFresh === 'function') {
+        this.rng.randomizeFresh();
+      } else if (this.rng && typeof this.rng.randomize === 'function') {
+        this.rng.randomize((Date.now() ^ (Math.random() * 0xffffffff)) | 0);
+      }
       this.mef = data.mef ? Elona.Mef.fromJSON(data.mef) : new Elona.Mef();
       this.v65 = data.v65 || {};
       // 0-HD：世界地图步行模式的光标（旧存档没有该字段时按「不在世界地图」处理）

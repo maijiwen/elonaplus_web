@@ -11,6 +11,10 @@
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
 
+  // 0-ZAb：读档重新播种用的自增 nonce —— 即使两次读档落在同一毫秒、
+  // 甚至 Math.random 被测试/扩展固定住，也不会得到同一条随机序列。
+  let freshNonce = 0;
+
   class RNG {
     constructor(seed) {
       this.s0 = 0; this.s1 = 0;
@@ -25,6 +29,30 @@
       this.s1 = (s ^ 0x6d2b79f5) >>> 0;
       // 预热
       for (let i = 0; i < 8; i++) this.next();
+    }
+
+    /**
+     * 0-ZAb：读档 / 新局用的「新鲜种子」。
+     * 原版 randomize 用系统时间；网页版优先取 crypto 真随机，退化到
+     * Date.now + Math.random，最后一律混入自增 nonce。
+     * 只用于「需要换一条随机序列」的场合；按固定种子复现的分支
+     * （井水的日期种子、遗传递 geneseed、装备附魔 f[23] 等）不要调用本方法。
+     */
+    randomizeFresh() {
+      let seed = 0;
+      try {
+        const c = global.crypto || global.msCrypto;
+        if (c && typeof c.getRandomValues === 'function') {
+          const a = new Uint32Array(1);
+          c.getRandomValues(a);
+          seed = a[0] >>> 0;
+        }
+      } catch (e) { /* 非安全上下文时退回时间 + Math.random */ }
+      if (!seed) seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0) || 0x9e3779b9;
+      freshNonce = (freshNonce + 1) >>> 0;
+      seed = (seed ^ Math.imul(freshNonce, 0x9e3779b1)) >>> 0;
+      this.randomize(seed || 0x9e3779b9);
+      return this.serialize();
     }
     /** 32 位 xorshift128 */
     next() {
