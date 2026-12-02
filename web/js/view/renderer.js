@@ -592,7 +592,7 @@
       // 0-Z9t/0-Z9u：昼夜色调（249342-249564）与黑暗遮罩（33039-35901），
       // 两者都在天气之后、光斑/UI 之前叠加，顺序与源码的 map_prepareTile 一致。
       this.drawDayNightTone(game);
-      this.drawDarkness(game);
+      this.drawDarkness(game, startX, startY);
       this.drawTorchLight(game, startX, startY);   // 0-FY：火把光照遮罩（暖光）
       this.drawTargetOverlay(game, startX, startY);
       this.drawDesignCursor(game, startX, startY);
@@ -1575,24 +1575,44 @@
     }
 
     /**
-     * 0-Z9u：黑暗遮罩 —— 源码 33039 / 35858 / 35901 的 var_828。
+     * 0-Z9u / 0-Z9y：黑暗遮罩 —— 源码 33039 / 35858 / 35901 的 var_828。
      * alpha 越小越亮：`var_65(89)`（画面亮度选项，默认 70）；
-     * 火把点燃且在 地城 kind20..27 时 -50；可见格上的光源按距离递减；下限 25。
-     * 注意 `var_828` **没有昼夜项** —— 33046 的 `var_829` 只喂 33104 玩家脚下的火把光晕，
-     * 见 drawTorchLight；此前误把它加进来会导致整屏每 5 帧跳一次（0-Z9x 已修）。
+     * 火把点燃且在 地城 kind20..27 时 -50；可见格上的光源按 (6-dist)*strength
+     * **逐格**递减（以光源为中心，越往外越暗，而非整屏统一变亮）；下限 25。
      */
-    drawDarkness(game) {
-      if (!game || !Elona.Light || !Elona.Light.darkness) return;
-      const a = Elona.Light.darkness(game);
-      if (a === null) return;
+    drawDarkness(game, startX, startY) {
+      if (!game || !game.map || !Elona.Light || !Elona.Light.baseDarkness) return;
+      const L = Elona.Light;
+      const base = L.baseDarkness(game);
+      const sources = L.collectSources ? L.collectSources(game) : [];
       const ctx = this.ctx;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, UI_W, UI_TOP);
       ctx.clip();
-      // gmode 6 alpha var_828：逐格画黑色，等价整块视口覆盖
-      ctx.fillStyle = `rgba(0,0,0,${(a / 255).toFixed(3)})`;
-      ctx.fillRect(0, 0, UI_W, UI_TOP);
+      if (!sources.length) {
+        const a = Math.max(L.DARK_FLOOR, base | 0);
+        ctx.fillStyle = `rgba(0,0,0,${(a / 255).toFixed(3)})`;
+        ctx.fillRect(0, 0, UI_W, UI_TOP);
+        ctx.restore();
+        return;
+      }
+      const sx0 = startX | 0, sy0 = startY | 0;
+      const map = game.map;
+      let lastA = -1;
+      for (let vy = 0; vy < this.viewH; vy++) {
+        const my = sy0 + vy;
+        for (let vx = 0; vx < this.viewW; vx++) {
+          const mx = sx0 + vx;
+          if (my < 0 || my >= map.height || mx < 0 || mx >= map.width) continue;
+          const a = L.darknessAt(game, mx, my, base, sources);
+          if (a !== lastA) {
+            ctx.fillStyle = `rgba(0,0,0,${(a / 255).toFixed(3)})`;
+            lastA = a;
+          }
+          ctx.fillRect(vx * TILE, vy * TILE, TILE, TILE);
+        }
+      }
       ctx.restore();
     }
 

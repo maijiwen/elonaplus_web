@@ -136,55 +136,80 @@
    * 渐变（renderer.drawTorchLight），不复刻这 ±9 的逐帧抖动，避免画面闪烁。 */
 
   /**
-   * 黑暗遮罩 alpha（var_828）。返回 0..255，越小越亮。
-   *
-   * 【源码口径】start.hsp 里 `var_828` 只有三处来源（grep 全部 7 处引用）：
-   *   33039 `var_828 = var_65(89)`（画面亮度选项，默认 70，读档迁移时 90）
-   *   33043 火把点燃 + 地城 kind 20..27 时 `-= 50`
-   *   35809 可见格的光源按距离递减（见下）
-   *   35858 下限 25
-   * **没有昼夜项**：33046-33051 的 `var_829`（夜里 rnd(10)、白天 -15）只用于
-   * 33104/33122 玩家脚下那圈火把光晕（`gmode 5 ..., 50 + var_829`），
-   * 与 var_828 无关。此前把 var_829 混进 var_828，导致整屏明暗每 5 帧跳一次
-   * （0-Z9x 已修正）。
-   *
-   * @param {object} g
-   * @param {object} opts { px, py } 玩家坐标（默认取 g.player）
+   * 黑暗遮罩基础 alpha（不含周围地面光源的逐格衰减）。
+   * 源码 33039：var_65(89) 默认 70；33041-33044：火把点燃 + 地城 kind 20..27 时 -50。
+   */
+  function baseDarkness(g) {
+    let a = V(g, 89) || DEFAULT_BRIGHT;
+    if (V(g, 37) === 1) {
+      const h = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
+      if (h >= 20 && h <= 27) a -= 50;
+    }
+    return a | 0;
+  }
+
+  /**
+   * 收集当前地图上所有生效的光源坐标与参数（半径 6 格内的可见光源物品）。
+   * 源码 35805-35815：只扫地面物品（cell_refresh 写入 var_704(x,y,9)），
+   * 且只在夜里（hour>17|<6）或 var_595(6,id)!=0 且格子当前可见时生效。
+   */
+  function collectSources(g) {
+    const out = [];
+    const map = g && g.map;
+    const items = (g && g.groundItems) || [];
+    if (!map || !items.length) return out;
+    const night = isNight(g);
+    const seen = new Map();
+    for (const it of items) {
+      if (!it || !it.f) continue;
+      const x = it.f[5] | 0, y = it.f[6] | 0;
+      if (map.inBounds && !map.inBounds(x, y)) continue;
+      const mef = lightMefOf(it.id);
+      if (!mef) continue;
+      seen.set(x + ',' + y, { x, y, mef }); // 29559-29561：非零才覆盖
+    }
+    for (const s of seen.values()) {
+      const info = LIGHT_MEF[s.mef];
+      if (!info || (!night && !info.always)) continue;
+      if (map.isVisible && !map.isVisible(s.x, s.y)) continue;
+      out.push({ x: s.x, y: s.y, strength: info.strength | 0 });
+    }
+    return out;
+  }
+
+  /**
+   * 逐格黑暗遮罩 alpha（0-Z9y：以光源为中心按距离 (6-dist)*strength 衰减，下限 25）。
+   * 修正此前全屏共用单一 alpha 导致「放一个火把整个窗口统一变亮」的问题。
+   */
+  function darknessAt(g, x, y, base, sources) {
+    let a = base | 0;
+    if (sources && sources.length) {
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
+        const dx = x - s.x, dy = y - s.y;
+        if (dx < -6 || dx > 6 || dy < -6 || dy > 6) continue;
+        const d = Math.sqrt(dx * dx + dy * dy) | 0;
+        if (d < 6) a -= (6 - d) * s.strength;
+      }
+    }
+    return Math.max(DARK_FLOOR, a | 0);
+  }
+
+  /**
+   * 黑暗遮罩 alpha（var_828，以玩家格或 opts.{px,py} 为参考点）。返回 0..255，越小越亮。
    */
   function darkness(g, opts) {
     if (!g || !g.player) return null;
     const o = opts || {};
     const px = o.px !== undefined ? (o.px | 0) : (g.player.x | 0);
     const py = o.py !== undefined ? (o.py | 0) : (g.player.y | 0);
-    let a = V(g, 89) || DEFAULT_BRIGHT;
-    // 33041-33044：火把点燃 + 地城(kind 20..27) -50
-    if (V(g, 37) === 1) {
-      const h = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
-      if (h >= 20 && h <= 27) a -= 50;
-    }
-    // 35807：光源只在夜里（hour>17|<6）或 `var_595(6,id)` 为真时生效
-    const night = isNight(g);
-    // 35805-35815：可见格光源按距离递减 var_828
-    const R = 6;
-    const map = g.map;
-    for (let dy = -R; dy <= R; dy++) {
-      for (let dx = -R; dx <= R; dx++) {
-        const x = px + dx, y = py + dy;
-        if (!map || (map.inBounds && !map.inBounds(x, y))) continue;
-        const mef = lightAt(g, x, y);
-        if (!mef) continue;
-        const info = LIGHT_MEF[mef];
-        if (!info || (!night && !info.always)) continue;
-        if (map.isVisible && !map.isVisible(x, y)) continue;
-        const d = Math.sqrt(dx * dx + dy * dy) | 0;
-        a -= (6 - limit(d, 0, 6)) * info.strength;
-      }
-    }
-    return Math.max(DARK_FLOOR, a | 0);
+    const base = baseDarkness(g);
+    const sources = collectSources(g);
+    return darknessAt(g, px, py, base, sources);
   }
 
   Elona.Light = {
     DEFAULT_BRIGHT, DARK_FLOOR, MEF_ALPHA, LIGHT_MEF,
-    isNight, tone, lightAt, lightMefOf, darkness,
+    isNight, tone, lightAt, lightMefOf, baseDarkness, collectSources, darknessAt, darkness,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
