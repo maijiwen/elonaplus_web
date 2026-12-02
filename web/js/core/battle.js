@@ -1227,6 +1227,13 @@
     // 199905：濒死判定是 `var_58(50) < 0`（严格小于 0），记录溢出伤害供 OnHit 使用
     def._hpOverkill = rawHp < 0;
 
+    // 199090-199103：伤害数字（config.txt 的 damage_show）。
+    //   必须在死亡播报之前调用：源码是 `txtmore` 把 "(N)" 接在攻击播报后面，
+    //   随后 HP < 0 的击杀播报另起一行。
+    if (d > 0 && Elona.DamageShow) {
+      try { Elona.DamageShow.hp(g, def, att, d); } catch (e) { /* 纯表现 */ }
+    }
+
     // 0-GH：死亡结算统一入口 —— 不论伤害来自近战 / 远程 / 法术 / 能力 /
     //   地面效果（mef）/ 环境，都在 HP 归零处结算一次（幂等）。
     //   原先经验、掉落、招募、竞技场等分散在 attackOne / game.fireAtTarget /

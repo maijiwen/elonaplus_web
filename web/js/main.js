@@ -2046,6 +2046,8 @@
 
     // 消息 → 消息窗（game.log 的回调；行已带 `[时:分] ` 前缀，直接显示不再过 log）
     game.onMessage = (text) => UI.pushMessage(text, true);
+    // 0-ZAe：txtmore —— 伤害数字接在最后一条消息末尾（game.logAppend）
+    game.onAppend = (text) => UI.appendLast(text);
     // 地图切换后重载图块表 + 切换环境音
     game.onMapChange = (map) => {
       renderer.loadSheet(map.tileset).catch(() => { });

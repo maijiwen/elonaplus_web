@@ -8,221 +8,322 @@
   "killedBy": {
     "jp": "{attacker}に殺された。",
     "en": "was killed by {attacker}",
+    "ch": "被{attacker}杀死了。",
     "src": 200036
   },
   "causes": {
     "-28": {
       "jp": "見えざる手に葬られた。",
       "en": "got assassinated by the unseen hand",
-      "src": 200046
+      "src": 200046,
+      "ch": "被无形之手葬送了。"
     },
     "-11": {
       "jp": "見えざる手に葬られた。",
       "en": "got assassinated by the unseen hand",
-      "src": 200056
+      "src": 200056,
+      "ch": "被无形之手葬送了。"
     },
     "-1": {
       "jp": "罠にかかって死んだ。",
       "en": "got caught in a trap and died",
-      "src": 200066
+      "src": 200066,
+      "ch": "被陷阱害死了。"
     },
     "-33": {
       "jp": "灰になって崩れ落ちた。",
       "en": "turned to ashes and collapsed",
-      "src": 200076
+      "src": 200076,
+      "ch": "化为灰烬崩塌了。"
     },
     "-32": {
       "jp": "灰になって崩れ落ちた。",
       "en": "turned to ashes and collapsed",
-      "src": 200086
+      "src": 200086,
+      "ch": "化为灰烬崩塌了。"
     },
     "-2": {
       "jp": "マナの反動で消滅した。",
       "en": "was completely wiped by magic reaction",
-      "src": 200096
+      "src": 200096,
+      "ch": "因魔力反噬而消灭了。"
     },
     "-3": {
       "jp": "飢え死にした。",
       "en": "was starved to death",
-      "src": 200106
+      "src": 200106,
+      "ch": "饿死了。"
     },
     "-4": {
       "jp": "毒にもがき苦しみながら死んだ。",
       "en": "miserably died from poison",
-      "src": 200116
+      "src": 200116,
+      "ch": "在剧毒中痛苦地死去了。"
     },
     "-13": {
       "jp": "血を流しすぎて死んだ。",
       "en": "died from loss of blood",
-      "src": 200126
+      "src": 200126,
+      "ch": "失血过多而死。"
     },
     "-27": {
       "jp": "干からびて死んだ。",
       "en": "died dried up in the desert.",
-      "src": 200136
+      "src": 200136,
+      "ch": "在沙漠中干枯而死。"
     },
     "-23": {
       "jp": "熱したチョコレートで火傷して死んだ。",
       "en": "melted down",
-      "src": 200146
+      "src": 200146,
+      "ch": "被融化的巧克力烫死了。"
     },
     "-5": {
       "jp": "呪い殺された。",
       "en": "died from curse",
-      "src": 200156
+      "src": 200156,
+      "ch": "被诅咒杀死了。"
     },
     "-7": {
       "jp": "階段から転げ落ちて亡くなった。",
       "en": "trumbled from stairs and died",
-      "src": 200166
+      "src": 200166,
+      "ch": "从楼梯上滚落摔死了。"
     },
     "-8": {
       "jp": "演奏中に激怒した聴衆に殺された。",
       "en": "was killed by an audience",
-      "src": 200176
+      "src": 200176,
+      "ch": "被激怒的听众杀死了。"
     },
     "-9": {
       "jp": "焼けて消滅した。",
       "en": "was burnt and turned into ash",
-      "src": 200186
+      "src": 200186,
+      "ch": "被烧成灰烬了。"
     },
     "-12": {
       "jp": "食中毒で倒れた。",
       "en": "got killed by food poisoning",
-      "src": 200196
+      "src": 200196,
+      "ch": "因食物中毒倒下了。"
     },
     "-14": {
       "jp": "エーテルの病に倒れた。",
       "en": "died of the Ether disease",
-      "src": 200206
+      "src": 200206,
+      "ch": "被以太侵蚀而死。"
     },
     "-15": {
       "jp": "溶けて液体になった。",
       "en": "melted down",
-      "src": 200216
+      "src": 200216,
+      "ch": "融化成了液体。"
     },
     "-34": {
       "jp": "属性の残滓に呑まれて死んだ。",
       "en": "consumed by the remnants of the attribute",
-      "src": 200226
+      "src": 200226,
+      "ch": "被属性的残渣吞噬而死。"
     },
     "-16": {
       "jp": "自殺した。",
       "en": "committed suicide",
-      "src": 200236
+      "src": 200236,
+      "ch": "自杀了。"
     },
     "-17": {
       "jp": "核爆発に巻き込まれて死んだ。",
       "en": "was killed by an atomic bomb",
-      "src": 200246
+      "src": 200246,
+      "ch": "被核爆卷入而死。"
     },
     "-18": {
       "jp": "アイアンメイデンにはさまれて死んだ。",
       "en": "stepped in an iron maiden and died",
-      "src": 200256
+      "src": 200256,
+      "ch": "被铁处女夹死了。"
     },
     "-19": {
       "jp": "ギロチンで首を落とされて死んだ。",
       "en": "was guillotined",
-      "src": 200266
+      "src": 200266,
+      "ch": "被断头台斩首了。"
     },
     "-20": {
       "jp": "首を吊った。",
       "en": "commited suicide by hanging",
-      "src": 200290
+      "src": 200290,
+      "ch": "上吊自杀了。"
     },
     "-21": {
       "jp": "窒息して死んだ。",
       "en": "suffocated and died",
-      "src": 200300
+      "src": 200300,
+      "ch": "窒息而死。"
     },
     "-6": {
       "jp": "{item}の重さに耐え切れず潰れた。",
       "en": "was squashed by {item}",
-      "src": 200326
+      "src": 200326,
+      "ch": "承受不住{item}的重量被压碎了。"
     }
   },
   "messages": {
     "-7": {
       "jp": "{name}は階段から転げ落ちて死んだ。",
       "en": "{name} tumbled from stairs and died.",
-      "src": 200163
+      "src": 200163,
+      "ch": "{name}从楼梯上滚落摔死了。"
     },
     "-8": {
       "jp": "{name}は聴衆に殺された。",
       "en": "{name} was killed by an audience.",
-      "src": 200173
+      "src": 200173,
+      "ch": "{name}被听众杀死了。"
     },
     "-9": {
       "jp": "{name}は焼け死んだ。",
       "en": "{name} was burnt and turned into ash.",
-      "src": 200183
+      "src": 200183,
+      "ch": "{name}被烧死了。"
     },
     "-12": {
       "jp": "{name}は食中毒で死んだ。",
       "en": "{name} was killed by food poisoning.",
-      "src": 200193
+      "src": 200193,
+      "ch": "{name}因食物中毒而死。"
     },
     "-14": {
       "jp": "{name}はエーテルに侵食され死んだ。",
       "en": "{name} died of the Ether disease.",
-      "src": 200203
+      "src": 200203,
+      "ch": "{name}被以太侵蚀而死。"
     },
     "-15": {
       "jp": "{name}は溶けて液体になった。",
       "en": "{name} melted down.",
-      "src": 200213
+      "src": 200213,
+      "ch": "{name}融化成了液体。"
     },
     "-34": {
       "jp": "{name}は属性の残滓に呑まれて死んだ。",
       "en": "{name} was consumed by the remnants of the attribute and died.",
-      "src": 200223
+      "src": 200223,
+      "ch": "{name}被属性的残渣吞噬而死。"
     },
     "-16": {
       "jp": "{name}はバラバラになった。",
       "en": "{name} shattered.",
-      "src": 200233
+      "src": 200233,
+      "ch": "{name}变得支离破碎。"
     },
     "-17": {
       "jp": "{name}は核爆発に巻き込まれて塵となった。",
       "en": "{name} was turned into atoms.",
-      "src": 200243
+      "src": 200243,
+      "ch": "{name}被核爆卷入化为尘埃。"
     },
     "-18": {
       "jp": "{name}はアイアンメイデンの中で串刺しになって果てた。",
       "en": "{name} stepped in an iron maiden and died.",
-      "src": 200253
+      "src": 200253,
+      "ch": "{name}在铁处女中被刺穿而亡。"
     },
     "-19": {
       "jp": "{name}はギロチンで首をちょんぎられて死んだ。",
       "en": "{name} was guillotined and died.",
-      "src": 200263
+      "src": 200263,
+      "ch": "{name}被断头台斩首而死。"
     },
     "-24": {
       "jp": "{name}は公正な投票の結果処刑された。",
       "en": "{name} was executed by result of fair vote.",
-      "src": 200273
+      "src": 200273,
+      "ch": "{name}被公正投票的结果处刑了。"
     },
     "-26": {
       "jp": "{name}は衰弱して死んだ。",
       "en": "{name} weakened and died.",
-      "src": 200280
+      "src": 200280,
+      "ch": "{name}衰弱而死。"
     },
     "-20": {
       "jp": "{name}は首を吊った。",
       "en": "{name} hanged himself.",
-      "src": 200287
+      "src": 200287,
+      "ch": "{name}上吊自杀了。"
     },
     "-21": {
       "jp": "{name}は窒息して死んだ。",
       "en": "{name} suffocated and died.",
-      "src": 200297
+      "src": 200297,
+      "ch": "{name}窒息而死。"
     },
     "-6": {
       "jp": "{name}は{item}の重さに耐え切れず死んだ。",
       "en": "{name} was squashed by {item}.",
-      "src": 200323
+      "src": 200323,
+      "ch": "{name}承受不住{item}的重量被压死了。"
     }
+  },
+  "kills": {
+    "normal": [
+      {
+        "jp": "{name}はバラバラの肉片に変えられた。",
+        "en": "{name} was transformed into several pieces of meat.",
+        "ch": "{name}被切成了几块碎肉。",
+        "src": 199930
+      },
+      {
+        "jp": "{name}は破壊された。",
+        "en": "{name} was killed.",
+        "ch": "{name}被摧毁了。",
+        "src": 199940
+      },
+      {
+        "jp": "{name}はミンチにされた。",
+        "en": "{name} was minced.",
+        "ch": "{name}被剁成了肉泥。",
+        "src": 199950
+      },
+      {
+        "jp": "{name}は殺された。",
+        "en": "{name} was slain.",
+        "ch": "{name}被击杀了。",
+        "src": 199960
+      }
+    ],
+    "sandbag": [
+      {
+        "jp": "バラバラの肉片に変えた。",
+        "en": "transform into several pieces of meat.",
+        "ch": "将{name}切成了几块碎肉。",
+        "src": 199931
+      },
+      {
+        "jp": "破壊した。",
+        "en": "destroy.",
+        "ch": "摧毁了{name}。",
+        "src": 199941
+      },
+      {
+        "jp": "ミンチにした。",
+        "en": "mince.",
+        "ch": "将{name}剁成了肉泥。",
+        "src": 199951
+      },
+      {
+        "jp": "殺した。",
+        "en": "kill.",
+        "ch": "击杀了{name}。",
+        "src": 199961
+      }
+    ],
+    "src": [
+      199956,
+      200034
+    ]
   },
   "cleanup": {
     "src": [

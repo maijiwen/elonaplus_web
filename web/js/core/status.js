@@ -397,6 +397,10 @@
     }
     c.mp -= amt;
     if (c.mp < -99999) c.mp = -99999;                    // 201402-201404
+    // 201406-201412：MP 伤害数字 `<N>`（txtef 21）
+    if (g && Elona.DamageShow && Elona.DamageShow.mp) {
+      try { Elona.DamageShow.mp(g, c, amt); } catch (e) { /* 纯表现 */ }
+    }
     if (c.mp < 0 && g) manaBacklash(g, c);               // 201405
     return amt;
   }

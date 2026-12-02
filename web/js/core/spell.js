@@ -550,6 +550,10 @@
         }
       }
     }
+    // 199090-199099：把 "(N)" 接到刚写出的这一行末尾（txtmore）
+    if (Elona.DamageShow && Elona.DamageShow.flush) {
+      try { Elona.DamageShow.flush(g, t); } catch (e) { /* 纯表现 */ }
+    }
   }
 
   /**

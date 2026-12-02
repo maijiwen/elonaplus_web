@@ -32,7 +32,20 @@
 
   const MAX_STAINS = 256;
   function nameOf(c) { return (c && c.name) ? c.name : '???'; }
-  function langOf(g) { return (g && g.lang === 'jp') ? 'jp' : 'en'; }
+  /**
+   * 当前语言键（0-ZAe）：源码只有 jp / en，本项目的数据表补了 `ch`，
+   *   由 `Elona.Lang`（config.txt 的 language）决定取哪一份。
+   */
+  function langOf() {
+    if (Elona.Lang && typeof Elona.Lang.current === 'function') return Elona.Lang.current();
+    return 'ch';
+  }
+  /** 从 {jp,en,ch} 记录取当前语言，缺项按 中 → 日 → 英 回退 */
+  function pickLang(rec) {
+    if (!rec) return '';
+    const k = langOf();
+    return rec[k] || rec.ch || rec.jp || rec.en || '';
+  }
   function fill(s, ctx) {
     return String(s || '')
       .replace(/\{name\}/g, ctx.name)
@@ -60,7 +73,6 @@
   function text(g, def, source, ctx) {
     const T = table();
     if (!T) return '';
-    const lang = langOf(g);
     const c = Object.assign({
       name: nameOf(def),
       attacker: (ctx && ctx.attacker) || 'someone',
@@ -68,8 +80,8 @@
       is: 'is', his: 'his',
     }, ctx || {});
     const key = String(source | 0);
-    if (causesHas(T, key)) return fill(T.causes[key][lang] || T.causes[key].en, c);
-    if ((source | 0) >= 0) return fill(T.killedBy[lang] || T.killedBy.en, c);
+    if (causesHas(T, key)) return fill(pickLang(T.causes[key]), c);
+    if ((source | 0) >= 0) return fill(pickLang(T.killedBy), c);
     return '';
   }
 
@@ -77,17 +89,42 @@
     return Object.prototype.hasOwnProperty.call(T.causes, key);
   }
 
+  /**
+   * 普通击杀播报（199930-200034）。
+   *   源码在 HP < 0 时 `var_1159 = rnd(4)` 四选一：
+   *     0 変えられた / 1 破壊された / 2 ミンチにされた / 3 殺された。
+   *   死者是 NPC（index >= 16）且 var_65(809) == 2 时改用「～した。」的简短说法。
+   * @returns {string} 空串 = 没有对应文案
+   */
+  function killText(g, def, ctx) {
+    const T = table();
+    if (!T || !T.kills) return '';
+    const normal = T.kills.normal || [];
+    const short = T.kills.sandbag || normal;
+    const useShort = def && (def.index | 0) >= 16
+      && g && typeof g.getV65 === 'function' && (g.getV65(809) | 0) === 2;
+    const list = (useShort ? short : normal).filter(Boolean);
+    if (!list.length) return '';
+    const rng = (g && g.rng) ? g.rng : (Elona.rng || null);
+    const n = list.length;
+    const pick = rng && typeof rng.rnd === 'function' ? (rng.rnd(n) | 0) % n : 0;
+    return fill(pickLang(list[pick]), Object.assign({
+      name: nameOf(def), item: 'backpack', attacker: 'someone', is: 'is', his: 'his',
+    }, ctx || {}));
+  }
+
   /** 死亡播报（txt_select） */
   function message(g, def, source, ctx) {
     const T = table();
     if (!T) return '';
-    const lang = langOf(g);
     const key = String(source | 0);
     const m = T.messages[key];
-    if (!m) return '';
-    return fill(m[lang] || m.en, Object.assign({
+    const base = Object.assign({
       name: nameOf(def), item: 'backpack', attacker: 'someone', is: 'is', his: 'his',
-    }, ctx || {}));
+    }, ctx || {});
+    if (m) return fill(pickLang(m), base);
+    if ((source | 0) >= 0) return killText(g, def, ctx);       // 普通击杀
+    return '';
   }
 
   /**

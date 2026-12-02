@@ -49,6 +49,19 @@
       this.msgVersion++;
     },
 
+    /**
+     * HSP `txtmore` 的网页侧落点：把文字接在**最后一条消息**末尾并重绘。
+     * 伤害数字 "(N)" 走这里（core/dmgshow.js → game.logAppend）。
+     * @param {string} text
+     */
+    appendLast(text) {
+      const s = String(text == null ? '' : text);
+      if (!s) return;
+      if (!this.messages.length) { this.pushMessage(s, true); return; }
+      this.messages[this.messages.length - 1] += s;
+      this.msgVersion++;
+    },
+
     rebuildMessages(msgs) {
       this.messages = (msgs || []).slice(-31).map(String);
       this.msgVersion++;

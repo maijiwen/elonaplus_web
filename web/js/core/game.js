@@ -581,6 +581,21 @@
     }
 
     /**
+     * HSP `txtmore`（7960-7962）：下一条 `txt_select` **接在当前行末尾**，不换行。
+     *   源码里伤害数字 "(N)" 就是这样贴在攻击播报后面的（199094-199099）：
+     *   `txtmore; txtef 5; txt_select "(" + var_1134 + ")"`。
+     * @param {string} text
+     */
+    logAppend(text) {
+      const s = String(text == null ? '' : text);
+      if (!s) return;
+      if (!this.messages.length) { this.log(s); return; }
+      const i = this.messages.length - 1;
+      this.messages[i] = String(this.messages[i]) + s;
+      if (this.onAppend) this.onAppend(s);
+    }
+
+    /**
      * HSP `txtef n`（8011-8018）：设置下一条消息的文字颜色。
      * 源码中 txtef 设置全局 var_209，后续 mes 用它绘制直到复位；网页用一次性
      * 颜色标记实现（见 core/textcolor.js），因此这里只影响紧接着的一条 log。
@@ -9005,10 +9020,22 @@
      */
     attackTarget(target) {
       const p = this.player;
-      const r = Elona.Battle.attackSeq(this, p, target);
+      // 0-ZAe：源码里「Xを攻撃した。」是在 dmghp **之前**打印的，因此击杀播报
+      //   （dmghp 内）总在攻击行之后。本项目 attackSeq 内部会先结算伤害/死亡，
+      //   先把这段时间产生的消息缓存起来，写完攻击行再回放，保证顺序与源码一致。
+      const buf = [];
+      const origLog = this.log;
+      this.log = (t) => { buf.push(String(t == null ? '' : t)); };
+      let r;
+      try {
+        r = Elona.Battle.attackSeq(this, p, target);
+      } finally {
+        this.log = origLog;
+      }
       const attacks = r.attacks || [];
       if (r.magic) {
         this.log(`特殊攻击（法术 ${r.spell}）→ ${target.name}`);
+        for (const m of buf) this.log(m);
         this.endTurn();
         return r;
       }
@@ -9018,12 +9045,17 @@
           continue;
         }
         const crit = a.critical ? '（会心一击！）' : '';
-        this.log(`攻击 ${target.name}${crit} —— ${a.dmg} 点伤害（护甲${a.armor}），剩余 HP ${target.hp}`);
+        // 0-ZAe：与源码一致 —— 先写「攻击了 X」，再由 DamageShow.flush 把
+        //   "(N)"（txtmore）接到同一行末尾，例如「你攻击了亡灵。(17)」
+        this.log(`你攻击了${target.name}。${crit}`);
+        if (Elona.DamageShow && Elona.DamageShow.flush) Elona.DamageShow.flush(this, target);
       }
+      // 回放攻击期间产生的消息（击杀播报 / 受击副作用 / 委托进度等）
+      for (const m of buf) this.log(m);
       if (target.hp <= 0) {
-        this.log(`${target.name} 被击倒了。`);
         // 0-GH：近战 / 远程 / 法术 / 能力统一走 Battle.onDeath
         //   （经验、招募、盗窃、暗棺、竞技场、掉落、坐骑、士气、委托）
+        //   攻击流程里已经结算过一次（幂等），这里补一次覆盖「未在 attackSeq 内致死」的情况。
         const dth = Elona.Battle.onDeath(this, target, this.player);
         if (Elona.Quest && dth && dth.quest) {
           for (const pr of dth.quest) {
