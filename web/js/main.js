@@ -118,6 +118,8 @@
     if (!code && /^[0-9]$/.test(e.key || '')) return Number(e.key) + (e.shiftKey ? 10 : 0);
     return -1;
   };
+  // 面板（能力/广域能力列表）绑定数字键时复用同一套换算，避免两处规则漂移
+  if (Elona.QuickSlot) Elona.QuickSlot.slotFromKey = quickSlotFromKey;
   const useQuickSlotKey = (e) => {
     const n = quickSlotFromKey(e);
     if (n < 0 || modalOpen()) return false;
@@ -378,6 +380,98 @@
     return false;
   }
   Elona.consumeSpellRequest = consumeSpellRequest;
+
+  /**
+   * 0-ZAa：数字快捷槽发动后的「继续选一次」接线（label_2950/2958 → label_2893/2670）。
+   *
+   * 原版按数字键后 `*label_2735` 直接 gosub `*label_2770`（法术）或
+   * `*label_2738`（能力），方向/目标/菜单都在同一个阻塞流程里完成。网页版把这些
+   * 中间层拆成了 DirSel / Aim / 面板，快捷槽以前只消费 request，却在碰到
+   * need-direction、need-tile、need-steal-direction 等返回值时直接判成「发动失败」，
+   * 于是消息栏有提示、法术和特殊能力却没有真正发动。
+   *
+   * @returns {boolean} 是否已经接手（true 时调用方不要再打印「发动失败」）
+   */
+  function resolveQuickResult(g, r, ctx) {
+    if (!r || !ctx) return false;
+    const id = ctx.id | 0;
+    const kind = ctx.kind;
+    const P = Elona.Panels;
+    const DS = Elona.DirSel;
+
+    if (kind === 'spell') {
+      if (r.reason === 'need-direction' && DS) {
+        const sid = r.spell || id;
+        DS.startSpellTarget(g, sid, DS.rangeOf(sid));
+        UI.pushMessage('朝哪个方向咏唱？（方向键 / 小键盘 1-9，Esc 取消）');
+        return true;
+      }
+      if (r.reason === 'need-tile' && P) {
+        P.pendingSpell = id;
+        P.pendingSpellRange = (Elona.Spell && Elona.Spell.field)
+          ? ((Elona.Spell.field(id, 3) | 0) % 1000) + 1 : 1;
+        P.openAimFree(g);
+        UI.pushMessage('要指定哪一格？（方向键移动光标，回车确认，Esc 取消）');
+        return true;
+      }
+      // castPlayerSpell 内部已消费 r.request，这里不再重复弹窗
+      return false;
+    }
+
+    if (kind !== 'ability' && kind !== 'skill') return false;
+
+    if (r.reason === 'need-ride-direction' && Elona.Riding && Elona.Riding.startDirection) {
+      const s = Elona.Riding.startDirection(g);
+      UI.pushMessage((s && s.prompt) || '骑乘哪个方向？（方向键，Esc 取消）');
+      return true;
+    }
+    if (r.reason === 'need-target' && r.aimChara && P) {
+      P.pendingAbility = id;
+      P.openAim(g);
+      return true;
+    }
+    if (r.reason === 'need-direction' && DS) {
+      DS.start(g, id, { allowSelf: !!(r.allowSelf || r.neighbor), analyze: !!r.analyze });
+      UI.pushMessage(r.allowSelf
+        ? '对谁使用？（方向键 / 小键盘 1-9 选人，回车 = 自己，Esc 取消）'
+        : '哪个方向？（方向键 / 小键盘 1-9，Esc 取消）');
+      return true;
+    }
+    if (r.reason === 'need-steal-direction' && DS && P) {
+      DS.startCmd(g, '窃盗', (gg, dx, dy) => {
+        const p = gg.player;
+        const x = (p.x | 0) + (dx | 0), y = (p.y | 0) + (dy | 0);
+        const r2 = gg.useAbility(300, { tile: { x, y }, resume: true });
+        if (r2 && r2.message) UI.pushMessage(r2.message);
+        if (!r2 || !r2.ok) return r2 || { ok: false };
+        if (r2.action === 'steal-select') {
+          P.openStealSelectAt(gg, x, y, r2.npc || null);
+          return { ok: true, action: 'steal-select' };
+        }
+        return r2;
+      }, { allowSelf: true });
+      UI.pushMessage('偷哪个方向？（方向键 / 小键盘 1-9 选格子，回车 = 脚下，Esc 取消）');
+      return true;
+    }
+    if (r.reason === 'tag-pick' && P) {
+      P.openTagPick(g, r.options, (chara) => {
+        const r2 = g.useAbility(r.aid || id, { target: chara, resume: true, tagPicked: true });
+        if (r2 && r2.request === 'analyze' && r2.target) P.openAnalyze(g, r2.target);
+        else {
+          if (r2 && r2.message) UI.pushMessage(r2.message);
+          for (const m of ((r2 && r2.messages) || [])) UI.pushMessage(m);
+        }
+      });
+      return true;
+    }
+    if (r.request === 'analyze' && r.target && P) {
+      P.openAnalyze(g, r.target);
+      return true;
+    }
+    if (r.request) return consumeSpellRequest(r);
+    return false;
+  }
+  Elona.resolveQuickResult = resolveQuickResult;
 
   // 0-EW：超量施法确认（314562-314582「マナが足りないが、それでも詠唱を試みる？」）。
   // castPlayerSpell 在 MP 不足时回调本钩子；选「是」→ 带 overcast 标记重放施法

@@ -2124,9 +2124,12 @@
             ctx.imageSmoothingEnabled = smooth;
           }
         }
-        // 名称（中文优先）
+        // 名称（中文优先）—— 292000-292006：已登记快捷槽的法术名后跟 `{n}`
         const nm = S.actionName(sid);
-        const name = nm ? (nm.ch || nm.jp || nm.en || ('魔法 ' + sid)) : ('魔法 ' + sid);
+        const baseName = nm ? (nm.ch || nm.jp || nm.en || ('魔法 ' + sid)) : ('魔法 ' + sid);
+        const mark = (Elona.QuickSlot && Elona.QuickSlot.bindingLabel)
+          ? Elona.QuickSlot.bindingLabel(game, sid) : '';
+        const name = baseName + mark;
         ctx.font = K.FONT(13);
         // 光标块宽度 = 文字宽 + 32（源码 `strlen*7 + 32`），文字再右移 4px
         if (isSel) this.listCursor(X + 84, rowY - 1, Math.min(ctx.measureText(name).width + 32, 480));

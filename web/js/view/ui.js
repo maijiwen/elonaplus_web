@@ -776,17 +776,22 @@
         const it = rows[this.invSel | 0];
         if (!it || !(it.id > 0)) return false;
         const mode = this.useMode | 0 || 14;
-        QS.bindItem(game, slot, it.id, mode);
+        const value = (mode | 0) * QS.ITEM_BASE + (it.id | 0);
+        const r = QS.toggle(game, slot, value);
         const nm = Elona.ItemDB ? Elona.ItemDB.name(it, 'zh') : ('物品 ' + it.id);
-        this.pushMessage(`已将「${nm}」登记到快捷槽 ${slot}。`);
+        this.pushMessage(r.action === 'unbind'
+          ? `已解除快捷槽 ${slot}。`
+          : `已将「${nm}」登记到快捷槽 ${slot}。`);
         return true;
       }
       if (this.invMode === 'spell') {
         const rows = this.inventoryRows(game);
         const id = rows[this.invSel | 0];
         if (!(id >= 400 && id < 600)) return false;
-        QS.bindSpell(game, slot, id);
-        this.pushMessage(`已将法术「${QS.labelOf(id)}」登记到快捷槽 ${slot}。`);
+        const r = QS.toggle(game, slot, id);
+        this.pushMessage(r.action === 'unbind'
+          ? `已解除快捷槽 ${slot}。`
+          : `已将法术「${QS.labelOf(id)}」登记到快捷槽 ${slot}。`);
         return true;
       }
       return false;

@@ -1665,8 +1665,11 @@
       for (let i = 0; i < slice.length; i++) {
         const a = slice[i];
         const d = (descs[String(a.id)] || {}).desc || {};
+        // 288845-288851：当前能力若已登记到 var_65(40+n)，名字后附加 `{n}`
+        const mark = (Elona.QuickSlot && Elona.QuickSlot.bindingLabel)
+          ? Elona.QuickSlot.bindingLabel(g, a.id) : '';
         html += `<tr class="pui-opt" data-i="${i}"><td class="ci-key">${letters[i] || ''}</td>`
-          + `<td class="ci-skill-name">${esc(a.name)}</td>`
+          + `<td class="ci-skill-name">${esc(a.name + mark)}</td>`
           + `<td class="ci-nums">${a.cost} Sp</td>`
           + `<td class="ci-skill-desc">${esc(d.ch || d.jp || '')}</td></tr>`;
       }
@@ -1677,7 +1680,7 @@
 
       // 翻页与快捷键（open 之后设置）
       this.open('abilities', `能力の発動　Page.${cur + 1}/${total}`, html,
-        { wide: true, hint: '↑↓ 选择　Enter 发动　a~p 发动　← → 翻页　Esc 关闭' });
+        { wide: true, hint: '↑↓ 选择　Enter 发动　a~p 发动　数字键 绑定快捷槽　← → 翻页　Esc 关闭' });
       // 0-U0：字母键与回车共用 act()，回车也能发动光标所在的能力
       const act = (k) => {
         if (k >= 0 && k < slice.length) {
@@ -1780,6 +1783,21 @@
       };
       this.onActivate = act;
       this.onKeyFn = (e) => {
+        // 0-ZAa / 288881-288900：能力列表里按数字键把光标所在能力登记到快捷槽，
+        // 再按同一个数字键解除（原版 var_65(40+var_186)）。
+        const QS = Elona.QuickSlot;
+        if (QS && QS.slotFromKey) {
+          const slot = QS.slotFromKey(e);
+          if (slot >= 0 && slice.length) {
+            const row = slice[Math.max(0, Math.min(slice.length - 1, this.sel | 0))];
+            const r = QS.toggle(g, slot, row.id);
+            this.pushMessage(r.action === 'unbind'
+              ? `已解除快捷槽 {${slot}}。`
+              : `已将能力「${QS.labelOf(row.id)}」登记到快捷槽 ${slot}。`);
+            this.openAbilities(g);
+            return true;
+          }
+        }
         // 0-U0：翻页也首尾循环
         if (e.key === 'ArrowLeft') { this.abilPage = (cur - 1 + total) % total; this.openAbilities(g); return true; }
         if (e.key === 'ArrowRight') { this.abilPage = (cur + 1) % total; this.openAbilities(g); return true; }
@@ -2219,13 +2237,18 @@
       rows.sort((x, y) => (x.passive === y.passive ? x.id - y.id : (x.passive ? 1 : -1)));
       this.rows = rows;
       const html = rows.length
-        ? rows.map((r, i) => `<div class="pui-row" data-i="${i}"><span class="pui-name">${esc(r.name)}</span>`
-          + `<span class="pui-num">${r.cost} SP</span>`
-          + `<span class="pui-dim">${r.passive ? '效果未移植' : '可发动'}</span></div>`).join('')
+        ? rows.map((r, i) => {
+          // 289078-289084：广域能力列表同样在名字后显示 `{n}`
+          const mark = (Elona.QuickSlot && Elona.QuickSlot.bindingLabel)
+            ? Elona.QuickSlot.bindingLabel(g, r.id) : '';
+          return `<div class="pui-row" data-i="${i}"><span class="pui-name">${esc(r.name + mark)}</span>`
+            + `<span class="pui-num">${r.cost} SP</span>`
+            + `<span class="pui-dim">${r.passive ? '效果未移植' : '可发动'}</span></div>`;
+        }).join('')
         : '<div class="pui-dim">还没有觉醒任何广域能力。</div>';
       // 288745 label_2738：能力发动窗口（Enter 发动）
       this.open('wide', `能力发动（${rows.filter((r) => !r.passive).length} / ${rows.length}）`, html, {
-        wide: true, hint: '↑↓ 选择　Enter 发动　Esc 关闭',
+        wide: true, hint: '↑↓ 选择　Enter 发动　数字键 绑定快捷槽　Esc 关闭',
         onPick: (row) => {
           if (!row || !row.unlocked) { Elona.UI.pushMessage('这个能力还没有觉醒。'); return; }
           if (row.passive) { Elona.UI.pushMessage('这个广域能力的效果还没有移植。'); return; }
@@ -2235,6 +2258,20 @@
           if (r && r.ok && !r.request) this.close();
         },
       });
+      // 289114-289133：W 页也接受 "sc"，把当前行写入 var_65(40+槽号)
+      this.onKeyFn = (e) => {
+        const QS = Elona.QuickSlot;
+        if (!QS || !QS.slotFromKey || !rows.length) return false;
+        const slot = QS.slotFromKey(e);
+        if (slot < 0) return false;
+        const row = rows[Math.max(0, Math.min(rows.length - 1, this.sel | 0))];
+        const r = QS.toggle(g, slot, row.id);
+        this.pushMessage(r.action === 'unbind'
+          ? `已解除快捷槽 {${slot}}。`
+          : `已将能力「${QS.labelOf(row.id)}」登记到快捷槽 ${slot}。`);
+        this.openWideSkills(g);
+        return true;
+      };
     },
 
     // ======================================================================
@@ -4400,15 +4437,19 @@
       if (r.action === 'item-mode') {
         this.close();
         Elona.UI.openUse(g, r.mode);        // 288629-288632：打开对应模式的物品选择
-      } else if (r.ok && r.kind === 'spell') {
+      } else if (r.ok && r.kind === 'spell' && !r.handled) {
+        // 【A115】方向系法术：源码同样先「どの方向？」再咏唱（315670）。
+        // 0-ZAa：need-direction 已由 Elona.resolveQuickResult 接手时不要重复开方向层。
         this.close();
-        // 【A115】方向系法术：源码同样先「どの方向？」再咏唱（315670）
         const res = r.result || {};
         if (res.reason === 'need-direction' && Elona.DirSel && res.spell) {
           const range = Elona.DirSel.rangeOf(res.spell);
           Elona.DirSel.startSpellTarget(g, res.spell, range);
           Elona.UI.pushMessage('朝哪个方向咏唱？（方向键 / 小键盘 1-9，Esc 取消）');
         }
+      } else if (r.handled && (r.kind === 'ability' || r.kind === 'skill')) {
+        // 方向/瞄准/菜单层要拿到地图输入，快捷栏面板不能挡在前面
+        this.close();
       }
       return r;
     },

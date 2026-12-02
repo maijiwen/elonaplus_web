@@ -57,7 +57,22 @@
     return NAMES;
   }
 
-  /** 槽值 → 显示名 */
+  /**
+   * 0-ZAa：名字表同步兜底。`skills.json` 在启动 manifest 里，浏览器已预加载，
+   * 因此即使没先打开快捷栏面板（loadNames 从未 await 过），绑定/施法消息也要
+   * 用源码 var_81(id) 那样的具体名字，而不是退化成 `spell 414` / `skill 300`。
+   */
+  function namesOf() {
+    if (!NAMES && Elona.Data && typeof Elona.Data.tableSync === 'function') {
+      try {
+        const t = Elona.Data.tableSync('skills');
+        if (t && t.skillNames) NAMES = t.skillNames;
+      } catch (e) { /* 同步表尚未就绪，继续走异步/回退 */ }
+    }
+    return NAMES;
+  }
+
+  /** 槽值 → 显示名（源码 var_81(id)：法术/能力名来自技能名表或动作表） */
   function labelOf(v) {
     if (!v) return '（空）';
     const kind = kindOf(v);
@@ -68,15 +83,52 @@
       return `${nm}（模式 ${mode}）`;
     }
     const id = v;
-    const e = NAMES && NAMES[String(id)];
+    const names = namesOf();
+    let e = names && names[String(id)];
+    if (!e && kind === 'spell' && Elona.Spell && Elona.Spell.actionName) {
+      e = Elona.Spell.actionName(id);
+    }
+    if (!e && (kind === 'ability' || kind === 'skill') && Elona.Ability && Elona.Ability.name) {
+      const s = Elona.Ability.name(id);
+      if (s) e = { ch: s };
+    }
     // 汉化：同一层级的 ch 优先（skills.json 的 skillNames 为 {jp, en, ch}）
-    if (e) return e.ch || e.jp || e.en || String(id);
+    if (e && typeof e === 'object') return e.ch || e.jp || e.en || String(id);
+    if (typeof e === 'string') return e;
     return `${kind} ${id}`;
+  }
+
+  /**
+   * 0-ZAa / 288845-288850、292000-292005、289078-289084：
+   * 已绑定该项的槽号写成 `{n}` 后缀，显示在法术/能力/广域能力列表中。
+   */
+  function bindingLabel(g, id) {
+    const v = id | 0;
+    if (!v || !g) return '';
+    for (let i = 0; i < COUNT; i++) {
+      if ((get(g, i) | 0) === v) return `{${i}}`;
+    }
+    return '';
+  }
+
+  /** key_check（7800-7809）：主键盘 0-9 / Shift+0-9 → 槽 0..19；小键盘仍是移动键 */
+  function slotFromKey(e) {
+    if (!e) return -1;
+    const code = e.code || '';
+    if (/^Numpad/.test(code)) return -1;
+    const dm = /^Digit([0-9])$/.exec(code);
+    if (dm) {
+      const d = Number(dm[1]);
+      if (e.key === String(d)) return d + (e.shiftKey ? 10 : 0);
+      return e.shiftKey ? d + 10 : -1;
+    }
+    if (!code && /^[0-9]$/.test(e.key || '')) return Number(e.key) + (e.shiftKey ? 10 : 0);
+    return -1;
   }
 
   const QuickSlot = {
     COUNT, ITEM_BASE, V_BASE,
-    get, set, kindOf, labelOf, loadNames,
+    get, set, kindOf, labelOf, loadNames, bindingLabel, slotFromKey,
 
     /** 全部槽位（含空槽），供面板渲染 */
     all(g) {
@@ -109,10 +161,32 @@
       return this.bind(g, index, spellId);
     },
 
+    /** 绑定能力 / 特殊技能（300/301、600..879） */
+    bindAbility(g, index, abilityId) {
+      const id = abilityId | 0;
+      if (!(id === 300 || id === 301 || (id >= 600 && id <= 879))) {
+        return { ok: false, reason: 'not-ability' };
+      }
+      return this.bind(g, index, id);
+    },
+
     /** 绑定物品（模式*10000 + 物品 id） */
     bindItem(g, index, itemId, mode) {
       const m = mode | 0 || 14;
       return this.bind(g, index, m * ITEM_BASE + (itemId | 0));
+    },
+
+    /**
+     * 0-ZAa / 288884-288885、292040-292042：在列表里按同一个数字键
+     * 若绑的正是该槽的当前项，则解除绑定（原版直接写成 0 后返回）。
+     */
+    toggle(g, index, value) {
+      if (index < 0 || index >= COUNT) return { ok: false, action: 'none', cleared: [] };
+      if ((get(g, index) | 0) === (value | 0)) {
+        set(g, index, 0);
+        return { ok: true, action: 'unbind', cleared: [] };
+      }
+      return Object.assign({ action: 'bind' }, this.bind(g, index, value));
     },
 
     clear(g, index) {
@@ -142,8 +216,12 @@
       }
       if (kind === 'spell') {
         const r = g.castPlayerSpell ? g.castPlayerSpell(v) : null;
-        if (r && r.request && Elona.consumeSpellRequest) Elona.consumeSpellRequest(r);
-        return { ok: true, kind, message: `施放 ${labelOf(v)}。`, result: r };
+        // 0-ZAa：源码 *label_2770 直接 gosub *label_2950，不再额外打印
+        // 「施放 spell N」。方向/地面/二次选择等中间步骤交给表现层接手，
+        // 否则就会出现「只有消息、实际没有咏唱」的假发动。
+        const handled = (r && Elona.resolveQuickResult)
+          ? !!Elona.resolveQuickResult(g, r, { kind, id: v }) : false;
+        return { ok: !!(r && r.ok) || handled, kind, result: r, handled, message: '' };
       }
       if (kind === 'ability' || kind === 'skill') {
         // 288650-288660：能力需要 var_98(v-600) != 0（已解锁）
@@ -156,11 +234,15 @@
         // 能力/技能发动（*label_2958）
         if (g.useAbility) {
           const r = g.useAbility(v);
-          if (r && r.request && Elona.consumeSpellRequest) Elona.consumeSpellRequest(r);
-          return {
-            ok: !!(r && r.ok), kind, result: r,
-            message: r && r.ok ? `发动了「${labelOf(v)}」。` : `「${labelOf(v)}」发动失败。`,
-          };
+          const handled = (r && Elona.resolveQuickResult)
+            ? !!Elona.resolveQuickResult(g, r, { kind, id: v }) : false;
+          // 没有表现层钩子时（例如单测）仍保留旧的 request 兜底
+          if (r && r.request && !handled && !Elona.resolveQuickResult && Elona.consumeSpellRequest) {
+            Elona.consumeSpellRequest(r);
+          }
+          // 真正的咏唱/发动文本由 game.castPlayerSpell / Ability.use 输出；
+          // 需要继续选方向的返回不再算「发动失败」。
+          return { ok: !!(r && r.ok) || handled, kind, result: r, handled, message: '' };
         }
         return { ok: false, kind, message: `「${labelOf(v)}」无法发动。` };
       }
