@@ -18,6 +18,12 @@
   const MAP_IDS_SAVE = { vernis: 5 };
 
   /**
+   * 已镜像的过场立绘编号（assets/user/graphic2/cutinN.bmp）。
+   * 源码 `exist` 判定：不在这个集合里就走 `repeat 2 animeload 92`。
+   */
+  const CUTIN_KNOWN = [4, 222, 253, 254, 447, 50447, 525, 526, 60222];
+
+  /**
    * 0-Z9d：城镇支线子地图表（原版 `if (var_65(20)==town)` + `var_65(22)==sub`
    *   → `map_initcustom "file"`，239000-240100）。键是城镇地图编号（= var_65(20)），
    *   值是 sub → 地图 JSON 名。以前只接 Vernis 的 sub 4，其他城镇的支线入口
@@ -7306,7 +7312,9 @@
       }
       if (!ch || (ch.get(0) | 0) !== 1) return;
       const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-      this.effects.push({ kind: 'anime', t: now, id: a.id | 0, x: ch.x, y: ch.y,
+      // 0-ZAd：`delay`（毫秒）用于按源码顺序串起同一个技能的多个 animeload
+      //   （如魔仪迦的 40 → 92×2 → 43×3）。renderer 对 age < 0 的帧直接跳过。
+      this.effects.push({ kind: 'anime', t: now + (a.delay | 0), id: a.id | 0, x: ch.x, y: ch.y,
         dur: 50 * 12 });
     }
 
@@ -7336,8 +7344,22 @@
      * @returns {number} 算出的 cutin 编号（-1 表示不显示）
      */
     playCutin(c) {
-      if (!c || (c.index | 0) === 0) return -1;   // 源码：var_243==0 → -1
-      const idiv = (a, b) => (b === 0 ? 0 : Math.trunc(a / b));
+      const no = this.cutinNo(c);
+      if (no < 0) return -1;                     // 源码：var_243==0 → -1
+      // 素材存在性：本项目已知 9 张；未在集合内的编号按源码 exist 失败处理。
+      if (CUTIN_KNOWN.indexOf(no) < 0) {
+        this.playSnd(177);                       // 源码：文件不存在 → snd 177
+        return no;
+      }
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      this.playSnd(177);                         // 210340 / 317683：切图同时 snd 177
+      this.effects.push({ kind: 'cutin', t: now, dur: 1000, no: no | 0 });
+      return no;
+    }
+
+    /** 立绘编号（210326-210350 的 var_1330）；-1 = 玩家自己，不显示 */
+    cutinNo(c) {
+      if (!c || (c.index | 0) === 0) return -1;
       const field7 = c.get ? (c.get(7) | 0) : 0;
       const field435 = c.get ? (c.get(435) | 0) : 0;
       const species = c.get ? (c.get(27) | 0) : 0;
@@ -7350,17 +7372,17 @@
           hi = rec && rec.fields ? (rec.fields['5'] | 0) : 0;
         } catch (e) { hi = 0; }
       }
-      const no = ((field7 % 1000) + 1000) % 1000 + field435 * 1000 + hi * 10000;
-      // 素材存在性：本项目已知 9 张；未在集合内的编号按源码 exist 失败处理。
-      const KNOWN = [4, 222, 253, 254, 447, 50447, 525, 526, 60222];
-      if (KNOWN.indexOf(no) < 0) {
-        this.playSnd(177);                       // 源码：文件不存在 → snd 177
-        return no;
-      }
-      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-      this.playSnd(177);                         // 210340 / 317683：切图同时 snd 177
-      this.effects.push({ kind: 'cutin', t: now, dur: 1000, no: no | 0 });
-      return no;
+      const idiv = (a, b) => (b === 0 ? 0 : Math.trunc(a / b));
+      return ((field7 % 1000) + 1000) % 1000 + field435 * 1000 + hi * 10000;
+    }
+
+    /**
+     * 是否有可用的过场立绘（源码 `exist user\graphic2\cutinN.bmp`）。
+     * 没有时源码改播 `repeat 2 animeload 92`，所以技能动画表需要先问这里。
+     */
+    cutinExists(c) {
+      const no = this.cutinNo(c);
+      return no >= 0 && CUTIN_KNOWN.indexOf(no) >= 0;
     }
 
     // ---------- 地面物品 ----------

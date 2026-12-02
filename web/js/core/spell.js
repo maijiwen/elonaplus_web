@@ -1587,6 +1587,11 @@
       Elona.Stats.skillExp(caster, s, caster.index, 400, 0, 5, g);
     }
     caster.set(178, 1);
+    // 0-ZAd：702-707/731/749 的 animeload 序列走同一张分技能动画表
+    //   （源码各分支：40 → 立绘或 92×2 → 追加动画 / 命中 39）。
+    if (Elona.Ability0 && Elona.Ability0.playAnims) {
+      Elona.Ability0.playAnims(g, id, caster, tg);
+    }
     out.dmg = dmg;
     out.skill = s;
     return out;

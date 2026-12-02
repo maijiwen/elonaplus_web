@@ -2665,6 +2665,99 @@
   }
 
   // ------------------------------------------------------------------
+  /**
+   * 各技能自己的 `animeload` 序列（源码逐分支提取，见 `start.hsp` 的
+   * `if ( var_1302 == N | var_1303 )` 段）。旧实现给所有消耗斗志的技能都播
+   * 同一个 40 → 92 → 39，所以神速一闪和魔仪迦看起来一模一样。
+   *
+   *   charge: 源码的「40（蓄力）→ exist cutin 立绘，否则 repeat 2 animeload 92」
+   *   self  : 之后追加在**施术者**身上的动画
+   *   target: 追加在**目标**身上的动画
+   */
+  const MORALE_ANIM = {
+    657: { charge: true },                                  // 喵咪咪！ 327283
+    660: { charge: true, target: [17] },                    // 玛尼的分解术 327371
+    661: { charge: true, target: [31] },                    // 病爱波动 329764
+    662: { charge: true, target: [7] },                     // 暴风流法 327446
+    664: { charge: true },                                  // 闪华裂光 327522
+    665: { self: [92] },                                    // 蜗牛闪光 327620（只有 92）
+    668: { charge: true, target: [16] },                    // 元素撕裂 327670
+    670: { charge: true, target: [15] },                    // 淘金热 327747
+    693: { self: [26] },                                    // 一齐射击 329060
+    702: { charge: true },                                  // 神速一闪 322672
+    703: { charge: true },                                  // 逆手落 322807
+    704: { charge: true },                                  // 322932
+    705: { charge: true },                                  // 324258
+    706: { charge: true },                                  // 胧刺 324381
+    707: { charge: true },                                  // 怒涛连击 324511
+    708: { charge: true, target: [39] },                    // 魂之一击 324762
+    716: { self: [42] },                                    // 时之泪 321360
+    717: { charge: true },                                  // 零距离射击·突击型 322295
+    718: { charge: true, self: [43, 43, 43] },              // 魔仪迦 321567（3 个魔法阵）
+    722: { charge: true, target: [23] },                    // 共振音波 339909
+    728: { charge: true },                                  // 精神破坏光 339700
+    729: { self: [46], charge: true, target: [59] },        // 光辉之手 340037
+    730: { charge: true },                                  // 重力爆发 338717
+    731: { charge: true },                                  // 魔刃之狩 322550
+    735: { charge: true, self: [29], target: [39] },        // 超级旋转 322403（29 = 回旋）
+    740: { self: [26] },                                    // 全军突击 328949
+    746: { target: [46] },                                  // 多重咏唱魔法 329216
+    749: { charge: true },                                  // 盾击 324644
+    773: { self: [32] },                                    // 歼灭可变吐息 337448
+    796: { charge: true, target: [39] },                    // 重冲击止动弹 323501
+    797: { charge: true, target: [24] },                    // 定点连弹枪 323631
+    798: { charge: true },                                  // 临界粒子炮 323753
+    799: { charge: true, target: [62, 7] },                 // 贯盔 323226
+    800: { charge: true },                                  // 箭如飞瀑 323062
+    809: { charge: true, target: [8] },                     // 消除记忆 339816
+    825: { self: [68, 39], target: [43] },                  // 神威 336457
+    834: { self: [40] },                                    // 电磁狱 334574
+    836: { self: [40] },                                    // 弦葬世界 334754
+    838: { self: [40] },                                    // 岩锁压碎 334667
+    849: { charge: true, self: [68] },                      // 爆栓连发 323364（40 → 68 → 92）
+    855: { charge: true },                                  // 神填之杖 321425
+    861: { self: [40] },                                    // 惩罚之光 337931
+    876: { charge: true, self: [98] },                      // 动态声援 333235
+    878: { self: [40] },                                    // 破灭催眠 334487
+  };
+
+  /** 帧间步长（毫秒）：源码按 animeload 顺序逐个播放 */
+  const ANIM_STEP = 130;
+
+  /**
+   * 按技能自己的序列播放动画（0-ZAd）。
+   * 旧版本对所有消耗斗志的技能统一播 40/92/39，导致不同斗志技观感完全一样。
+   */
+  function playAbilityAnims(g, id, caster, target) {
+    const spec = MORALE_ANIM[id | 0];
+    if (!spec || !g || typeof g.playCharaAnim !== 'function') return false;
+    const s = caster.index | 0;
+    const play = (n, who, delay) => {
+      if (!(n > 0)) return;
+      g.playCharaAnim({ id: n, chara: who | 0, delay: delay | 0 });
+    };
+    let t = 0;
+    if (spec.charge) {
+      play(40, s, 0);
+      t = ANIM_STEP;
+      // 源码 210340：有立绘就播立绘，没有则 `repeat 2 animeload 92`
+      if (typeof g.cutinExists === 'function' && g.cutinExists(caster)) {
+        if (typeof g.playCutin === 'function') g.playCutin(caster);
+        t += ANIM_STEP;
+      } else {
+        play(92, s, t); t += ANIM_STEP;
+        play(92, s, t); t += ANIM_STEP;
+      }
+    }
+    for (const n of (spec.self || [])) { play(n, s, t); t += ANIM_STEP; }
+    if (target && target !== caster && typeof target.get === 'function'
+      && (target.get(0) | 0) === 1) {
+      const ti = target.index | 0;
+      for (const n of (spec.target || [])) { play(n, ti, t); t += ANIM_STEP; }
+    }
+    return true;
+  }
+
   function has(id) { return !!T[id]; }
   function run(g, caster, id, tg, power) {
     const fn = T[id];
@@ -2676,23 +2769,13 @@
     try {
       const target = tg || caster;
       const r = fn(g, caster, target, power) || {};
-      // 0-ZAc：源码每个斗志技都 animeload 40（蓄力）+ 92（无过场立绘时）
-      //   与 39（命中目标）。旧实现只播了消息，所以看不到任何演出。
-      const need = (Elona.Morale && Elona.Morale.costOf) ? (Elona.Morale.costOf(id) | 0) : 0;
-      if (need > 0 && !r.nothing && g.playCharaAnim) {
-        g.playCharaAnim({ id: 40, chara: caster.index | 0 });
-        if (g.playCutin && g.playCutin(caster) < 0) {
-          g.playCharaAnim({ id: 92, chara: caster.index | 0 });
-        }
-        if (target && target !== caster && (target.get(0) | 0) === 1) {
-          g.playCharaAnim({ id: 39, chara: target.index | 0 });
-        }
-      }
+      // 0-ZAd：每个技能播自己的 animeload 序列（源码逐分支提取）
+      if (!r.nothing) playAbilityAnims(g, id, caster, target);
       return Object.assign({ ok: true, type: 0, implemented: true, id }, r);
     } finally {
       g._abilityCaster = prevCaster;
     }
   }
 
-  Elona.Ability0 = { has, run, transfuse: transfuseTo, IDS: T };
+  Elona.Ability0 = { has, run, transfuse: transfuseTo, IDS: T, MORALE_ANIM, playAnims: playAbilityAnims };
 })(window);

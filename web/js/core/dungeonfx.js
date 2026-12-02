@@ -349,6 +349,9 @@
     return true;
   }
 
+  /** var_1624（map_tileset 227435）：木桶/壶的图块 id —— 不是特性类别 30 */
+  const POT_TILE = 242;
+
   /**
    * 生成一层的陷阱 / 网 / 木桶（230989-231013）。
    * @param {object} g
@@ -398,7 +401,11 @@
       for (let i = 0; i < barrelN; i++) {
         const p = pickFeatCell(g, W, H, R, c.cells, c.attrOf);
         if (!p) break;
-        p.cell[6] = M.TYPE.POT + M.TYPE.POT * 1000;        // cell_featset x,y,var_1624,30
+        // 230999-231012：`cell_featset x, y, var_1624, 30` —— var_1624 是木桶的
+        //   **图块 id**（map_tileset 227435 固定给 242），30 只是特性类别。
+        //   旧实现把 30 当成了图块 id（`30 + 30*1000`），于是地图上出现的是
+        //   map1.bmp 第 30 号「麦田」图块，看起来就像随机地城里长出了农田。
+        p.cell[6] = POT_TILE + M.TYPE.POT * 1000;
         out.barrels++;
       }
     }
