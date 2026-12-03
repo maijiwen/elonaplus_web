@@ -443,6 +443,8 @@
   T[672] = (g, c, t) => {                                   // 魔法之吻 335281
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
     if (guardJuA(g, t)) return { implemented: true, nothing: true };
+    // 335303 / 335310：原版有「えっ。」与「〜 kissed 〜.」，此前只改状态无消息
+    say(g, `${nm(c)}亲吻了${nm(t)}。`);
     hostile(g, c, t);
     t.set(269, 1);                                           // 被魅惑标记
     const R = rndOf(g);
@@ -859,6 +861,8 @@
   };
   T[739] = (g, c, t) => {                                   // 魅态攻击 334206
     if (!t || (t.get(0) | 0) !== 1 || t === c) return { implemented: true, nothing: true };
+    // 334224：原版「X tried fawn on Y.」；此前只改状态无消息
+    say(g, `${nm(c)}试着向${nm(t)}撒娇。`);
     con(g, t, 9, 75);                                       // 呕吐
     if (v65(g, 191) === 100) {
       if ((t.get(252) | 0) === -1) return { implemented: true, nothing: true };
@@ -1352,9 +1356,13 @@
   T[807] = (g, c, t) => {                                   // 标记 337666
     if ((c.get(446) | 0) < 10000) { say(g, '什么也没有发生……'); return { implemented: true, nothing: true }; }
     c.set(446, 5000);
+    // 337685/337703：原版「 began marking. *slop around*」
+    say(g, `${nm(c)}开始做标记。*哗啦啦*`);
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, mark: true };
     t.set(264, (t.get(264) | 0) + 3);
     t.set(259, (t.get(259) | 0) + 3);
+    // 337710：目标陷入愤怒
+    say(g, `${nm(t)}因极度屈辱而浑身颤抖！`);
     return { implemented: true, mark: true };
   };
   T[808] = (g, c, t) => ({ implemented: true, finale: !!(t && (t.get(0) | 0) === 1) });  // 大结局 336710
@@ -1620,6 +1628,10 @@
   };
   T[844] = (g, c, t) => {                                   // 电流驱使 337718
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
+    // 337729（敌对）/ 337744（非敌对）：原版均有电击播报
+    say(g, (t.get(9) | 0) === -3 || (c.get(9) | 0) === -3
+      ? `${nm(c)}对${nm(t)}施以强烈的电击！「呀啊！？」`
+      : `${nm(c)}对${nm(t)}的胸口放电。「呃啊！？」`);
     const R = rndOf(g);
     if ((t.get(9) | 0) === -3 || (c.get(9) | 0) === -3) {
       const d = idiv((idiv(c.skill(12) | 0, 5) + 5) * (idiv((c.skill(151) | 0) + 1, 5) + 5)
@@ -1637,6 +1649,8 @@
   };
   T[845] = (g, c, t) => {                                   // 神速缝合 338167
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
+    // 338179/338193：原版「 sewed 〜 up quickly!」
+    say(g, `${nm(c)}迅速缝合了${nm(t)}的身体！`);
     if ((t.get(9) | 0) === -3 || (c.get(9) | 0) === -3) t.set(268, 10);
     else t.set(258, idiv(t.get(258) | 0, 2));
     skillExp(c, 177, 40);
@@ -1672,6 +1686,8 @@
   T[850] = (g, c, t) => {                                   // <能力限制> 337767
     if (v65(g, 6) === 1) return { implemented: true, nothing: true };
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
+    // 337802：原版「 status are temporarily limited.」
+    say(g, `${nm(t)}的能力暂时受到了限制。`);
     t.set(182, 0);
     t.set(84, 0);
     t.set(50, t.get(51) | 0);
@@ -1682,6 +1698,8 @@
   T[851] = (g, c, t) => {                                   // <限制解除> 337818
     if (v65(g, 6) === 1) return { implemented: true, nothing: true };
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
+    // 337835：原版「 status are not limited.」
+    say(g, `${nm(t)}的能力没有被限制。`);
     if (g.map && g.map.setCellAttr) g.map.setCellAttr(t.x, t.y, 12);
     t.set(84, 0);
     healSp(t, idiv(t.get(53) | 0, 2));
@@ -1949,6 +1967,12 @@
           * 4 * Math.sqrt(limit(c.get(38) | 0, 1, 2000) * 3) + 31, 2);
       dmg(g, o, d, c, 68, 1000);
       hits.push(o.index | 0);
+      // 338299：原版「 pressed explosives against 〜 and detonated it.」
+      say(g, `${nm(c)}把炸药按在${nm(o)}身上引爆了。`);
+    }
+    if (!hits.length) {
+      // 338281：对同伴安放炸药后主动放弃
+      say(g, '试着在同伴身上安放炸药，但最后还是放弃了……');
     }
     skillExp(c, 157, 40);
     return { implemented: true, hits };
@@ -2104,16 +2128,37 @@
   //   源码：656@333157 / 666@326919 / 669@329288 / 671@329339 / 674@335526 /
   //         680@331436 / 687-689@330591-330604 / 721@330654 / 733@335421 /
   //         754@328112 / 766@331027 / 774@330686 / 805@329835。
-  //   范围统一为 var_83(3,656)\1000+1 = 4；项目没有逐格视线数据，沿用既有
-  //   handler 的做法省略 fov_los，只按距离筛选。
-  const AREA = 4;
-  function nearEach(g, c, includeSelf, fn) {
+  //   范围统一为 var_83(3,656)\1000+1 = 7（330585/330675 等十余处都用 656 的 f3，
+  //   不是各自的 f3），且全部带 fov_los —— 与 656 共用同一条过滤链。
+  //   旧实现半径 4、无视线、无 index<16 过滤，会把中立/敌对 NPC 也算进目标。
+  // 注意：必须在运行时取值 —— 模块加载时 actions 表可能尚未载入（field 返回 0），
+  //   在模块顶层求值会得到错误的 1。
+  const areaRange = () => (Elona.Spell && Elona.Spell.field
+    ? ((Elona.Spell.field(656, 3) | 0) % 1000) + 1 : 7) || 7;
+  /**
+   * 广域能力的统一目标遍历（对应 330568-330589 / 330659-330680 / 333166-333191）。
+   * @param {boolean} includeSelf 是否含施法者自己（687/689/721/774 含，656 不含）
+   * @param {boolean} allyOnly    true=只作用于同伴槽(<16)/同阵营（buff 类）；
+   *                              false=不做阵营过滤，由调用方自己按 rel 判定（669/674/805 等）
+   */
+  function nearEach(g, c, includeSelf, allyOnly, fn) {
     if (!c) return 0;
     let n = 0;
     if (includeSelf && (c.get(0) | 0) === 1) { fn(c); n++; }
+    const casterIdx = c.index | 0;
     for (const m of (g.charas || [])) {
       if (!m || m === c || (m.get(0) | 0) !== 1) continue;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) continue;
+      if (allyOnly) {
+        const mi = m.index | 0;
+        if (casterIdx < 16 || casterIdx === 0) {
+          if (mi >= 16) continue;                       // 玩家/同伴只作用于槽位 <16
+        } else if ((m.get(9) | 0) !== (c.get(9) | 0)) {
+          continue;                                     // NPC 施法只作用于同阵营
+        }
+      }
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) continue;
+      if (Elona.Spell && Elona.Spell.fovLos
+          && !Elona.Spell.fovLos(g, c.x, c.y, m.x, m.y)) continue;   // fov_los
       fn(m); n++;
     }
     return n;
@@ -2121,12 +2166,12 @@
 
   // 687 緊急回避 / 688 魔装 / 689 超重装：按装备总重给同伴（含自己）加 buff
   //   源码 330625-330634 先按 var_243 过滤阵营，所以只作用于同阵营。
-  T[687] = (g, c) => { nearEach(g, c, true, (m) => { if (!sameSide(c, m)) return; if ((m.get(64) | 0) < 15000) buff(g, m, 33, 15, 15); }); return {}; };
-  T[688] = (g, c) => { nearEach(g, c, true, (m) => { if (!sameSide(c, m)) return; const w = m.get(64) | 0; if (w >= 15000 && w < 35000) buff(g, m, 34, 15, 15); }); return {}; };
-  T[689] = (g, c) => { nearEach(g, c, true, (m) => { if (!sameSide(c, m)) return; if ((m.get(64) | 0) >= 35000) buff(g, m, 35, 20, 20); }); return {}; };
-  // 721 和声突击 / 774 炼成掌：广域 buff
-  T[721] = (g, c) => { nearEach(g, c, true, (m) => buff(g, m, 65, 50, 50)); return {}; };
-  T[774] = (g, c) => { nearEach(g, c, true, (m) => buff(g, m, 49, 50, 50)); return {}; };
+  T[687] = (g, c) => { nearEach(g, c, true, true, (m) => { if ((m.get(64) | 0) < 15000) buff(g, m, 33, 15, 15); }); return {}; };
+  T[688] = (g, c) => { nearEach(g, c, true, true, (m) => { const w = m.get(64) | 0; if (w >= 15000 && w < 35000) buff(g, m, 34, 15, 15); }); return {}; };
+  T[689] = (g, c) => { nearEach(g, c, true, true, (m) => { if ((m.get(64) | 0) >= 35000) buff(g, m, 35, 20, 20); }); return {}; };
+  // 721 和声突击 / 774 炼成掌：广域 buff（330662/330691 有同伴过滤，旧版完全没过滤，连敌人都加 buff）
+  T[721] = (g, c) => { nearEach(g, c, true, true, (m) => buff(g, m, 65, 50, 50)); return {}; };
+  T[774] = (g, c) => { nearEach(g, c, true, true, (m) => buff(g, m, 49, 50, 50)); return {}; };
   // 656 鼓舞：严格照 333157-333205 的目标过滤链 ——
   //   ① 存活 ② 排除自己 ③ 玩家/同伴施法(caster<16)只作用于槽位<16 的同伴；
   //     NPC 施法只作用于关系值相同的角色 ④ 距离 ≤ var_83(3,656)%1000+1 = 7
@@ -2159,8 +2204,7 @@
   };
   // 669 狂化术：同类进入狂暴（含自己）
   T[669] = (g, c) => {
-    nearEach(g, c, true, (m) => {
-      if (!sameSide(c, m)) return;
+    nearEach(g, c, true, true, (m) => {
       if ((m.get(264) | 0) > 0) { say(g, `${nm(m)}已经处于狂暴状态。`); return; }
       m.set(264, (m.get(264) | 0) + rndOf(g)(20) + 10);
       say(g, `${nm(m)}狂暴化了。`);
@@ -2174,8 +2218,7 @@
       return {};
     }
     say(g, '与同伴的羁绊迸发出更强的力量！');
-    nearEach(g, c, true, (m) => {
-      if (!sameSide(c, m)) return;
+    nearEach(g, c, true, true, (m) => {
       const v = m.get(17) | 0;
       if (v < 100) return;
       buff(g, m, 17, v * 2, 50);
@@ -2190,7 +2233,7 @@
   T[674] = (g, c) => {
     dmgMp(c, (c.get(55) | 0) >> 1);
     say(g, `${nm(c)}释放出令人窒息的压迫感。`);
-    nearEach(g, c, false, (m) => {
+    nearEach(g, c, false, false, (m) => {
       if (sameSide(c, m)) return;
       subMorale(m, 50);
       if (rndOf(g)(8) === 0 && (m.get(255) | 0) === 0) m.set(255, 1);
@@ -2201,7 +2244,7 @@
   T[680] = (g, c) => {
     say(g, `${nm(c)}开始挑衅敌人。`);
     let hit = 0;
-    nearEach(g, c, false, (m) => {
+    nearEach(g, c, false, false, (m) => {
       if (sameSide(c, m)) return;
       if (cbit(m, 985)) return;
       m.set(201, (m.get(201) | 0) + 30);
@@ -2226,7 +2269,7 @@
   // 805 集体催眠：范围催眠；NPC 施放时还可能洗脑
   T[805] = (g, c) => {
     say(g, `${nm(c)}大范围释放了催眠术！`);
-    nearEach(g, c, false, (m) => {
+    nearEach(g, c, false, false, (m) => {
       if (sameSide(c, m)) return;
       if (cbit(m, 985)) return;
       con(g, m, 2, limit(c.get(54) | 0, 10, 2000));
@@ -2282,8 +2325,8 @@
     if (!map || !map.inBounds || !map.inBounds(tx, ty)) { say(g, '这里无法垂钓。'); return {}; }
     let foe = null;
     for (const m of (g.charas || [])) {
+      // 331053-331064：只按 rel==-3 全场挑敌人，源码无距离/LOS 限制
       if (!m || m === c || (m.get(0) | 0) !== 1 || (m.get(9) | 0) !== -3) continue;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA * 2) continue;
       foe = m; break;
     }
     if (!foe) { say(g, '似乎没有能钓到的猎物……'); return {}; }
@@ -2378,7 +2421,7 @@
       if ((c.get(27) | 0) === 675 && m !== c) return;           // 675 只作用于自己
       if (playerSide(c)) { if ((m.index | 0) >= 16) return; }
       else if ((m.get(9) | 0) !== (c.get(9) | 0)) return;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return;
       buff(g, m, 1, pw, 60);
       buff(g, m, 12, pw, 60);
       buff(g, m, 31, pw, 60);
@@ -2428,7 +2471,7 @@
     allAlive(g, (m) => {
       if (m === c) return;
       if (!isEnemy(c, m, 'side')) return;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return;
       buff(g, m, 6, 100 + (c.skill(16) | 0), 20);
       con(g, m, 2, 100 + (c.skill(16) | 0));
     });
@@ -2451,7 +2494,7 @@
     allAlive(g, (m) => {
       if (m === c) return;
       if (!isEnemy(c, m, 'side')) return;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return;
       dmg(g, m, (c.skill(188) | 0) * 2 + 5, c, 61, 100);
       con(g, m, 9, m.get(199) | 0);
     });
@@ -2463,7 +2506,7 @@
     allAlive(g, (m) => {
       if (cbit(m, 973)) return;
       if (m === c) buff(g, c, 16, 70000000, 20);
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return;
       if ((m.skill(57) | 0) > 0) {
         if (rndOf(g)((c.skill(16) | 0) + 1) > rndOf(g)(((m.skill(57) | 0)) + 1)) {
           buff(g, m, 16, 70000000, 44);
@@ -2482,7 +2525,7 @@
     allAlive(g, (m) => {
       if (m === c) return;
       if (!isEnemy(c, m, 'side2')) return;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return;
       foes.push(m);
     });
     if (!foes.length) return { implemented: true, nothing: true };
@@ -2507,7 +2550,7 @@
       if ((m.get(158) | 0) !== (c.get(158) | 0)) return false;
       if (playerSide(c)) { if ((m.index | 0) >= 16) return false; }
       else if ((m.get(9) | 0) !== (c.get(9) | 0)) return false;
-      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > AREA) return false;
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > areaRange()) return false;
       return true;
     };
     const n = (g.charas || []).filter((m) => m && (m.get(0) | 0) === 1 && kin(m, false)).length;
@@ -2621,8 +2664,7 @@
   T[637] = (g, c) => {
     const R = rndOf(g);
     let n = 0;
-    nearEach(g, c, true, (m) => {
-      if (!sameSide(c, m)) return;
+    nearEach(g, c, true, true, (m) => {
       const amt = idiv(m.get(51) | 0, 5) + R(10) + 5;
       if (Elona.Status && Elona.Status.healhp) Elona.Status.healhp(m, amt);
       n++;
@@ -2634,8 +2676,7 @@
   /** 779 盾牌架挡 330564-330613：同阵营、持盾者（96==1 且 32&1）得 buff 51 40/40 */
   T[779] = (g, c) => {
     let n = 0;
-    nearEach(g, c, true, (m) => {
-      if (!sameSide(c, m)) return;
+    nearEach(g, c, true, true, (m) => {
       if ((m.get(96) | 0) !== 1 || ((m.get(32) | 0) & 1) === 0) return;
       buff(g, m, 51, 40, 40); n++;
     });
@@ -2646,8 +2687,7 @@
   /** 783 重力偏转 330617-330650：buff 52 强度 = limit(262+20, 20, sorg(18)/2) 上限 300 */
   T[783] = (g, c) => {
     let n = 0;
-    nearEach(g, c, true, (m) => {
-      if (!sameSide(c, m)) return;
+    nearEach(g, c, true, true, (m) => {
       const spd = (Elona.Stats && Elona.Stats.sorg) ? (Elona.Stats.sorg(m, 18) | 0) : 0;
       let pw = limit((m.get(262) | 0) + 20, 20, idiv(spd, 2));
       if (pw > 300) pw = 300;
@@ -2664,7 +2704,7 @@
     const flag = g.getV65 ? (g.getV65(250 + 23) | 0) : 0;
     if (flag !== 5) return { implemented: true, nothing: true };
     let n = 0;
-    nearEach(g, c, false, (m) => {
+    nearEach(g, c, false, false, (m) => {
       if ((m.get(9) | 0) !== -3) return;
       m.set(50, 0);   // var_58(50) 当前 HP
       m.set(55, 0);   // var_58(55) 当前 MP

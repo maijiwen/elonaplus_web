@@ -1685,8 +1685,11 @@
 
     /** HP/MP 条与睡意/满腹度细条（203124-203226） */
     drawBars(p) {
-      const x1 = idiv(UI_W - 84, 2) - 100;   // var_1262 = 258
-      const x2 = idiv(UI_W - 84, 2) + 40;    // var_1264 = 398
+      // 原版 var_1262/1264 = 258/398；界面上把两条一起往前（左）挪一段，
+      // 让它们靠近左侧 Lv 区、与右侧 Sp/金钱之间留出更清楚的间隔。
+      const BAR_SHIFT = 56;
+      const x1 = idiv(UI_W - 84, 2) - 100 - BAR_SHIFT;   // 258 → 202
+      const x2 = idiv(UI_W - 84, 2) + 40 - BAR_SHIFT;    // 398 → 342
       const y = UI_TOP - 12;                 // var_1263/1265 = 500
 
       // 0-DF：去掉 0-DD 加的半透明暗底 —— 原版数值条直接压在地形上
