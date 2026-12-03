@@ -212,6 +212,7 @@
       Elona.Panels.openItemPicker(game, {
         title: '要破坏哪个箱子的锁？',
         hint: '↑↓ 选择　Esc 取消',
+        cmdId: 23, subMode: 14, includeGround: true,   // 296202：23,14 要扫地面
         filter: (it) => list.indexOf(it) >= 0,
         onPick: (idx, it) => {
           const rr = Elona.DungeonFx.forceUnlock(game, game.player, it);

@@ -178,15 +178,32 @@
       const o = opt || {};
       const rows = [];
       const inv = game.player.inv || [];
+      const cmdId = o.cmdId | 0;
+      // 原版 *label_2824（296199-296221）是 repeat 2：第一遍扫脚下格地面物品，
+      // 第二遍才扫背包；只有 296202 列出的命令跳过地面。这里的 cmdId 就是 var_486。
+      const GROUND_SKIP = [0, 2, 6, 10, 12, 16, 20, 21, 24, 25, 32];
+      const wantGround = (o.includeGround !== undefined)
+        ? !!o.includeGround
+        : !(GROUND_SKIP.indexOf(cmdId) >= 0 || (cmdId === 23 && (o.subMode | 0) !== 14));
       if (Array.isArray(o.rows)) rows.push(...o.rows);
       else {
+        if (wantGround) {
+          for (const it of this.groundItemsAtPlayer(game)) {
+            if (o.filter && !o.filter(it, -1)) continue;
+            it._onGround = true;
+            rows.push(it);
+          }
+        }
         for (let i = 0; i < inv.length; i++) {
           const it = inv[i];
           if (!it || (it.f[0] | 0) <= 0) continue;
           if (o.filter && !o.filter(it, i)) continue;
+          it._onGround = false;
           rows.push(it);
         }
       }
+      // 同 *label_2821：模式 1/13 把已装备物品的排序键减去 99999*1000
+      this.sortItemRows(rows, { equippedTop: cmdId === 1 || cmdId === 13 });
       this.closeOtherWindows();
       this.invPicker = {
         title: o.title || '选择物品',
@@ -499,6 +516,42 @@
 
     invalidateInventory() { this._invRows = null; },
 
+    /**
+     * 原版物品窗的排序键（*label_2824，start.hsp 296779-296800）：
+     *   var_484(1) = refitem(id,5) * 1000 + id
+     *   id=544（金钱袋）再 += f[25] + 900（按面额排）
+     *   var_486 == 1/13 时已装备物品（var_99(18) != 0）再 -= 99999*1000（置顶）
+     *   地面物品（var_450 == 0）再 -= 99999*2000（永远排在背包之前）
+     * 原版 *label_2821（296114-296132）按该键冒泡升序，同键保持稳定。
+     */
+    itemSortKey(it, opts) {
+      if (!it || !it.f) return 0;
+      const o = opts || {};
+      const id = it.id | 0;
+      let cat = 0;
+      if (Elona.ItemDB && Elona.ItemDB.ref) cat = (Elona.ItemDB.ref(id, 5) | 0);
+      let key = cat * 1000 + id;
+      if (id === 544) key += (it.f[25] | 0) + 900;
+      // 本项目 eqSlot>=0 才是「装备中」（f[18] 不可靠，见 core/loot.js 的说明）
+      if (o.equippedTop && it.eqSlot >= 0) key -= 99999 * 1000;
+      if (it._onGround) key -= 99999 * 2000;
+      return key;
+    },
+
+    /** 按原版 *label_2821 的规则原地排序道具行（rows 为物品实例数组） */
+    sortItemRows(rows, opts) {
+      if (!Array.isArray(rows)) return rows;
+      const U = this;
+      rows.sort((a, b) => {
+        const ia = (a && a.f) ? a : ((a && a.item) ? a.item : null);
+        const ib = (b && b.f) ? b : ((b && b.item) ? b.item : null);
+        if (!ia || !ib) return 0;
+        const ka = U.itemSortKey(ia, opts), kb = U.itemSortKey(ib, opts);
+        return (ka - kb) || ((ia.id | 0) - (ib.id | 0));
+      });
+      return rows;
+    },
+
     /** 构建当前模式下的可见行（缓存，供 renderer.drawInventory 使用） */
     /**
      * 玩家脚下这一格的物品（源码 `inv_getheader -1` 的 5080..5480 区段 +
@@ -534,8 +587,14 @@
       if (this.invMode === 'picker') {
         rows.push(...((this.invPicker && this.invPicker.rows) || []));
       } else if (this.invMode === 'bag') {
+        // 原版 var_486 == 1（背包）不在 296202 的 continue 列表里 → 两遍扫描：
+        //   第一遍扫脚下这一格的地面物品，第二遍才扫玩家背包。
+        for (const it of this.groundItemsAtPlayer(game)) {
+          it._onGround = true;
+          rows.push(it);
+        }
         for (const it of game.player.inv) {
-          if (it && it.f[0] > 0) rows.push(it);
+          if (it && it.f[0] > 0) { it._onGround = false; rows.push(it); }
         }
       } else if (this.invMode === 'identify') {
         // 296199 的 repeat 2：var_486 == 13（鑑定）同样先列脚下这一格的物品；
@@ -717,6 +776,15 @@
         // 图鉴：按 id 升序展示全部物品（使用名称表数据，不创建实例）
         const ids = Object.keys(Elona.ItemDB.data).map(Number).sort((a, b) => a - b);
         for (const id of ids) rows.push(id);
+      }
+      // 原版所有物品窗在绘制前都调用 *label_2821（296879 gosub）按
+      // refitem(id,5)*1000+id 升序排序；地面/已装备用负偏移置顶。
+      // 法术列表与图鉴的 rows 是数字 id，上面已各自按源码排好，不在此列。
+      if (rows.length && rows[0] && rows[0].f) {
+        const cmdId = (this.invMode === 'picker' && this.invPicker) ? (this.invPicker.cmdId | 0) : 0;
+        const equippedTop = this.invMode === 'bag' || this.invMode === 'identify'
+          || cmdId === 1 || cmdId === 13;
+        this.sortItemRows(rows, { equippedTop });
       }
       this._invRows = rows;
       return rows;
@@ -3061,14 +3129,20 @@
      */
     renderIdentifyList(game, action) {
       const p = game.player;
-      const unknown = (Elona.NPC.unknownItems ? Elona.NPC.unknownItems(p) : [])
-        .map((it) => ({ it, idx: (p.inv || []).indexOf(it) }));
+      // 296202 没有把 13（鑑定）列入跳过表 → 脚下一格的未鉴定物品同样可鉴定，
+      //   且排序时地面物品（var_450==0）带负偏移，排在最前。
+      const ground = this.groundItemsAtPlayer(game)
+        .filter((it) => ((it.f[8] | 0) < 3))
+        .map((it) => { it._onGround = true; return it; });
+      const bag = (Elona.NPC.unknownItems ? Elona.NPC.unknownItems(p) : []);
+      const unknown = ground.concat(bag);
       const kind = action === 'investigate' ? 2 : 0;
       const cost = Elona.NPC.calcIdentifyValue ? Elona.NPC.calcIdentifyValue(p, kind) : 0;
-      const entries = unknown.map(({ it, idx }) => ({
-        label: (Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id)),
+      const entries = unknown.map((it) => ({
+        label: (it._onGround ? '〔地面〕' : '')
+          + (Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id)),
         meta: `×${it.f[0] | 0}　难度 ${it.f[29] | 0}`,
-        arg: idx,
+        arg: it,
       }));
       if (!entries.length) { this.pushMessage('没有未鉴定的物品。'); return; }
       const header = `${action === 'investigate' ? '调查' : '鉴定'}（每件 ${cost} gold）`;

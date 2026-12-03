@@ -2912,7 +2912,7 @@
         title: spray ? '液体操纵弹：用哪瓶药水？' : '炼成雨：用哪瓶药水？',
         hint: '↑↓ 选择　Esc 取消（不可用于炼成雨的药水已隐藏）',
         cmdBar: true,                  // 0-GU：var_486 = 17（调合）族的药水选择也有页签
-        cmdId: 17,
+        cmdId: 17, includeGround: false,   // 实为 var_486=23,11 → 296202 跳过地面
         filter: (it) => P.canRain(it),
         onPick: (idx, it) => {
           const r = spray ? P.spray(g, g.player, it) : P.rain(g, g.player, it);
@@ -2946,7 +2946,7 @@
           title: '要对哪台瓶塞发射器进行二次改造？',
           hint: '↑↓ 选择　Esc 取消（只列已经改造过的）',
           cmdBar: true,                // 0-GU：改造选择同样保留命令页签条（var_486 = 17 族）
-          cmdId: 17,
+          cmdId: 17, includeGround: false,   // 实为 var_486=23,29 → 296202 跳过地面
           filter: (it) => isPoti(it) && (it.f[27] | 0) !== 0,
           onPick: (idx, poti) => {
             this.openXFrame(g, item, {
@@ -3034,13 +3034,17 @@
           const label = nm ? ((nm.ch || nm.en || nm.jp) || ('#' + eid)) : '未知效果';
           return `${charges} 发 / ${label}`;
         },
-        onPick: (idx) => {
+        onPick: (idx, it) => {
           // 0-EO：先按方向键选方向（315822「どの方向に振る？」），由 DirSel 的 item 档接手
-          const r = g.useItem(idx, 0, { askDirection: true });
+          // 0-Ag：296202 的 9（挥杖）不在跳过地面表里 —— 站在魔杖上也要能挥。
+          const onGround = !!(it && it._onGround);
+          const r = onGround
+            ? g.useGroundItem(it, { askDirection: true })
+            : g.useItem(idx, 0, { askDirection: true });
           if (r && r.reason === 'need-direction' && Elona.DirSel) {
             // 0-Z50 / 315822 + *label_2893：玩家周围八个箭头，方向键选相邻格；
             // passEmpty 让「选中空格」以 target=null 交给效果本体（409 → 何もおきない…）。
-            Elona.DirSel.startItem(g, idx, 1, null, { allowEmpty: true, passEmpty: true });
+            Elona.DirSel.startItem(g, idx, 1, onGround ? it : null, { allowEmpty: true, passEmpty: true });
             Elona.UI.pushMessage('朝哪个方向挥杖？（↖↑↗/←→/↙↓↘，Esc 取消）');
             return;
           }
@@ -3307,7 +3311,8 @@
         cmdBar: true,                  // 0-GU：var_486 = 19（供奉）时同样带命令页签条
         cmdId: 19,
         onPick: (idx, it) => {
-          const r = (F && F.offer) ? F.offer(g, g.player, idx) : M.offer(g, g.player, idx);
+          // 19 同样要能献祭脚下那一格的物品：Faith.offer(g,c,idx,item) 支持直接传实例
+          const r = (F && F.offer) ? F.offer(g, g.player, idx, it) : M.offer(g, g.player, idx, it);
           if (r && r.ok) {
             for (const m of (r.messages || [])) this.pushMsg(m);
             if (!r.messages || !r.messages.length) {

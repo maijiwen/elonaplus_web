@@ -579,9 +579,25 @@
           genes: r.genes, brushCount: r.brushCount, message: r.message };
       }
     }
-    // 非畜牧目标：原版 333940-334955 的普通「爱抚」表现（本项目的近似）
+    // 非畜牧目标：原版 333940-334955 的普通「爱抚」表现
+    // 334072-334078：对自己 → 「what?」
+    if (t === c && (c.index | 0) === 0) {
+      say(g, '什么？');
+      return { implemented: true, nothing: true };
+    }
     if (guardJuA(g, t)) return { implemented: true, nothing: true };
     if (cbit(t, 1012)) return { implemented: true, already: true };
+    // 334083：必须打印「rubbed」——此前只改内部状态，选完方向后屏幕上毫无反馈，
+    //   看起来就像「八方向流程没有实现」。
+    say(g, `${nm(c)}抚摸了${nm(t)}。`);
+    // 334091：玩家对好感<100 的目标，按爱抚技能(12)掷骰成功则提升好感
+    if ((c.index | 0) === 0 && (t.get(17) | 0) < 100 && g.rng) {
+      const sk = (c.skill ? (c.skill(12) | 0) : 0);
+      if (g.rng.rnd(sk + 1) < g.rng.rnd(200)) {
+        if (Elona.Relation && Elona.Relation.modimp) Elona.Relation.modimp(t, 5, g);
+        else t.set(17, (t.get(17) | 0) + 5);
+      }
+    }
     t.set(79, 6 + 100 * 3);                                 // 行动模式：被爱抚
     t.set(177, 5);
     setCbit(t, 1012, 1);
@@ -1010,7 +1026,10 @@
     if (!D || typeof D.forceUnlock !== 'function') return { implemented: true, nothing: true };
     const actor = c || (g && g.player);
     const inv = (actor && actor.inv) || [];
-    const candidates = inv.filter((it) => it && it.f && (it.f[0] | 0) > 0
+    // 23,14 不在 296202 的跳过表里：脚下这一格的上锁容器也能砸。
+    const ground = (Elona.UI && Elona.UI.groundItemsAtPlayer)
+      ? Elona.UI.groundItemsAtPlayer(g) : [];
+    const candidates = ground.concat(inv).filter((it) => it && it.f && (it.f[0] | 0) > 0
       && (it.f[25] | 0) !== 0 && (it.f[26] | 0) > 0 && (it.id | 0) !== 784);
     if (!candidates.length) return { implemented: true, nothing: true, reason: 'no-locked-container' };
     // 源码 var_486=23,14 的物品选择窗；交给 UI 让玩家自己挑上锁容器
@@ -2108,16 +2127,34 @@
   // 721 和声突击 / 774 炼成掌：广域 buff
   T[721] = (g, c) => { nearEach(g, c, true, (m) => buff(g, m, 65, 50, 50)); return {}; };
   T[774] = (g, c) => { nearEach(g, c, true, (m) => buff(g, m, 49, 50, 50)); return {}; };
-  // 656 鼓舞：除自己以外的同伴获得魅力×3 的士气/速度
+  // 656 鼓舞：严格照 333157-333205 的目标过滤链 ——
+  //   ① 存活 ② 排除自己 ③ 玩家/同伴施法(caster<16)只作用于槽位<16 的同伴；
+  //     NPC 施法只作用于关系值相同的角色 ④ 距离 ≤ var_83(3,656)%1000+1 = 7
+  //   ⑤ fov_los 视线。旧的 nearEach + sameSide 把中立 NPC（关系>=-1）也算同侧，
+  //     于是「连 NPC 都强化了」，且半径误写成 4、完全没有视线判定。
   T[656] = (g, c) => {
     say(g, `${nm(c)}鼓舞了同伴。`);
     const ch = c.get(17) | 0;
-    nearEach(g, c, false, (m) => {
-      if (!sameSide(c, m)) return;
+    const casterIdx = c.index | 0;
+    const f3 = (Elona.Spell && Elona.Spell.field) ? (Elona.Spell.field(656, 3) | 0) : 3006;
+    const range = (f3 % 1000) + 1;   // 3006 → 7
+    for (const m of (g.charas || [])) {
+      if (!m || m === c || (m.get(0) | 0) !== 1) continue;
+      const mi = m.index | 0;
+      if (casterIdx < 16) {
+        if (mi >= 16) continue;                    // 333173-333176：只强化同伴槽
+      } else if ((m.get(9) | 0) !== (c.get(9) | 0)) {
+        continue;                                  // 333178-333182：NPC 只作用同阵营
+      }
+      if (Elona.Battle.dist(c.x, c.y, m.x, m.y) > range) continue;
+      if (Elona.Spell && Elona.Spell.fovLos
+          && !Elona.Spell.fovLos(g, c.x, c.y, m.x, m.y)) continue;   // 333189 fov_los
+      // 333192-333199 只有 synccheck 通过者才显示「excited!」，且 txtef 4（蓝）
+      if (g.txtef && (!Elona.Party || !Elona.Party.isAlly || Elona.Party.isAlly(m))) g.txtef(4);
       buff(g, m, 5, ch * 3 + 50, 75);
       buff(g, m, 7, ch * 3 + 100, 75);
       say(g, `${nm(m)}兴奋了起来！`);
-    });
+    }
     return {};
   };
   // 669 狂化术：同类进入狂暴（含自己）

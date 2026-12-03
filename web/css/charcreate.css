@@ -366,7 +366,7 @@
   border-color: #9fb9d8;
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
 }
-.cc-feat-name { color: #006400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-feat-name { color: #000000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-feat-cur {
   width: 8px; height: 8px; flex: 0 0 auto; margin-left: auto; opacity: 0;
   background: linear-gradient(135deg, #f2f7ff 0%, #6aa6de 40%, #21447c 100%);
@@ -374,7 +374,7 @@
 }
 .cc-feat-row.on .cc-feat-cur { opacity: 1; }
 .cc-feat-desc {
-  flex: 1 1 auto; min-width: 0; color: #006400;
+  flex: 1 1 auto; min-width: 0; color: #000000;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cc-feat-tag { margin-right: 4px; opacity: 0.88; }

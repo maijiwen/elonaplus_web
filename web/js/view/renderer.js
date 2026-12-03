@@ -2327,9 +2327,9 @@
           count = row.f[0] | 0;
           // 列表用实例名（含 ego/材质/称号/祝福前缀），与原版 itemname 一致
           name = Elona.ItemDB.instanceName(row);
-          // 0-DF：会列出脚下物品的窗口统一加标记（源码中它们来自 header -1）
-          if (row._onGround && (UI.invMode === 'use' || UI.invMode === 'throw'
-            || UI.invMode === 'offer' || UI.invMode === 'identify')) {
+          // 0-DF / 0-ZAg：会列出脚下物品的窗口统一加标记（源码中它们来自 header -1）
+          //   X 键背包窗（bag）同样会并列显示脚下物品，沿用同一个标记。
+          if (row._onGround) {
             name = '〔地面〕' + name;
           }
           weight = (row.f[7] | 0) * count;

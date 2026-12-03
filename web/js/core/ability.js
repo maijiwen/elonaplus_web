@@ -433,6 +433,15 @@
         && (cls === 2000 || cls === 6000 || cls === 7000 || cls === 8000 || cls === 9000);
       const selfOnly = !needsTarget
         && (SELF_CAST[aid] || f1 === 0 || f1 === 4 || f1 === 5 || f1 === 9 || idiv(f1, 1000) === 1);
+      // 4.8a 近距离能力（类别 8000）：*label_2959（315665-315674）对玩家
+      //   `var_243 == 0` 是**无条件** `gosub *label_2893` 弹八方向准星，
+      //   不读 var_58(29) 的锁定槽 —— 701 爱抚之手、613 等必须如此。
+      //   放在下面的锁定读取之前，否则锁着目标时 target!==p 会把方向档跳过，
+      //   变成「按下去什么都不发生 / 直接对锁定目标发动」。
+      if (!o.target && !o.tile && !o.resume && cls === 8000
+          && Elona.DirSel && Elona.DirSel.needs(aid, p)) {
+        return { ok: false, reason: 'need-direction', dirs: true, range: Elona.DirSel.rangeOf(aid) };
+      }
       if (!selfOnly && !o.target && Elona.Aim) {
         const lock = Elona.Aim.target(g);
         if (lock && lock.chara && (lock.chara.get(0) | 0) === 1) target = lock.chara;

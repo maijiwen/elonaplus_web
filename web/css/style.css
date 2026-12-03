@@ -897,12 +897,15 @@ table tr.pui-row:hover > td, table tr.pui-opt:hover > td { background: rgba(120,
 }
 .feat-lv.max { background: #8f3a2e; border-color: #6b281e; color: #fff; }
 
-/* 原版颜色（285754-285772） */
-.color-normal { color: #1a1208; }
+/* 原版颜色（285754-285772）：
+   可取得天赋的排序键是 id+1（<10000）、等级 var_97==0 → color 0,0,0（黑）；
+   99999 的 [bit]/[ETC] 行同样是黑；只有 99998 的 [AWAKE] 觉醒行才是绿(0,100,0)。 */
+.color-normal { color: #000000; }
 .color-pos { color: #000078; }
 .color-neg { color: #960000; }
-.color-avail, .color-awake { color: #006400; }
-.color-bit { color: #1a1208; }
+.color-avail { color: #000000; }
+.color-awake { color: #006400; }
+.color-bit { color: #000000; }
 
 .feat-empty {
   position: relative;

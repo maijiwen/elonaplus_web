@@ -793,7 +793,9 @@
    * @param {number} roll 250（鉴定）或 1000（调查）
    */
   function identifyOne(g, npc, player, idx, roll) {
-    const it = (player.inv || [])[idx];
+    // 原版 var_486=13 不在 296202 的跳过表里：可以鉴定脚下那一格的物品。
+    // 传物品实例时直接使用，传数字时仍是背包槽号。
+    const it = (idx && idx.f) ? idx : (player.inv || [])[idx];
     if (!it || (it.f[0] | 0) <= 0) return { ok: false, reason: 'no-item', message: '没有这件物品。' };
     if ((it.f[8] | 0) >= 3) return { ok: false, reason: 'known', message: '这件物品已经完全鉴定过了。' };
     const kind = (roll | 0) >= 1000 ? 2 : 0;
