@@ -105,5 +105,88 @@
     }
   }
 
-  Elona.UiKit = { FONT, loadImage, text, btext, vtext, cnvweight, drawWindow };
+  /**
+   * 从 BMP/图像中裁切指定区域，并以边缘纯黑（r<=8 && g<=8 && b<=8）做 flood-fill 透明抠图，
+   * 导出 PNG data URL。避免误伤图案内部的黑色线条。
+   */
+  function cropKeyedDataUrl(img, sx, sy, sw, sh, edgeFlood) {
+    const cv = document.createElement('canvas');
+    cv.width = sw; cv.height = sh;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const im = ctx.getImageData(0, 0, sw, sh);
+    const d = im.data;
+    const isBlack = (idx) => d[idx] <= 8 && d[idx + 1] <= 8 && d[idx + 2] <= 8;
+    if (edgeFlood) {
+      const seen = new Uint8Array(sw * sh);
+      const q = [];
+      const push = (x, y) => {
+        if (x < 0 || y < 0 || x >= sw || y >= sh) return;
+        const p = y * sw + x;
+        if (seen[p]) return;
+        if (!isBlack(p * 4)) return;
+        seen[p] = 1;
+        q.push(p);
+      };
+      for (let x = 0; x < sw; x++) { push(x, 0); push(x, sh - 1); }
+      for (let y = 0; y < sh; y++) { push(0, y); push(sw - 1, y); }
+      let head = 0;
+      while (head < q.length) {
+        const p = q[head++];
+        d[p * 4 + 3] = 0;
+        const x = p % sw, y = (p / sw) | 0;
+        push(x + 1, y); push(x - 1, y); push(x, y + 1); push(x, y - 1);
+      }
+    } else {
+      for (let i = 0; i < d.length; i += 4) {
+        if (isBlack(i)) d[i + 3] = 0;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+    return cv.toDataURL('image/png');
+  }
+
+  let _featAssetsPromise = null;
+  /**
+   * 懒加载「天赋与体质」窗口所需的原版图元（interface.bmp + deco_feat.bmp），
+   * 写入 CSS 变量供 panels.js（F 键）与 charcreate.js（创角）共用。
+   */
+  function ensureFeatAssets() {
+    if (_featAssetsPromise) return _featAssetsPromise;
+    _featAssetsPromise = (async () => {
+      if (typeof document === 'undefined') return false;
+      const [iface, deco] = await Promise.all([
+        loadImage('assets/graphic/interface.bmp'),
+        loadImage('assets/graphic/deco_feat.bmp'),
+      ]);
+      const st = document.documentElement.style;
+      if (iface) {
+        try {
+          st.setProperty('--feat-badge', `url(${cropKeyedDataUrl(iface, 816, 48, 48, 48, true)})`);
+          for (let i = 0; i < 6; i++) {
+            st.setProperty(`--feat-ico-${i}`, `url(${cropKeyedDataUrl(iface, 384 + i * 24, 336, 24, 24, true)})`);
+          }
+          // 若 --pui-tile 尚未设置，顺便填充
+          if (!st.getPropertyValue('--pui-tile')) {
+            const cv = document.createElement('canvas');
+            cv.width = 144; cv.height = 96;
+            cv.getContext('2d').drawImage(iface, 64, 96, 144, 96, 0, 0, 144, 96);
+            st.setProperty('--pui-tile', `url(${cv.toDataURL('image/png')})`);
+          }
+        } catch (_) { /* ignore */ }
+      }
+      if (deco) {
+        try {
+          st.setProperty('--feat-deco-sword', `url(${cropKeyedDataUrl(deco, 0, 0, 48, 192, true)})`);
+          st.setProperty('--feat-deco-tl', `url(${cropKeyedDataUrl(deco, 48, 0, 48, 144, true)})`);
+          st.setProperty('--feat-deco-tr', `url(${cropKeyedDataUrl(deco, 0, 192, 96, 72, true)})`);
+          st.setProperty('--feat-deco-bl', `url(${cropKeyedDataUrl(deco, 48, 144, 96, 48, true)})`);
+        } catch (_) { /* ignore */ }
+      }
+      return true;
+    })();
+    return _featAssetsPromise;
+  }
+
+  Elona.UiKit = { FONT, loadImage, text, btext, vtext, cnvweight, drawWindow, ensureFeatAssets };
 })(window);

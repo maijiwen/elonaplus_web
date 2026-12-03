@@ -2288,66 +2288,162 @@
      */
     async openTraits(g) {
       try { await Elona.Traits.load(); } catch (e) { /* 无数据 */ }
+      if (Elona.UiKit && Elona.UiKit.ensureFeatAssets) {
+        try { await Elona.UiKit.ensureFeatAssets(); } catch (e) { /* ignore */ }
+      }
       if (!Elona.Traits.ready()) {
-        this.open('traits', '特徴と体質', '<div class="pui-dim">数据（traits.json）缺失。</div>', { wide: true });
+        this.open('traits', '天赋与体质', '<div class="pui-dim">数据（traits.json）缺失。</div>', { wide: true });
         return;
       }
       this._profFeat = null;
+      this.traitPage = 0;
+      this.traitTargetIdx = 0;
       this.renderTraits(g);
     },
 
     /**
      * 特征与体质的绘制 —— `*label_2697`（285132-285676）建表，
-     * 之后进入 `*label_2698`（285677-285837）的绘制与按键循环：
-     * 段标题、`display_key` 行号、等级/说明、以及「取得」的按键分支都在这里。
-     * 本方法是这两段的等价实现（HTML 面板版）。
-     *
-     * 「取得できるフィート」段的每一行都是可选行：
-     *   原版 285727 `display_key …, cnt` 给段内第 cnt 行标上数字键，
-     *   285802-285837 在按下该键（var_138 == var_446(cnt)）且 var_65(93) > 0 时取得。
-     * 本项目沿用同一套键位：段内第 0 行 = 键 0，第 9 行 = 键 9；
-     * 方向键上下移动光标、Enter 取得当前行。
+     * `*label_2698`（285677-285925）按 15 行/页绘制窗口、四角装饰、类别图标、
+     * a~o 键帽、颜色区分（蓝=正面 / 红=负面 / 绿=可取得/觉醒）、+/- 翻页与 z/x 切换同伴。
      */
     renderTraits(g) {
-      const p = g.player;
-      const data = Elona.Traits.build(g, p);
+      const party = (Elona.Party && Elona.Party.members) ? Elona.Party.members(g) : [];
+      const targets = [g.player].concat(party.filter((c) => c && (c.get ? (c.get(0) | 0) === 1 : true)));
+      const tLen = Math.max(1, targets.length);
+      this.traitTargetIdx = ((this.traitTargetIdx | 0) % tLen + tLen) % tLen;
+      const target = targets[this.traitTargetIdx] || g.player;
+      const isPlayer = (target === g.player);
+
+      const data = Elona.Traits.build(g, target);
       const pts = (g.getV65(93) | 0);
+
+      // 扁平化为源码顺序的行数组（每页 15 行，285114 var_893 = 15）
+      const flat = [];
       const availIds = [];
-      let n = 0;
-      let html = '';
       for (const grp of data.groups) {
-        if (grp.title) html += `<div class="pui-sep">${esc(grp.title)}</div>`;
+        if (grp.title) {
+          flat.push({ kind: 'sep', title: grp.title });
+        }
         for (const it of grp.items) {
-          n++;
           if (grp.key === 'available') {
-            const i = availIds.length;
+            const availIdx = availIds.length;
             availIds.push(it.id);
-            const key = i < 10 ? String(i) : '';
-            html += `<div class="pui-row pui-trait pui-trait-avail" data-i="${i}">`
-              + `<span class="pui-key">${key}</span>`
-              + `<span class="pui-tleft">${esc(it.left || '')}</span>`
-              + `<span class="pui-ttext"><span class="pui-ttag">${esc(it.tag)}</span>${esc(it.text)}</span>`
-              + `<span class="pui-num">${it.level | 0}/${it.maxLevel | 0}${it.maxed ? ' MAX' : ''}</span></div>`;
-            continue;
+            flat.push({ kind: 'avail', it, availIdx });
+          } else {
+            flat.push({ kind: 'trait', it });
           }
-          html += `<div class="pui-trait${it.available ? ' pui-trait-avail' : ''}">`
-            + `<span class="pui-tleft">${esc(it.left || '')}</span>`
-            + `<span class="pui-ttext"><span class="pui-ttag">${esc(it.tag)}</span>${esc(it.text)}</span></div>`;
         }
       }
-      if (!n) html = '<div class="pui-dim">特に何もない。(Nothing particular.)</div>';
-      this.rows = availIds;
-      this.open('traits', `特徴と体質（${n}）${pts > 0 ? '　取得可能 ' + pts : ''}`, html, {
+
+      const PER = 15;
+      const pages = Math.max(1, Math.ceil(flat.length / PER));
+      const reqPg = this.traitPage | 0;
+      const pg = ((reqPg % pages) + pages) % pages;
+      this.traitPage = pg;
+      const slice = flat.slice(pg * PER, pg * PER + PER);
+
+      const LETTERS = 'abcdefghijklmno';
+      const pageAvailKeyMap = Object.create(null); // letter -> pageAvailIds 下标
+      const pageAvailIds = [];
+      let html = '<div class="feat-deco feat-deco-tl"></div>'
+        + '<div class="feat-deco feat-deco-tr"></div>'
+        + '<div class="feat-deco feat-deco-bl"></div>'
+        + '<div class="feat-deco feat-deco-sword"></div>'
+        + '<div class="feat-head">'
+        + '<span class="feat-badge"></span>'
+        + '<span class="feat-title">天赋与体质</span>'
+        + '<span class="feat-head-hint">Enter [取得天赋]　+,- [翻页]　z,x [同伴]</span>'
+        + '</div>'
+        + '<div class="feat-topics">'
+        + '<span class="feat-topic">天赋名称</span>'
+        + '<span class="feat-topic feat-topic-desc">天赋效果</span>'
+        + '</div>';
+
+      if (!flat.length) {
+        html += '<div class="feat-empty">（没有什么特别的特征）</div>';
+      } else {
+        html += '<div class="feat-list">';
+        for (let cnt = 0; cnt < slice.length; cnt++) {
+          const row = slice[cnt];
+          const evenCls = (cnt % 2 === 0) ? ' even' : '';
+          if (row.kind === 'sep') {
+            html += `<div class="feat-row feat-sep">${esc(row.title)}</div>`;
+            continue;
+          }
+          const it = row.it;
+          const cat = (it.cat === undefined) ? 0 : Math.max(0, Math.min(5, it.cat | 0));
+          const icoStyle = `style="background-image:var(--feat-ico-${cat})"`;
+          if (row.kind === 'avail') {
+            const pIdx = pageAvailIds.length;
+            pageAvailIds.push(it.id);
+            const keyChar = LETTERS[cnt] || '';
+            if (keyChar) pageAvailKeyMap[keyChar] = pIdx;
+            const lvTag = (it.maxLevel > 1)
+              ? ` <span class="feat-lv${it.maxed ? ' max' : ''}">Lv.${it.level | 0}/${it.maxLevel | 0}${it.maxed ? ' MAX' : ''}</span>`
+              : (it.maxed ? ' <span class="feat-lv max">MAX</span>' : '');
+            html += `<div class="pui-row feat-row feat-avail${evenCls}" data-i="${pIdx}">`
+              + `<span class="feat-ico" ${icoStyle}></span>`
+              + `<span class="feat-key">${keyChar}</span>`
+              + `<span class="feat-name-box"><span class="feat-name color-avail">${esc(it.left || '')}${lvTag}</span><i class="feat-cur"></i></span>`
+              + `<span class="feat-desc color-avail"><span class="feat-tag">${esc(it.tag)}</span>${esc(it.text)}</span>`
+              + '</div>';
+            continue;
+          }
+          const cKind = it.colorKind || 'normal';
+          html += `<div class="feat-row feat-owned${evenCls}">`
+            + `<span class="feat-ico" ${icoStyle}></span>`
+            + `<span class="feat-tleft color-${cKind}">${esc(it.left || '')}</span>`
+            + `<span class="feat-desc color-${cKind}"><span class="feat-tag">${esc(it.tag)}</span>${esc(it.text)}</span>`
+            + '</div>';
+        }
+        html += '</div>';
+      }
+
+      const note = isPlayer
+        ? (pts > 0 ? `还可获得 ${pts} 个天赋` : '当前没有可用的天赋点')
+        : `${esc(target.name || '同伴')}的特性`;
+      html += '<div class="feat-foot">'
+        + `<span class="feat-note">${note}</span>`
+        + `<span class="feat-page">Page. ${pg + 1}/${pages}</span>`
+        + '</div>';
+
+      this.rows = pageAvailIds;
+      this.open('traits', '天赋与体质', html, {
         wide: true,
-        hint: availIds.length ? '0~9 取得 / 升级该行　↑↓ 选择　Enter 取得　Esc 关闭' : 'Esc 关闭',
+        cls: 'feat-sheet',
+        bare: true,
         onPick: (id) => this.takeFeat(g, id),
       });
       this.onKeyFn = (e) => {
-        if (!availIds.length || !/^[0-9]$/.test(e.key)) return false;
-        const id = availIds[parseInt(e.key, 10)];
-        if (id === undefined) return false;
-        this.takeFeat(g, id);
-        return true;
+        const k = e.key;
+        if (k === 'Shift') { this.close(); return true; }
+        if (k === '+' || k === '=' || k === 'PageDown' || k === 'ArrowRight') {
+          if (pages > 1) { this.traitPage = pg + 1; this.renderTraits(g); }
+          return true;
+        }
+        if (k === '-' || k === '_' || k === 'PageUp' || k === 'ArrowLeft') {
+          if (pages > 1) { this.traitPage = pg - 1; this.renderTraits(g); }
+          return true;
+        }
+        if (k === 'z' || k === 'Z') {
+          if (tLen > 1) { this.traitTargetIdx = (this.traitTargetIdx - 1 + tLen) % tLen; this.traitPage = 0; this.renderTraits(g); }
+          return true;
+        }
+        if (k === 'x' || k === 'X') {
+          if (tLen > 1) { this.traitTargetIdx = (this.traitTargetIdx + 1) % tLen; this.traitPage = 0; this.renderTraits(g); }
+          return true;
+        }
+        if (!pageAvailIds.length) return false;
+        const low = (k || '').toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(pageAvailKeyMap, low)) {
+          const id = pageAvailIds[pageAvailKeyMap[low]];
+          if (id !== undefined) { this.takeFeat(g, id); return true; }
+        }
+        if (/^[0-9]$/.test(k)) {
+          const id = pageAvailIds[parseInt(k, 10)];
+          if (id !== undefined) { this.takeFeat(g, id); return true; }
+        }
+        return false;
       };
     },
 

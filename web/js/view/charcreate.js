@@ -45,7 +45,7 @@
     '能力掷点', '天赋与体质', '外观调整', '模式选择', ''];
   const WIN_CLASS = [
     'cc-win-alias', 'cc-win-profile', 'cc-win-wide', 'cc-win-small', 'cc-win-wide',
-    'cc-win-wide', 'cc-win-roll', 'cc-win-wide', 'cc-win-look', 'cc-win-wide', 'cc-win-wide',
+    'cc-win-wide', 'cc-win-roll', 'cc-win-feat', 'cc-win-look', 'cc-win-wide', 'cc-win-wide',
   ];
 
   const LETTERS = 'abcdefghijklmnopqrs';
@@ -216,7 +216,13 @@
   }
 
   // ---------------------------------------------------------------- 装饰
-  function deco() {
+  function deco(step) {
+    if (step === IDX.feat) {
+      return '<div class="cc-feat-deco cc-feat-deco-tl"></div>'
+        + '<div class="cc-feat-deco cc-feat-deco-tr"></div>'
+        + '<div class="cc-feat-deco cc-feat-deco-bl"></div>'
+        + '<div class="cc-feat-deco cc-feat-deco-sword"></div>';
+    }
     const leaf = `<svg viewBox="0 0 92 56" width="92" height="56" xmlns="http://www.w3.org/2000/svg">
       <path d="M2 52 Q18 38 30 20 Q40 6 62 4" fill="none" stroke="#7c8ea0" stroke-width="2"/>
       <path d="M22 30 Q14 18 4 16 Q10 30 22 30Z" fill="#8ea6a0" stroke="#5c7570" stroke-width="1"/>
@@ -433,7 +439,7 @@
   function stepFeat() {
     const p = S.player;
     const ids = cfg.api.featCandidates(p) || [];
-    const per = 5;
+    const per = 15;
     const pages = Math.max(1, Math.ceil(ids.length / per));
     S.featPages = pages;
     if (S.page >= pages) S.page = pages - 1;
@@ -445,9 +451,12 @@
       const nm = cfg.api.featName(id, Math.min(lv + 1, max));
       const ds = cfg.api.featDesc(id);
       const lvl = max > 1 ? `<span class="cc-feat-lv${full ? ' max' : ''}">Lv.${lv}/${max}</span>` : '';
-      return `<div class="cc-row${i === S.sel ? ' on' : ''}${full ? ' cc-feat-full' : ''}" data-act="featrow" data-i="${i}" style="width:760px;height:28px">`
-        + `<span class="cc-attr-icon" style="color:#c8a52a">✦</span>${keyHtml(i)}`
-        + `<span style="width:170px">${esc(nm)}</span><span style="font-size:14px;flex:1">${esc(ds)}</span>${lvl}</div>`;
+      const evenCls = (i % 2 === 0) ? ' even' : '';
+      return `<div class="cc-feat-row${i === S.sel ? ' on' : ''}${evenCls}${full ? ' cc-feat-full' : ''}" data-act="featrow" data-i="${i}">`
+        + `<span class="cc-feat-ico"></span>${keyHtml(i)}`
+        + `<span class="cc-feat-name-box"><span class="cc-feat-name">${esc(nm)}</span>${lvl}<i class="cc-feat-cur"></i></span>`
+        + `<span class="cc-feat-desc"><span class="cc-feat-tag">[天赋]</span>${esc(ds)}</span>`
+        + `</div>`;
     }).join('');
     const picked = featPickedIds().map(id => {
       const lv = featLevel(id), max = featMaxOf(id);
@@ -456,14 +465,14 @@
         + `<span class="ico">✦</span>${esc(cfg.api.featName(id, lv))}${tag}</div>`;
     }).join('');
     const left = featPointsLeft();
-    return `<div class="cc-topic" style="position:absolute;left:28px;top:52px">天赋名称</div>`
-      + `<div class="cc-topic" style="position:absolute;left:340px;top:52px">天赋效果</div>`
-      + `<div class="cc-list" style="left:28px;top:84px;width:780px">${rows}</div>`
-      + `<div class="cc-feat-picked"><div class="lab">◆ 天赋与体质（点击可退一级）</div>`
-      + `${picked || '<div class="pick" style="color:#666">（尚未选择）</div>'}</div>`
-      + `<div class="cc-feat-notice" style="position:absolute;left:0;right:0;bottom:44px;text-align:center;font-weight:bold;font-size:14px">`
+    return `<div class="cc-topic cc-feat-topic-name">天赋名称</div>`
+      + `<div class="cc-topic cc-feat-topic-desc">天赋效果</div>`
+      + `<div class="cc-feat-list">${rows}</div>`
+      + `<div class="cc-feat-picked"><span class="lab">◆ 已选天赋（点击退一级）：</span>`
+      + `${picked || '<span class="pick empty">（尚未选择）</span>'}</div>`
+      + `<div class="cc-feat-notice">`
       + `${S.notice ? `<span style="color:#a02020">${esc(S.notice)}　</span>` : ''}`
-      + `还可获得 ${left} 点天赋${maxHint()}</div>`;
+      + `还可获得 ${left} 个天赋${maxHint()}</div>`;
   }
 
   /** 底部给一句多级提示，避免玩家以为只能选 3 个不同的 */
@@ -795,8 +804,12 @@
     if (!t) return '';
     const small = (step === IDX.alias || step === IDX.profile || step === IDX.gender
       || step === IDX.attr || step === IDX.look);
-    return `<div class="cc-title${small ? ' cc-title-small' : ''}${step === IDX.feat ? ' cc-title-center' : ''}">`
-      + (step === IDX.feat ? '<span style="color:#e8992f;margin-right:10px">♟</span>' : '') + esc(t) + '</div>';
+    if (step === IDX.feat) {
+      return `<div class="cc-feat-head"><span class="cc-feat-badge"></span>`
+        + `<span class="cc-title cc-title-feat">${esc(t)}</span>`
+        + `<span class="cc-feat-head-hint">Enter [取得天赋]　+,- [翻页]</span></div>`;
+    }
+    return `<div class="cc-title${small ? ' cc-title-small' : ''}">${esc(t)}</div>`;
   }
 
   function render() {
@@ -806,7 +819,7 @@
     // TIPS[1] 是源码日文原句，仅保留在常量里供对照，不出现在界面上
     root.innerHTML = `<div class="cc-hint-bar">${esc(tip[0])}</div>`
       + `<div class="cc-window ${WIN_CLASS[step]}">`
-      + deco() + titleOf(step) + bodyOf(step)
+      + deco(step) + titleOf(step) + bodyOf(step)
       + (pageOf(step) ? `<div class="cc-page">${pageOf(step)}</div>` : '')
       + footOf(step)
       + `</div>`
@@ -867,7 +880,7 @@
       case 'class': return cfg.api.classes();
       case 'skill': return skillIds().slice((S.page | 0) * 15, (S.page | 0) * 15 + 15);
       case 'attr': return ['确定', '重新抽取'].concat(ATTRS.map(a => a.ch));
-      case 'feat': return (cfg.api.featCandidates(S.player) || []).slice((S.page | 0) * 5, (S.page | 0) * 5 + 5);
+      case 'feat': return (cfg.api.featCandidates(S.player) || []).slice((S.page | 0) * 15, (S.page | 0) * 15 + 15);
       case 'look': return LOOK_PAGES[S.lookPage | 0];
       case 'mode': return cfg.api.modes();
       default: return [];
@@ -1322,6 +1335,9 @@
     root.addEventListener('input', onInput);
     global.removeEventListener('resize', fitStage);
     global.addEventListener('resize', fitStage);
+    if (Elona.UiKit && Elona.UiKit.ensureFeatAssets) {
+      try { Elona.UiKit.ensureFeatAssets(); } catch (_) { /* ignore */ }
+    }
     return cfg.api.build(S, false).then(() => { render(); return S; }).catch(() => { render(); return S; });
   }
 

@@ -40,10 +40,10 @@
 
   /** 285218-285249：var_92(0) → 分类标签 */
   const CAT_TAG = {
-    0: { jp: '[フィート]', en: '[Feat]' },
-    1: { jp: '[変異]', en: '[Mutation]' },
+    0: { jp: '[天赋]', en: '[Feat]' },
+    1: { jp: '[变异]', en: '[Mutation]' },
     2: { jp: '[先天]', en: '[Race]' },
-    3: { jp: '[ｴｰﾃﾙ病]', en: '[Ether]' },
+    3: { jp: '[以太病]', en: '[Ether]' },
   };
 
   let TABLE = null;
@@ -63,8 +63,8 @@
   function setTable(t) { TABLE = t; }
   function setFeatTable(t) { FEAT_TABLE = t; }
 
-  // 汉化：ch 字段优先（feats.json 的 levels/ranks 有 ch；traits.json 暂无 ch，自动回退 jp/en）
-  const langOf = (v, lang) => (v ? (v.ch || (lang === 'jp' ? v.jp : v.en)) || v.en || v.jp : '');
+  // 汉化：ch 字段优先（feats.json 的 levels/ranks 有 ch；traits.json 的中文在 jp 槽，ch/jp 模式优先取 jp）
+  const langOf = (v, lang) => (v ? (v.ch || (lang === 'en' ? (v.en || v.jp) : (v.jp || v.en))) : '');
 
   /** var_278：性格名（0 = 未設定） */
   function personalityName(n, lang) {
@@ -76,12 +76,12 @@
   }
 
   /** 占位符 {0} 的实际值 */
-  function fill(text, entry, c) {
+  function fill(text, entry, c, lang) {
     if (!text || text.indexOf('{0}') < 0) return text;
     let v = '';
     for (const a of (entry.args || [])) {
       if (a.k === 'f58') v = String(c.get(a.f) | 0);
-      else if (a.k === 'personality') v = personalityName(c.get(a.f | 0) | 0, 'en');
+      else if (a.k === 'personality') v = personalityName(c.get(a.f | 0) | 0, lang || 'ch');
     }
     return text.split('{0}').join(v);
   }
@@ -185,17 +185,18 @@
     for (const e of list) {
       const r = test(g, ch, e.when);
       if (!r) continue;
-      if (e.when.k === 'v65sign') {
-        const alt = (e.entries || []).find((x) => x.sign === r);
-        if (!alt) continue;
-        bits.push({ left: '', tag: langOf(e.tag, L), text: langOf(alt, L) });
-        continue;
-      }
-      bits.push({
-        left: '',
-        tag: langOf(e.tag, L),
-        text: fill(langOf(e, L), e, ch),
-      });
+      const tagEn = (e.tag && e.tag.en) || '';
+      const colorKind = (tagEn === '[AWAKE]' || tagEn === '[SHOP]' || tagEn === '[CHARA]') ? 'awake' : 'bit';
+      const item = (e.when.k === 'v65sign')
+        ? (() => {
+            const alt = (e.entries || []).find((x) => x.sign === r);
+            return alt ? { left: '', tag: langOf(e.tag, L), text: langOf(alt, L) } : null;
+          })()
+        : { left: '', tag: langOf(e.tag, L), text: fill(langOf(e, L), e, ch, L) };
+      if (!item) continue;
+      Object.defineProperty(item, 'cat', { value: 5, enumerable: false });
+      Object.defineProperty(item, 'colorKind', { value: colorKind, enumerable: false });
+      bits.push(item);
     }
     if (bits.length) groups.push({ key: 'bits', title: '', items: bits });
     return { groups };
@@ -224,7 +225,8 @@
       text = langOf(ranks[idx], L);
     }
     if (!text) text = rec.nameCh || rec.name || ('feat ' + id);
-    return { left, tag, text, id, level: lv, cat, available: !!isAvailable };
+    const colorKind = lv === 0 ? 'normal' : (lv > 0 ? 'pos' : 'neg');
+    return { left, tag, text, id, level: lv, maxLevel: maxLv, cat, colorKind, available: !!isAvailable };
   }
 
   Elona.Traits = {

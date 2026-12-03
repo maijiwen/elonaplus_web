@@ -103,6 +103,7 @@
   border-radius: 0 0 6px 6px;
 }
 .cc-win-wide { left: 84px; top: 110px; width: 832px; height: 560px; }
+.cc-win-feat { left: 120px; top: 122px; width: 760px; height: 516px; }
 .cc-win-mid  { left: 278px; top: 148px; width: 444px; height: 424px; }
 .cc-win-small{ left: 292px; top: 208px; width: 416px; height: 306px; }
 .cc-win-roll { left: 286px; top: 140px; width: 428px; height: 438px; }
@@ -291,29 +292,120 @@
 .cc-roll-vals .r { display: flex; align-items: center; gap: 7px; height: 26px; font-weight: bold; }
 .cc-roll-vals .r .lk { color: #1b2a9a; font-size: 11px; font-weight: normal; margin-left: 6px; }
 
-/* ---------------------------------------------------------------- step 6 天赋 */
-.cc-feat-picked {
-  position: absolute; left: 128px; right: 40px; bottom: 74px;
-  font-size: 14px; line-height: 1.55;
+/* ---------------------------------------------------------------- step 6 天赋（0-ZAf 参照原版 730×430 版式） */
+.cc-feat-deco {
+  position: absolute;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-size: contain;
+  z-index: 1;
 }
-.cc-feat-picked .lab { font-weight: bold; margin-bottom: 2px; }
+.cc-feat-deco-tl { left: 0; top: 0; width: 48px; height: 144px; background-image: var(--feat-deco-tl); }
+.cc-feat-deco-tr { right: 12px; top: 0; width: 96px; height: 72px; background-image: var(--feat-deco-tr); }
+.cc-feat-deco-bl { left: 0; bottom: 32px; width: 84px; height: 42px; background-image: var(--feat-deco-bl); opacity: 0.9; }
+.cc-feat-deco-sword { right: 8px; bottom: 36px; width: 48px; height: 192px; background-image: var(--feat-deco-sword); }
+
+.cc-feat-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 36px 0 44px;
+  margin-top: -15px;
+  height: 36px;
+}
+.cc-feat-badge {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  background-image: var(--feat-badge);
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+.cc-title.cc-title-feat {
+  position: static;
+  min-width: 190px;
+  padding: 5px 24px 6px;
+  font-size: 16px;
+}
+.cc-feat-head-hint {
+  margin-left: auto;
+  margin-top: 16px;
+  padding-right: 76px;
+  font-size: 12px;
+  color: #4b3a22;
+}
+.cc-feat-topic-name { position: absolute; left: 58px; top: 34px; z-index: 2; }
+.cc-feat-topic-desc { position: absolute; left: 268px; top: 34px; z-index: 2; }
+.cc-feat-list {
+  position: absolute; left: 32px; right: 44px; top: 66px; height: 330px;
+  overflow: hidden; z-index: 2;
+}
+.cc-feat-row {
+  display: flex; align-items: center; gap: 6px;
+  height: 22px; padding: 0 6px;
+  font-size: 13px; line-height: 1.25;
+  cursor: pointer; border-radius: 2px;
+}
+.cc-feat-row.even { background: rgba(60, 40, 10, 0.08); }
+.cc-feat-row:hover { background: rgba(255, 255, 255, 0.34); }
+.cc-feat-row.cc-feat-full { opacity: .55; }
+.cc-feat-ico {
+  width: 20px; height: 20px; flex: 0 0 20px;
+  background-image: var(--feat-ico-0);
+  background-size: contain; background-repeat: no-repeat; background-position: center;
+}
+.cc-feat-name-box {
+  width: 170px; flex: 0 0 170px;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 0 5px; border: 1px solid transparent; border-radius: 2px; min-width: 0;
+}
+.cc-feat-row.on .cc-feat-name-box {
+  background: linear-gradient(180deg, #f6faff 0%, #dce9fb 100%);
+  border-color: #9fb9d8;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
+}
+.cc-feat-name { color: #006400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-feat-cur {
+  width: 8px; height: 8px; flex: 0 0 auto; margin-left: auto; opacity: 0;
+  background: linear-gradient(135deg, #f2f7ff 0%, #6aa6de 40%, #21447c 100%);
+  transform: rotate(45deg);
+}
+.cc-feat-row.on .cc-feat-cur { opacity: 1; }
+.cc-feat-desc {
+  flex: 1 1 auto; min-width: 0; color: #006400;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-feat-tag { margin-right: 4px; opacity: 0.88; }
+
+.cc-feat-picked {
+  position: absolute; left: 78px; right: 54px; bottom: 68px;
+  font-size: 12.5px; line-height: 1.45; z-index: 2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-feat-picked .lab { font-weight: bold; margin-right: 4px; color: #241608; }
 .cc-feat-picked .pick {
   color: #2438b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
   padding: 0 8px 0 0;
 }
-.cc-feat-picked .pick:hover { background: rgba(255,255,255,.4); text-decoration: underline; }
-.cc-feat-picked .pick .ico { color: #2d7a2d; margin-right: 5px; }
+.cc-feat-picked .pick.empty { color: #666; cursor: default; }
+.cc-feat-picked .pick:not(.empty):hover { background: rgba(255,255,255,.4); text-decoration: underline; }
+.cc-feat-picked .pick .ico { color: #2d7a2d; margin-right: 3px; }
 /* 0-FH：多级天赋的 Lv.n/max 徽标与「已满级」灰显 */
 .cc-feat-lv {
-  flex: 0 0 auto; margin-left: 6px; padding: 0 5px;
-  font-size: 11px; font-weight: bold; color: #1b3f8f;
-  background: rgba(255,255,255,.55); border: 1px solid #9fb0c4; border-radius: 8px;
+  flex: 0 0 auto; margin-left: 4px; padding: 0 5px;
+  font-size: 10.5px; font-weight: bold; color: #1b3f8f;
+  background: rgba(255,255,255,.65); border: 1px solid #9fb0c4; border-radius: 8px;
 }
 .cc-feat-lv.on { color: #fff; background: #3a5da8; border-color: #2a4780; }
 .cc-feat-lv.max { color: #fff; background: #9a4a3a; border-color: #7c382a; }
-.cc-row.cc-feat-full { opacity: .55; }
-.cc-feat-notice { pointer-events: none; }
+.cc-feat-notice {
+  position: absolute; left: 78px; right: 130px; bottom: 46px;
+  font-size: 13px; font-weight: bold; color: #241608; z-index: 2;
+  pointer-events: none;
+}
 
 /* ---------------------------------------------------------------- step 7 外观 */
 .cc-look-row {
