@@ -1765,7 +1765,7 @@
                 if (r2 && r2.message) this.pushMessage(r2.message);
                 for (const m of ((r2 && r2.messages) || [])) this.pushMessage(m);
               }
-            });
+            }, { note: r.note, title: r.title, leftHint: r.leftHint, rightHint: r.rightHint });
             return true;
           }
           // 0-EP：626 精神分析 → 分析窗（`gosub *label_2688`，284578）

@@ -462,7 +462,7 @@
           if (r2 && r2.message) UI.pushMessage(r2.message);
           for (const m of ((r2 && r2.messages) || [])) UI.pushMessage(m);
         }
-      });
+      }, { note: r.note, title: r.title, leftHint: r.leftHint, rightHint: r.rightHint });
       return true;
     }
     if (r.request === 'analyze' && r.target && P) {
@@ -585,6 +585,10 @@
         }
         if (r2 && r2.message) UI.pushMessage(r2.message);
         for (const m of ((r2 && r2.messages) || [])) UI.pushMessage(m);
+      }, {
+        // 8000 类骑乘二选一（315684-315698）自带 note/左右提示；626 沿用默认
+        note: r.note, title: r.title,
+        leftHint: r.leftHint, rightHint: r.rightHint,
       });
       return;
     }

@@ -335,6 +335,24 @@
         return r3 || { ok: false };
       }
       const c = charaAt(g, x, y);
+      // 315684-315698：方向选中的目标若处于骑乘/搭档编成（var_58(168)!=0），
+      //   原版会 `txtselecttc 2` 让玩家二选一（目标本人 / var_58(167) 的搭档）。
+      //   选中第二项时 `var_244 = var_58(167, var_244)`。8000 类通用，不只 626。
+      if (c && (c.get(168) | 0) !== 0) {
+        const slot = c.get(167) | 0;
+        const partner = (slot >= 0 && g.charas && g.charas[slot]) ? g.charas[slot] : null;
+        if (partner && partner !== c) {
+          return {
+            ok: false, reason: 'tag-pick', aid: id,
+            options: [
+              { label: c.name || '对方', chara: c },
+              { label: partner.name || '搭档', chara: partner },
+            ],
+            note: '目标正在骑乘。要对谁使用这个能力？',
+            leftHint: '坐骑', rightHint: '骑乘者',
+          };
+        }
+      }
       // 315683：有角色 → 对它发动；315679：空 → var_2421 = 1（对地面发动）
       // 0-EP：`resume: true` —— 目标选择在 SP 扣除之后，重入时不能再扣一次
       const r = c

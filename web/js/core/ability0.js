@@ -415,7 +415,33 @@
     }
     return { implemented: true, mine: true };
   };
-  T[660] = (g, c, t) => moraleReject(g, c, t, 660, 732);    // 玛尼的分解术 327339
+  /**
+   * 660 玛尼的分解术 327339-327411（wiki：射程 1，令目标进入濒死）
+   *   ① NPC 斗志 <100 → 改放 732 力量凝聚（327341-327347）
+   *   ② NPC 且（槽位 <16 或 var_58(58)==100）→ 改放 716 时之泪（327348-327353）
+   *   ③ 消耗 100 斗志；消耗后仍 ≥100（即原斗志 ≥200）→ 额外时停 1 回合（327372-327378）
+   *   ④ 目标（非玩家/宠物）种族为「神」→ HP = HPMAX/3+1（327404-327405）
+   *   ⑤ 其他目标 → HP = HPMAX/12+1（327407-327408）
+   *   ⑥ NPC 且（槽位 <16 或 cbit 960）→「什么也没有发生」（327360-327368）
+   */
+  T[660] = (g, c, t) => {
+    const r = moraleReject(g, c, t, 660, 732);
+    if (r.recast) return r;
+    say(g, '「多余的功能，删掉算了。」');
+    if ((c.index | 0) !== 0 && ((c.index | 0) < 16 || cbit(c, 960))) {
+      say(g, '什么也没有发生……');
+      return { implemented: true, nothing: true };
+    }
+    subMorale(c, 100);
+    if ((c.get(182) | 0) >= 100) {                 // 327373：消耗后斗志仍 ≥100
+      if (v65(g, 801) === 0) setV65(g, 801, 2);    // 时停 1 回合
+      c._v1636 = 100;
+    }
+    if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
+    const god = (t.index | 0) >= 16 && t.raceName === 'god';
+    t.set(50, god ? idiv(t.get(51) | 0, 3) + 1 : idiv(t.get(51) | 0, 12) + 1);
+    return { implemented: true, decompose: true, god };
+  };
   T[662] = (g, c, t) => moraleReject(g, c, t, 662, 732);    // 超振动拳 327414
   T[664] = (g, c, t) => moraleReject(g, c, t, 664, 732);    // 闪华裂光 327490
   T[665] = (g, c, t) => moraleReject(g, c, t, 665, 732, 10); // 蜗牛闪光 327566（门槛 10）
@@ -423,10 +449,13 @@
     const R = rndOf(g);
     say(g, `${nm(c)}解开了自身的魔力。`);
     const hits = [];
+    const cr = c.get(9) | 0, ci = c.index | 0;
     for (const o of (g.charas || [])) {
       if (!o || (o.get(0) | 0) !== 1 || o === c) continue;
-      if (!sameSide(c, o)) continue;
-      if (Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) > 4) continue;
+      // 327870-327874：玩家或 rel==10 的施法者不伤害同为 rel==10 的角色/玩家
+      if ((cr === 10 || ci === 0) && ((o.get(9) | 0) === 10 || (o.index | 0) === 0)) continue;
+      // 327881：半径 var_83(3,656)%1000+1 = 7，欧氏距离（源码 dist 就是 sqrt）
+      if (Elona.Battle.dist(c.x, c.y, o.x, o.y) > areaRange()) continue;
       if (Elona.Spell && Elona.Spell.fovLos && !Elona.Spell.fovLos(g, c.x, c.y, o.x, o.y)) continue;
       const power = (c.get(55) | 0) > (c.skill(16) | 0) ? (c.get(55) | 0) : (c.skill(16) | 0);
       dmg(g, o, power, c, 0, 0);
@@ -530,10 +559,20 @@
     subMorale(c, 50);
     setV65(g, 193, 100);
     const hits = [];
+    const ci = c.index | 0, cr = c.get(9) | 0;
     for (const o of (g.charas || [])) {
       if (!o || (o.get(0) | 0) !== 1 || o === c) continue;
-      if (!sameSide(c, o) || (o.get(266) | 0) !== 1) continue;
-      hostile(g, c.index === 0 ? null : c.index === 0 ? null : c);
+      if (v65(g, 20) === 40 && (o.index | 0) === 0) continue;   // 329065-329069
+      // 329073-329082：玩家/同伴只作用槽位<16；NPC 只作用同 rel
+      if (ci < 16) { if ((o.index | 0) >= 16) continue; }
+      else if ((o.get(9) | 0) !== cr) continue;
+      if ((o.get(266) | 0) === 1) continue;                      // 329083：跳过 266==1
+      if (Elona.Spell && Elona.Spell.fovLos
+          && !Elona.Spell.fovLos(g, c.x, c.y, o.x, o.y)) continue;   // 329089
+      // 329092：正忙的角色不响应
+      if ((o.get(251) | 0) !== 0 || (o.get(256) | 0) >= 60 || (o.get(253) | 0) !== 0
+        || (o.get(252) | 0) !== 0 || (o.get(263) | 0) !== 0 || (o.get(269) | 0) !== 0) continue;
+      if (ci === 0) hostile(g, c, o);                            // 329104-329106
       hits.push(o.index | 0);
     }
     setV65(g, 193, 0);
@@ -1288,12 +1327,27 @@
     if (morale(c) < 100) return { implemented: true, nothing: true };
     subMorale(c, 100);
     if (!t || (t.get(0) | 0) !== 1) return { implemented: true, nothing: true };
-    if (sameSide(c, t)) return { implemented: true, nothing: true };
     const hits = [];
+    const ci = c.index | 0, cr = c.get(9) | 0;
+    // 323152：射程取 var_83(3,631)%1000+1 = 1（631 的 f3=10000）
+    const range = (Elona.Spell && Elona.Spell.field)
+      ? ((Elona.Spell.field(631, 3) | 0) % 1000) + 1 : 1;
     for (const o of (g.charas || [])) {
       if (!o || (o.get(0) | 0) !== 1) continue;
-      if (o === c || sameSide(c, o)) continue;
-      if (Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) > 4) continue;
+      if (o === c) continue;
+      // 323137-323148：原目标( var_2210 ) 不受阵营过滤，其他目标按玩家/NPC 分别判定
+      if (o !== t) {
+        if (ci < 16) {
+          if ((o.get(9) | 0) !== -3) continue;
+        } else if ((o.get(69) | 0) === (c.get(69) | 0)
+          || (o.get(9) | 0) === cr
+          || (cr >= -1 && (o.get(9) | 0) >= -1)) {
+          continue;
+        }
+      }
+      if (Elona.Battle.dist(c.x, c.y, o.x, o.y) > range) continue;
+      if (Elona.Spell && Elona.Spell.fovLos
+          && !Elona.Spell.fovLos(g, c.x, c.y, o.x, o.y)) continue;   // 323155
       dmg(g, o, limit((c.get(184) | 0) + idiv((c.skill(108) | 0) + 1, 2), 2, 2500), c, 702, 0);
       o.set(175, 2);
       hits.push(o.index | 0);
@@ -1538,7 +1592,13 @@
       setCbit(t, 1029, 0); setCbit(t, 1030, 0);
       return { implemented: true, magnet: 0 };
     }
-    if (!cbit(t, 1029)) { setCbit(t, 1029, 1); setCbit(t, 1030, 0); return { implemented: true, magnet: 1 }; }
+    // 334858 / 334870：原版两条 S/N 极播报
+    if (!cbit(t, 1029)) {
+      say(g, `${nm(t)}的前面变成了S极！`);
+      setCbit(t, 1029, 1); setCbit(t, 1030, 0);
+      return { implemented: true, magnet: 1 };
+    }
+    say(g, `${nm(t)}的前面变成了N极！`);
     setCbit(t, 1029, 0); setCbit(t, 1030, 1);
     return { implemented: true, magnet: 2 };
   };
@@ -2233,8 +2293,11 @@
   T[674] = (g, c) => {
     dmgMp(c, (c.get(55) | 0) >> 1);
     say(g, `${nm(c)}释放出令人窒息的压迫感。`);
+    const ci = c.index | 0;
     nearEach(g, c, false, false, (m) => {
-      if (sameSide(c, m)) return;
+      // 335538-335547：玩家只打 rel==-3；NPC 跳过 rel==-3
+      if (ci < 16) { if ((m.get(9) | 0) !== -3) return; }
+      else if ((m.get(9) | 0) === -3) return;
       subMorale(m, 50);
       if (rndOf(g)(8) === 0 && (m.get(255) | 0) === 0) m.set(255, 1);
     });
@@ -2244,9 +2307,16 @@
   T[680] = (g, c) => {
     say(g, `${nm(c)}开始挑衅敌人。`);
     let hit = 0;
+    const ci = c.index | 0, cr = c.get(9) | 0;
     nearEach(g, c, false, false, (m) => {
-      if (sameSide(c, m)) return;
-      if (cbit(m, 985)) return;
+      const mr = m.get(9) | 0, mi = m.index | 0;
+      // 331491-331495：施法者非敌（rel>-3 或是玩家）时只打 rel<=-3 的目标
+      if ((cr > -3 || ci === 0) && mr > -3) return;
+      // 331496-331500：敌方 NPC 不挑衅同为敌方且不是玩家的角色
+      if (cr === -3 && mr === -3 && mi !== 0) return;
+      if (cbit(m, 985)) return;                       // 331501（这里确实是 985）
+      // 331504-331510：敌方 NPC 在 var_65(20)==40 时只挑衅 rel==10
+      if (cr === -3 && v65(g, 20) === 40 && mr !== 10) return;
       m.set(201, (m.get(201) | 0) + 30);
       m.set(29, c.index | 0);
       if ((m.index | 0) !== 0) m.set(49, 3);
@@ -2266,16 +2336,24 @@
     else if (field < 0) say(g, '空间已经安定，无法再控制。');
     return {};
   };
-  // 805 集体催眠：范围催眠；NPC 施放时还可能洗脑
+  // 805 集体催眠 329835-329934：范围催眠；NPC 施放时还可能洗脑
   T[805] = (g, c) => {
     say(g, `${nm(c)}大范围释放了催眠术！`);
+    const ci = c.index | 0;
     nearEach(g, c, false, false, (m) => {
-      if (sameSide(c, m)) return;
-      if (cbit(m, 985)) return;
+      // 329855-329863：玩家只作用于 rel==-3；NPC 跳过同族(69)/同 rel/双方≥-1
+      if (ci < 16) {
+        if ((m.get(9) | 0) !== -3) return;
+      } else if ((m.get(69) | 0) === (c.get(69) | 0)
+        || (m.get(9) | 0) === (c.get(9) | 0)
+        || ((c.get(9) | 0) >= -1 && (m.get(9) | 0) >= -1)) {
+        return;
+      }
+      if (cbit(m, 992)) return;                       // 329849：cbit 992（旧版误写 985）
       con(g, m, 2, limit(c.get(54) | 0, 10, 2000));
       buff(g, m, 11, 150, 10);
-      if ((c.index | 0) === 0) return;               // 玩家施放不进入洗脑分支
-      if ((m.get(251) | 0) === 0 && (m.index | 0) === 0) {
+      if ((m.get(251) | 0) !== 0 || ci === 0 || (c.get(58) | 0) !== 0) return;  // 329881
+      if ((m.index | 0) === 0) {
         m.set(269, limit(idiv(c.get(54) | 0, 15), 10, 30));
         m.set(201, 5);
         m.set(29, c.index | 0);
