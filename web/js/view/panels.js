@@ -1433,7 +1433,7 @@
         + '<tr class="ci-hd">'
         + '<th class="ci-th-name" colspan="4">◆ 能力名称</th>'
         + '<th class="ci-th-num">◆ Lv(潜在)</th>'
-        + (costFn ? '<th class="ci-th-cost">p</th>' : '')
+        + (costFn ? '<th class="ci-th-cost"></th>' : '')
         + '<th class="ci-th-desc">◆ 效果</th></tr>';
       for (let i = 0; i < slice.length; i++) {
         const r = slice[i];
