@@ -350,15 +350,27 @@
   }
 
   // ================= 回血/回蓝（healhp / healmp，196278/196295）=================
+  /**
+   * var_1099 的一次性开关：-1 表示这次 healhp 不累加「ガードブレイク（破防計量 var_58(60)）」。
+   * 源码只在自然回复的两处 healhp 前置 `var_1099 = -1`（216664/216668），
+   * 用完后 healhp 末尾统一复位为 0（196293）；其它回复（药水/治疗术/睡眠/治癒 buff）
+   * 都以 var_1099 = 0 进入，因此仍会累加破防。
+   */
+  let healNoGuardBreak = false;
   function healhp(c, n) {
     const before = c.hp;
     c.hp = Math.min(c.hp + n, c.hpMax);
     const delta = c.hp - before;
-    // 原版 healhp 同时在饱食度 <100 时补充营养（var_1099 默认为 >=0）
-    if (c.get(60) < 100) {
-      c.set(60, c.get(60) + idiv(delta * 40, c.hpMax));
-      if (c.get(60) >= 100) c.set(60, 99);
+    // 196283-196292：破防計量 += 実回復量*40/最大HP，>=100 时钳到 99。
+    //   原版这个值不会为负（所有递减点都判 >0 / <0），这里补一层下限防御：
+    //   一旦为负，底部状态栏 MP 条右侧就会显示成「-3%」（见 203226）。
+    if (c.get(60) < 100 && !healNoGuardBreak && (c.hpMax | 0) > 0) {
+      let gb = (c.get(60) | 0) + idiv(delta * 40, c.hpMax);
+      if (gb >= 100) gb = 99;
+      if (gb < 0) gb = 0;
+      c.set(60, gb);
     }
+    healNoGuardBreak = false;                 // 196293: var_1099 = 0
   }
   /**
    * healmp（196295-196304）：回复 MP（上限钳制到 mpMax，因此治不好负值 MP）。
@@ -620,6 +632,9 @@
     // var_1450（215845）：本回合是否允许自然回复；
     //   毒/侵蝕/窒息/病気/麻痺/出血/饥饿/口渴 等结算时清零（源码各块内的 var_1450 = 0）
     let regenBlocked = false;
+    // 破防計量（var_58(60)）的老存档兜底：旧版本曾把它算成负数，这里每回合归零一次，
+    //   避免底部状态栏长期显示「-3%」。
+    if ((c.get(60) | 0) < 0) c.set(60, 0);
 
     // --- 215824-215843：海域（var_65(850)==47）的瘴气/湿气 ---
     //   地图 2：濡れ(259) 至少 5；rnd(耐性190*10+5) < rnd(50) → 窒息(263)+3
@@ -656,6 +671,18 @@
         if (nv === 100) nv = 0;
         c.set(60, nv);
       }
+    }
+    // 216292-216297：体力（SP）自然恢复 —— SP 未满时 rnd(体质*2+100) > rnd(4000) 就 +1。
+    //   这是「每回合最多回 1 点 SP」的主判定；每 4 回合 +2 / 濡れ +5 / 再生 +4
+    //   另在 *label_4354（core/turncycle.js 的 playerPeriodic）里结算。
+    if ((c.sp | 0) < (c.spMax | 0)) {
+      if (rng.rnd((c.skill(11) | 0) * 2 + 100) > rng.rnd(4000)) {
+        healsp(c, 1);
+        out.spRegen = 1;
+      }
+    }
+    // 216298-216305：同一套体质判定，通过则破防計量再 -1
+    {
       const gb2 = c.get(60) | 0;
       if (gb2 > 0 && rng.rnd((c.skill(11) | 0) * 2 + 100) > rng.rnd(4000)) {
         let nv2 = gb2 - 1;
@@ -845,6 +872,20 @@
       regenBlocked = true;                   // 216167
     }
 
+    // --- 216170-216183：最终战「身体逐渐崩坏」（var_65(252) 875..899） ---
+    //   主角每回合受 当前HP/5+1（HP<=0 时 1）点固定伤害，并清零 var_1450。
+    //   源码 dmghp 第 3 参数 -32 是「崩坏」伤害类型，这里走无属性伤害。
+    if ((c.index | 0) === 0) {
+      const story = (g && g.getV65) ? (g.getV65(252) | 0) : 0;
+      if (story >= 875 && story < 900) {
+        const d = (c.get(50) | 0) > 0 ? idiv(c.get(50) | 0, 5) + 1 : 1;
+        if (Elona.Battle && Elona.Battle.applyDamage) Elona.Battle.applyDamage(c, d, g, null, 0, 0);
+        if (g.log) g.log('你的身体正在逐渐崩坏……');   // 216177-216181
+        out.collapse = d;
+        regenBlocked = true;                          // 216183
+      }
+    }
+
     // --- 怯 175 / 震え 176（216224-216241）：仅做上限钳制与视觉 ---
     if (c.get(175) > 0) { if (c.get(175) > 100) c.set(175, 100); c.set(79, 100 + 28); }
     if (c.get(176) > 0) { if (c.get(176) > 100) c.set(176, 100); c.set(79, 100 + 29); }
@@ -905,7 +946,18 @@
       }
     }
 
-    // --- 自然回复（216640-216680）：var_1450==1 且无 buff9（自然回復阻害）时结算 ---
+    // --- 216640-216651：buff 69「治癒」 —— 每回合 healhp(hpMax/50+1) 并清掉 13 种状态 ---
+    //   位置在 var_1450 判定**之前**，所以即使本回合不自然回复也照样结算；
+    //   而且它没有置 var_1099 = -1，因此这次回血会照常累加破防計量。
+    if (findbuff(c, 69) !== -1) {
+      healhp(c, idiv(c.hpMax | 0, 50) + 1);
+      for (const k of [250, 445, 251, 254, 253, 252, 256, 257, 258, 255, 263, 267, 269]) {
+        c.set(k, 0);
+      }
+      out.buffHeal = true;
+    }
+
+    // --- 自然回复（216652-216680）：var_1450==1 且无 buff9（自然回復阻害）时结算 ---
     //   HP：量 = rnd(治愈(154)/3 + 1) + 1；rnd(6)==0 或 buff3（回復強化）时回复；
     //       饱食(22) >= 10000（満腹）时再给一次 rnd(6)==0 的回复机会。
     //   MP：rnd(5)==0 时回复 rnd(冥想(155)/2 + 1) + 1 —— 「冥想」技能的本体效果。
@@ -939,10 +991,16 @@
         }
         const hAmtFinal = hAmt;
         let hp = 0, mp = 0;
+        // 216664 / 216668：自然回复前置 `var_1099 = -1` —— 这次回血不累加破防計量
         if (rng.rnd(6) === 0 || findbuff(c, 3) !== -1) {
-          if (hAmtFinal > 0) { healhp(c, hAmtFinal); hp += hAmtFinal; }
+          if (hAmtFinal > 0) {
+            healNoGuardBreak = true;
+            healhp(c, hAmtFinal);
+            hp += hAmtFinal;
+          }
         }
         if (rng.rnd(6) === 0 && (c.get(22) | 0) >= 10000 && hAmtFinal > 0) {
+          healNoGuardBreak = true;
           healhp(c, hAmtFinal);
           hp += hAmtFinal;
         }
@@ -959,6 +1017,14 @@
           out.anorexiaCured = true;
         }
       }
+    }
+
+    // --- 216681-216690：库米罗米（var_58(61)==7）信仰者的 SP 加护 ---
+    //   仅主角（var_691==0）：自己回合数为 2 的倍数且不在持续行动 → +1 SP。
+    if ((c.index | 0) === 0 && (c.get(61) | 0) === 7
+      && ((c.get(26) | 0) % 2) === 0 && (c.get(140) | 0) === 0) {
+      healsp(c, 1);
+      out.faithSp = 1;
     }
 
     // --- 216242-216244 / 216340-216341：每回合复位攻击临时标志 ---
