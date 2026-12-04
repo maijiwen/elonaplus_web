@@ -77,6 +77,12 @@
     return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
 
+  /** 往消息窗推一行（面板里到处在用，统一收口） */
+  function pmsg(t) {
+    if (t && Elona.UI && Elona.UI.pushMessage) Elona.UI.pushMessage(t);
+    return t;
+  }
+
   // ------------------------------------------------------------------
   // 日记书本（*label_2701，286144-286230）
   // ------------------------------------------------------------------
@@ -5989,6 +5995,156 @@
       });
     },
   };
+
+  // ======================================================================
+  // 赌场 21 点（ブラックジャック）—— *label_2601 / *label_2602（271573-271997）
+  //
+  //   入口：348849-348852 —— 使用 312 パチスロマシーン / 313 カジノテーブル /
+  //         314 スロットマシーン / 315 ダーツ 任意一件 → `var_2064 = 1` →
+  //         *label_2589 → 与庄家对话 → *label_2601。
+  //   流程：入场（首访送 10 枚）→ 下注 1/5/10/20 → 一「场」只扣一次筹码 →
+  //         赢/平免费续局，输掉结束并结算景品 → 回到下注菜单 → 离开时消耗回合。
+  //   规则与结算全部在 core/gamble.js，这里只负责显示与按键。
+  // ======================================================================
+  Object.assign(P, {
+    /** 打开赌场（使用赌场家具时调用） */
+    openCasino(g) {
+      const Gm = Elona.Gamble;
+      if (!Gm) { pmsg('赌场模块未加载。'); return false; }
+      const w = Gm.welcome(g);                       // 271582-271589
+      if (w.granted) {
+        pmsg(`看起来是第一次来呢。送你 ${w.granted} 枚赌场筹码。（现有 ${w.chips} 枚）`);
+      }
+      this.onClose = null;
+      this.openCasinoBet(g);
+      return true;
+    },
+
+    /** 下注菜单（271620-271650） */
+    openCasinoBet(g) {
+      const Gm = Elona.Gamble;
+      if (!Gm) return;
+      const chips = Gm.chips(g);
+      if (chips <= 0) pmsg('抱歉，你身上没有赌场筹码。');   // 271624-271626
+      const list = [{ text: '先不玩了', value: 0 }];
+      for (const b of Gm.BETS) if (chips >= b) list.push({ text: `押上 ${b} 枚筹码`, value: b });
+      this.openChoiceList(`赌场《幸运饼干》　持有筹码 ${chips} 枚`, list, (v) => {
+        const val = v | 0;
+        if (val <= 0) { this.casinoExit(g); return; }
+        const r = Gm.start(g, val);
+        if (!r.ok) {
+          pmsg(r.reason === 'no-chip' ? '筹码不够。' : '下注失败。');
+          this.openCasinoBet(g);
+          return;
+        }
+        pmsg(`押上 ${val} 枚筹码。（剩余 ${Gm.chips(g)} 枚）`);
+        this.openCasinoRound(g);
+      });
+    },
+
+    /** 一局的界面：两手牌 + 状态行 + 行动 */
+    openCasinoRound(g) {
+      const Gm = Elona.Gamble;
+      const v = Gm ? Gm.view(g) : null;
+      if (!v) { this.openCasinoBet(g); return; }
+      const p = g.player;
+      const rows = [];
+      const acts = [];
+      const add = (text, fn) => { rows.push({ text }); acts.push(fn); };
+
+      if (v.phase === 'player') {
+        add('停牌（开牌）', () => this.casinoStay(g));
+        if (v.canHit) add('再要一张（幸运）', () => this.casinoHit(g));
+        if (v.canCheat) add(`作弊（灵巧 ${p.skill(12) | 0}）`, () => this.casinoCheat(g));
+        if (v.canOut) add('让过这一把（赌注 -1）', () => this.casinoOut(g));
+      } else if (v.result === 0) {
+        add('唉……', () => this.casinoSettle(g));
+      } else {
+        add('进入下一局', () => this.casinoSettle(g));
+      }
+
+      const line1 = `庄家：${v.dealer.join(' ')}${v.hidden ? '（暗牌）' : `　= ${v.dealerScore}`}`;
+      const line2 = `你　：${v.player.join(' ')}　= ${v.playerScore}`;
+      const line3 = `筹码 ${v.chips} 枚　赌注 ${v.bet}　胜场 ${v.wins}`
+        + `　警戒 Lv ${v.alertLv || '—'}　景品 Lv ${v.rewardLv}　牌堆 ${v.remains} 张`;
+      const head = `<div class="pui-note">${esc(line1)}</div>`
+        + `<div class="pui-note">${esc(line2)}</div>`
+        + `<div class="pui-note">${esc(line3)}</div>`;
+      const body = rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
+        + `<span class="pui-key">${i + 1}</span>`
+        + `<span class="pui-name">${esc(r.text)}</span></div>`).join('');
+
+      this.rows = rows;
+      this.onClose = () => this.casinoExit(g);
+      this.open('casino', 'ブラックジャック（21 点）', head + body, {
+        hint: '↑↓ 选择　Enter 确定　Esc 离开赌场',
+        onPick: (row) => {
+          const i = this.rows ? this.rows.indexOf(row) : -1;
+          this.onClose = null;                     // 下一步自己接管，别触发退出
+          if (i >= 0 && acts[i]) acts[i]();
+          else this.openCasinoRound(g);
+        },
+      });
+    },
+
+    casinoHit(g) {
+      const r = Elona.Gamble.hit(g);
+      if (!r.ok) pmsg('现在不能要牌。');
+      else {
+        for (const b of (r.bad || [])) pmsg(`这张牌感觉不太妙……（${b} 换掉）`);   // 271790-271803
+        pmsg(r.bust ? `补到 ${r.card}，合计 ${r.score} —— 超过 21 点了。`
+          : `补到 ${r.card}，合计 ${r.score}。`);
+      }
+      this.openCasinoRound(g);
+    },
+
+    casinoStay(g) {
+      const r = Elona.Gamble.stay(g);
+      if (!r.ok) { this.openCasinoRound(g); return; }
+      const res = r.result === 1 ? '你赢了！' : (r.result === 0 ? '你输了。' : '平局。');
+      pmsg(`${res}（你 ${r.playerScore} / 庄家 ${r.dealerScore}）`);
+      this.openCasinoRound(g);
+    },
+
+    casinoCheat(g) {
+      const r = Elona.Gamble.cheat(g);
+      if (!r.ok) { pmsg('现在不能作弊。'); this.openCasinoRound(g); return; }
+      if (r.caught) pmsg('出千被当场抓住了……（业值 -5，胜场清零）');
+      else pmsg(`换了一张牌：${r.card}，合计 ${r.playerScore}。（警戒 Lv ${r.alertLv}）`);
+      this.openCasinoRound(g);
+    },
+
+    casinoOut(g) {
+      const r = Elona.Gamble.out(g);
+      if (!r.ok) pmsg('赌注只剩 1 枚，不能再让了。');
+      else pmsg(`你让过了这一把。（赌注降为 ${r.bet} 枚）`);
+      this.openCasinoRound(g);
+    },
+
+    /** 一局结束：赢/平继续下一局，输掉则结算景品并回到下注菜单（271750-271760） */
+    casinoSettle(g) {
+      const Gm = Elona.Gamble;
+      const r = Gm.afterResult(g);
+      if (!r.ok) { this.openCasinoRound(g); return; }
+      if (!r.ended) { this.openCasinoRound(g); return; }
+      const lv = Gm.rewardsLevel(g);
+      if (r.prizes && r.prizes.length) {
+        const names = r.prizes.map((it) => (Elona.ItemDB && Elona.ItemDB.name ? Elona.ItemDB.name(it) : '物品'));
+        pmsg(`恭喜！景品 Lv ${lv}，获得：${names.join('、')}`);
+      } else {
+        pmsg('这一场没有拿到景品。');
+      }
+      this.openCasinoBet(g);                        // 271995: goto *label_2602
+    },
+
+    casinoExit(g) {
+      this.onClose = null;
+      this.close();
+      pmsg('你离开了赌场。');
+      // 源码用酒杯 / 赌桌后回到 `*label_4358`，消耗一个回合
+      if (g && typeof g.endTurn === 'function') g.endTurn();
+    },
+  });
 
   Elona.Panels = P;
 })(window);

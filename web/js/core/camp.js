@@ -354,8 +354,11 @@
     for (const spec of entry.items) {
       if (!Elona.ItemDB || !Elona.ItemDB.createItem) continue;
       if (spec.id === 54) {
-        // カジノチップ 10 枚 → var_497(1) += 10（源码 234424）
-        if (g.setV65) g.setV65(497, (g.getV65 ? (g.getV65(497) | 0) : 0) + (spec.count | 0));
+        // カジノチップ 10 枚 → `var_497(1) += 10`（源码 234424）
+        //   var_497 = 材料库存（core/material.js），材料 1 = カジノチップ。
+        //   赌场（core/gamble.js）读的是同一个槽位，走 v65(497) 会对不上。
+        if (Elona.Material && Elona.Material.add) Elona.Material.add(g, 1, spec.count | 0, 6);
+        else if (g.setV65) g.setV65(497, (g.getV65 ? (g.getV65(497) | 0) : 0) + (spec.count | 0));
         dropped.push({ id: 54, count: spec.count });
         continue;
       }

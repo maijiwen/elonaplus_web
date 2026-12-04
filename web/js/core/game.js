@@ -5801,6 +5801,17 @@
         Elona.Panels.openCraft(this);
         return { ok: true, action: 'craft' };
       }
+      // 348849-348852：赌场家具 —— `var_99(3) == 312/313/314/315` 时
+      //   直接 `var_2064 = 1; gosub *label_2589`（庄家对话）→ *label_2601 的
+      //   ブラックジャック。四件物品（パチスロ / カジノテーブル / スロット / ダーツ）
+      //   用的是同一段流程，只是贴图不同。
+      if (Elona.Gamble && Elona.Panels && Elona.Panels.openCasino) {
+        const id = it.id | 0;
+        if (id === 312 || id === 313 || id === 314 || id === 315) {
+          Elona.Panels.openCasino(this);
+          return { ok: true, action: 'casino' };
+        }
+      }
       // 348762-348764：52000 类别（药水）——**除了 1120 与 587 雪**——原版不是直接结算，
       //   而是把药水「倒在自己身上」：`var_2518 = 100; goto *label_2975`，走完整投掷例程。
       //   于是喝药水必然命中自己（命中即施加效果）、按 341051 淋湿 25 回合、瓶塞 +1

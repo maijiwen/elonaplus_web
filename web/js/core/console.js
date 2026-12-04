@@ -923,8 +923,15 @@
       }
       if (sub === 'out') {
         const r = Gm.out(g);
-        if (!r.ok) return [`认输失败：${r.reason}`];
-        return [`认输，退回 ${r.refund} 枚（净损失 ${r.view.bet}）`];
+        if (!r.ok) return [`让过失败：${r.reason}`];
+        return [`让过这一把，赌注降为 ${r.bet} 枚（筹码不退还）`].concat(show(r.view));
+      }
+      if (sub === 'next') {
+        const r = Gm.afterResult(g);
+        if (!r.ok) return [`还没有结算：${r.reason}`];
+        if (!r.ended) return ['进入下一局'].concat(show(r.view));
+        return [`这一场结束，获得 ${r.prizes.length} 件景品（景品 Lv ${Gm.rewardsLevel(g)}）`]
+          .concat(r.prizes.slice(0, 8).map((it) => '  ' + Elona.ItemDB.name(it.id, 'en')));
       }
       if (sub === 'prize') {
         const items = Gm.prize(g);
