@@ -91,6 +91,13 @@
   const CHARMAP = {
     '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
   };
+  function moveDirForKey(e, keyStr) {
+    if (e && KEYMAP[e.code]) return KEYMAP[e.code];
+    const k = keyStr !== undefined ? keyStr : (e ? e.key : '');
+    const custom = Elona.Keys && Elona.Keys.moveCharMap;
+    if (custom) return custom[k] || 0;
+    return CHARMAP[k] || 0;
+  }
 
   const panelOpen = (id) => {
     const el = document.getElementById(id);
@@ -606,7 +613,7 @@
     const k = e.key;
     let mud = false;
 
-    const step = KEYMAP[e.code] || CHARMAP[k];
+    const step = moveDirForKey(e, k);
     if (step) {
       const dir = { 1: [-1, 1], 2: [0, 1], 3: [1, 1], 4: [-1, 0], 5: [0, 0],
         6: [1, 0], 7: [-1, -1], 8: [0, -1], 9: [1, -1] }[step];
@@ -997,7 +1004,7 @@
         if (r.ok) renderer.lastMove = performance.now();
         return;
       }
-      const ddir = KEYMAP[e.code] || CHARMAP[e.key];
+      const ddir = moveDirForKey(e);
       if (ddir) {
         e.preventDefault();
         const d = (Elona.Game && Elona.Game.DIRS) ? Elona.Game.DIRS[ddir] : null;
@@ -1014,8 +1021,7 @@
     //     否则在世界地图上打开背包后，方向键会被当成移动光标。
     if (game.worldMap && !modalOpen()) {
       if (useQuickSlotKey(e)) return;      // 主键盘数字 → 快捷槽（小键盘仍是移动）
-      let wdir = KEYMAP[e.code];
-      if (!wdir) wdir = CHARMAP[e.key];
+      let wdir = moveDirForKey(e);
       // 0-FT：`*` 切换「查看模式」——镜头跟着光标跑，玩家原地不动（不改坐标、不走时间）
       if (e.key === '*' || e.key === '＊') {
         e.preventDefault();
@@ -1387,8 +1393,7 @@
     // ---------- 4) 快捷槽 / 移动 ----------
     // 0-FZ / A33：主键盘数字先按原版走快捷槽；小键盘数字与方向键才是移动。
     if (useQuickSlotKey(e)) return;
-    let dir = KEYMAP[e.code];
-    if (!dir) dir = CHARMAP[e.key];
+    let dir = moveDirForKey(e);
     if (dir) {
       e.preventDefault();
       if (game.movePlayer(dir)) {
@@ -1902,6 +1907,10 @@
 
   // ---------- 启动 ----------
   async function boot() {
+    // 启动时读取项目根目录 config.txt（若不存在则保持默认配置）
+    if (Elona.Config && Elona.Config.loadAndApply) {
+      await Elona.Config.loadAndApply();
+    }
     // 舞台缩放（0-FR）：画布保持 800×600 分辨率，只放大显示到 1.25 倍；
     // 窗口装不下时自动收小，避免被裁掉边框/消息窗。
     fitStage();

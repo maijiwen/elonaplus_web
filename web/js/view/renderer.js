@@ -481,7 +481,15 @@
         else if (s.y > ay + vh - 1 - m) ay = (s.y | 0) - (vh - 1 - m);
         return { x: ax, y: ay, ox: OX, oy: OY };
       }
-      return { x: cx - OX, y: cy - OY, ox: OX, oy: OY };
+      const alwaysCenter = (Elona.Options && Elona.Options.values && Elona.Options.values.alwaysCenter !== undefined)
+        ? (Elona.Options.values.alwaysCenter | 0) : 1;
+      let ox0 = cx - OX, oy0 = cy - OY;
+      if (!alwaysCenter && game && game.map) {
+        const mw = game.map.width | 0, mh = game.map.height | 0;
+        if (mw > this.viewW) ox0 = Math.max(0, Math.min(ox0, mw - this.viewW));
+        if (mh > this.viewH) oy0 = Math.max(0, Math.min(oy0, mh - this.viewH));
+      }
+      return { x: ox0, y: oy0, ox: OX, oy: OY };
     }
 
     /** 0-FT：画布像素 → 地图格（鼠标点击统一走这里，避免各处各写一份偏移） */
@@ -1494,6 +1502,7 @@
      * 以太风用紫色调，与原版 `envEffect` 的氛围一致。
      */
     drawWeatherOverlay(game) {
+      if (Elona.Options && Elona.Options.values && Elona.Options.values.envEffect === 0) return;
       if (!Elona.Weather || !game) return;
       const w = Elona.Weather.current(game);
       if (!w) return;
@@ -2612,6 +2621,8 @@
      */
     drawMessages() {
       const extra = (Elona.Hud && Elona.Hud.opts) ? (Elona.Hud.opts.msgExpand | 0) : 0;
+      const cfgLines = (Elona.Options && Elona.Options.values && (Elona.Options.values.msgLine | 0) > 0)
+        ? (Elona.Options.values.msgLine | 0) : MSG_LINES;
       const lines = this.messageLines();
       const font = FONT_MSG;
       if (extra > 0) {
@@ -2619,7 +2630,7 @@
         //   （左 var_219=var_204-2，宽 var_910=var_216-var_204+6），左侧 HP/MP 状态栏露在框外；
         //   只向上长高（var_907=(var_227-3)*var_207，顶 106→底 511），消息贴窗口底部。
         const ctx = this.ctx;
-        const total = MSG_LINES + extra;                  // var_227 = 30
+        const total = cfgLines + extra;                  // var_227 = 30
         const winH = (total - 3) * MSG_LINE_H;            // var_911 = (var_227-3)*var_207 = 405
         const left = UI_LEFT - 2;                         // var_219 = var_204-2
         const width = UI_W - UI_LEFT + 6;                 // var_910 = var_216-var_204+6
@@ -2641,7 +2652,7 @@
         }
         return;
       }
-      const shown = lines.slice(-MSG_LINES);
+      const shown = lines.slice(-cfgLines);
       const startY = MSG_TOP + 6;
       for (let i = 0; i < shown.length; i++) {
         this.text(shown[i].text, UI_LEFT + 6, startY + i * MSG_LINE_H, shown[i].color, font);

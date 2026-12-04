@@ -119,6 +119,31 @@
     bindings: loadBindings(),
     /** shift 当 Esc（config.txt: key_sCancel=1）；本项目默认关闭，只有 Esc 打开菜单 */
     shiftAsEsc: false,
+    /** 菜单热键表（config.txt: key_set） */
+    menuKeys: ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u'],
+    /** 移动键映射（仅当 config.txt 配置了 key_north..key_wait 时覆盖） */
+    moveCharMap: null,
+
+    /** 应用从根目录 config.txt 解析出的键位配置 */
+    applyConfig(cfg) {
+      if (!cfg) return;
+      if (cfg.shiftAsEsc !== null && cfg.shiftAsEsc !== undefined) {
+        this.shiftAsEsc = !!cfg.shiftAsEsc;
+      }
+      if (Array.isArray(cfg.menuKeys) && cfg.menuKeys.length) {
+        this.menuKeys = cfg.menuKeys.slice();
+      }
+      if (cfg.moveKeys && typeof cfg.moveKeys === 'object') {
+        this.moveCharMap = Object.assign({}, cfg.moveKeys);
+      }
+      if (cfg.bindings && typeof cfg.bindings === 'object') {
+        for (const id of Object.keys(cfg.bindings)) {
+          if (id in this.bindings && Array.isArray(cfg.bindings[id]) && cfg.bindings[id].length) {
+            this.bindings[id] = cfg.bindings[id].slice();
+          }
+        }
+      }
+    },
 
     save() {
       try { localStorage.setItem(STORAGE, JSON.stringify(this.bindings)); } catch (e) { /* ignore */ }
@@ -205,4 +230,4 @@
   };
 
   Elona.Keys = Keys;
-})(window);
+})(typeof window !== 'undefined' ? window : global);

@@ -124,6 +124,14 @@
   function ask(g, ev) {
     const opts = ev.options || [];
     if (!opts.length) return ev;
+    const skipRand = (Elona.Options && Elona.Options.values) ? (Elona.Options.values.skipRandEvents | 0) : 0;
+    if (skipRand && opts.length <= 1) {
+      ev.selected = opts[0].value | 0;
+      ev.selectedLabel = opts[0].label;
+      ev.auto = true;
+      ev.skipped = true;
+      return ev;
+    }
     ev.selected = 1;
     let sel = 0;
     const chooser = Elona.RandomEvent && Elona.RandomEvent.chooser;

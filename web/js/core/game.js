@@ -556,7 +556,9 @@
       //   所以是「每回合第一条」而非「每行」。config.txt 的 msg_addTime.="1" 默认开启。
       //   注：小时/分钟都不补零（源码字符串拼接数字）。
       const turn = this.turn | 0;
-      const prefix = (this._msgTurn !== turn)
+      const addTime = (Elona.Options && Elona.Options.values && Elona.Options.values.msg_addTime !== undefined)
+        ? (Elona.Options.values.msg_addTime | 0) : 1;
+      const prefix = (addTime && this._msgTurn !== turn)
         ? `[${this.getV65(13) | 0}:${this.getV65(14) | 0}] ` : '';
       this._msgTurn = turn;
       // HSP txtef 状态机：若此前调用了 txtef(n)，把颜色标记随消息一起存入，
@@ -1885,7 +1887,9 @@
       // 343056：`cbit(985)` 置位的角色即使满足 343055 的五个条件也不交换。
       //   这是 0-BW 实现里漏掉的一层门，补上后不影响普通 NPC 的既有行为。
       if (Elona.Status && Elona.Status.cbit && Elona.Status.cbit(target, 985) === 1) return false;
-      if ((target.get(9) | 0) <= -1) return false;          // 敌对 → 攻击，不交换
+      const rel = target.get(9) | 0;
+      const ignoreDislike = (Elona.Options && Elona.Options.values) ? (Elona.Options.values.ignoreDislike | 0) : 0;
+      if (rel < -1 || (rel === -1 && !ignoreDislike)) return false;          // 敌对 → 攻击，不交换（ignoreDislike=1 时允许与 rel=-1 交换）
       // 0-EU：**剧情 NPC**（有固定对话脚本的种族）不参与交换 ——
       //   原版这类角色撞上去是走 `*label_3031` 的对话窗口，只有普通市民才 `cell_swap`。
       //   此前用「role 0/3/4 一律可换」近似，导致带台词的剧情角色被顶着走、
@@ -1897,9 +1901,9 @@
         } catch (e) { /* 对话表未就绪 → 按下面的通用规则 */ }
       }
       // 0-DE：店主的「让开」服务（`var_58(150)` 为商店/服务角色）另有处理，保持不换
-      const rel = target.get(9) | 0;
       const state140 = target.get(140) | 0;
       if (rel >= 10) return true;                          // 343055：关系好
+      if (rel === -1 && ignoreDislike) return true;        // 343055：var_2527 (ignoreDislike)
       if (state140 === 30 || state140 === 31) return true;  // 343055：状态 30/31
       // 普通市民（role 0/3/4）→ 可被交换；城镇固定人物与剧情人物（role ≠ 0,3,4）→ 对话窗口
       const role = (Elona.NPC && Elona.NPC.roleOf) ? Elona.NPC.roleOf(target) : 0;
@@ -7359,6 +7363,9 @@
      * @returns {number} 算出的 cutin 编号（-1 表示不显示）
      */
     playCutin(c) {
+      if (Elona.Options && Elona.Options.values && (Elona.Options.values.cutin_select | 0) !== 0) {
+        return -1;
+      }
       const no = this.cutinNo(c);
       if (no < 0) return -1;                     // 源码：var_243==0 → -1
       // 素材存在性：本项目已知 9 张；未在集合内的编号按源码 exist 失败处理。
@@ -7396,6 +7403,9 @@
      * 没有时源码改播 `repeat 2 animeload 92`，所以技能动画表需要先问这里。
      */
     cutinExists(c) {
+      if (Elona.Options && Elona.Options.values && (Elona.Options.values.cutin_select | 0) !== 0) {
+        return false;
+      }
       const no = this.cutinNo(c);
       return no >= 0 && CUTIN_KNOWN.indexOf(no) >= 0;
     }

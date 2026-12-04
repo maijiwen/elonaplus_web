@@ -44,6 +44,17 @@
     // 源码 591651-592085 的播放器没有 waitkey，每页淡入(15×30ms)后自动续行，
     // 按键(bit128)则直接结束整段。默认 0 = 按键推进（便于阅读），置 1 复现原版行为。
     sceneAuto: 0,
+    // 以下为 config.txt 接入的扩展配置（默认值严格保持修改前的现有行为）
+    ignoreDislike: 0,
+    skipRandEvents: 0,
+    hide_autoIdentify: 0,
+    hide_shopResult: 0,
+    envEffect: 1,
+    cutin_select: 0,
+    alwaysCenter: 1,
+    msgLine: 4,
+    anime_wait: 20,
+    fontSize: 14,
   };
 
   function load() {
@@ -141,4 +152,4 @@
   };
 
   Elona.Options = Options;
-})(window);
+})(typeof window !== 'undefined' ? window : global);

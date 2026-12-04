@@ -1489,10 +1489,12 @@
           }
         }
       }
+      const hideAutoId = (Elona.Options && Elona.Options.values && Elona.Options.values.hide_autoIdentify !== undefined)
+        ? (Elona.Options.values.hide_autoIdentify | 0) : 0;
       for (const [before, after] of out.named) {
-        out.messages.push(`背包里的${before}原来是${after}。`);
+        if (hideAutoId <= 1) out.messages.push(`背包里的${before}原来是${after}。`);
       }
-      if (nonEquip > 0) out.messages.push('背包里的几件物品的详细情况变清楚了。');
+      if (nonEquip > 0 && hideAutoId === 0) out.messages.push('背包里的几件物品的详细情况变清楚了。');
       return out;
     },
 
