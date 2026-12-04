@@ -6005,44 +6005,246 @@
   //   流程：入场（首访送 10 枚）→ 下注 1/5/10/20 → 一「场」只扣一次筹码 →
   //         赢/平免费续局，输掉结束并结算景品 → 回到下注菜单 → 离开时消耗回合。
   //   规则与结算全部在 core/gamble.js，这里只负责显示与按键。
+  //
+  //   牌桌画面照源码 *label_2602 的 layout（271676-271700）：
+  //     · 背景 `var_2061 = "bg14"`（270924 picload bg14.bmp 铺满画面）
+  //     · 两组手牌牌位 cardplayeradd 0, 220, 124 / 1, 220, 240，每列 88px，5 列
+  //     · 左下牌堆 var_603/var_604 = 60/160，最多叠 7 张并显示「X n」
+  //     · 「親」「あなた」标签是 pos 152,154 / 152,270 的 mes
+  //     · 卡面/卡背/牌座来自 interface.bmp（showcard2 25542-25614）：
+  //         卡面 gcopy 3, 672,216,64,96 ／ 卡背 736,216,64,96 ／ 牌座 528,216,80,112
   // ======================================================================
+  const CASINO_SHEET = { img: null, state: 0, wait: [] };
+
+  /** interface.bmp 只加载一次；未就绪时排队回调 */
+  function withCasinoSheet(cb) {
+    if (CASINO_SHEET.state === 2) { try { cb(CASINO_SHEET.img); } catch (e) { /* ignore */ } return; }
+    CASINO_SHEET.wait.push(cb);
+    if (CASINO_SHEET.state === 1) return;
+    CASINO_SHEET.state = 1;
+    const im = new Image();
+    CASINO_SHEET.img = im;
+    im.onload = () => {
+      CASINO_SHEET.state = 2;
+      const q = CASINO_SHEET.wait.slice();
+      CASINO_SHEET.wait.length = 0;
+      for (const f of q) { try { f(im); } catch (e) { /* ignore */ } }
+    };
+    im.onerror = () => { CASINO_SHEET.state = 0; CASINO_SHEET.wait.length = 0; };
+    im.src = 'assets/graphic/interface.bmp';
+  }
+
+  /** 花色配色（showcard2 的 var_610）：♠蓝 ♥红 ♦白 ♣绿 */
+  const CASINO_SUIT_COLOR = ['#8c8cff', '#ff8c8c', '#f0f0f0', '#8cff8c'];
+  const CASINO_SUIT_MARK = ['\u2660', '\u2665', '\u2666', '\u2663'];
+
+  function casinoRankText(val) {
+    return val === 1 ? 'A' : val === 11 ? 'J' : val === 12 ? 'Q' : val === 13 ? 'K' : String(val);
+  }
+
+  /** 画一张牌（card = 0..51，-1 表示暗牌） */
+  function paintCasinoCard(ctx, img, x, y, card) {
+    ctx.drawImage(img, 528, 216, 80, 112, x - 8, y - 8, 80, 112);      // 牌座
+    if (card < 0) { ctx.drawImage(img, 736, 216, 64, 96, x, y, 64, 96); return; }  // 卡背
+    ctx.drawImage(img, 672, 216, 64, 96, x, y, 64, 96);                 // 卡面
+    const Gm = Elona.Gamble;
+    const val = Gm.cardValue(card) | 0;
+    const suit = Gm.cardSuit(card) | 0;
+    const col = CASINO_SUIT_COLOR[suit] || '#f0f0f0';
+    const text = casinoRankText(val);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${text.length > 1 ? 30 : 36}px "Times New Roman", "Songti SC", serif`;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#0a0a0a';
+    ctx.strokeText(text, x + 32, y + 40);
+    ctx.fillStyle = col;
+    ctx.fillText(text, x + 32, y + 40);
+    ctx.font = '15px serif';
+    ctx.lineWidth = 3;
+    ctx.strokeText(CASINO_SUIT_MARK[suit] || '', x + 32, y + 68);
+    ctx.fillText(CASINO_SUIT_MARK[suit] || '', x + 32, y + 68);
+  }
+
+  /** 绘制整个牌桌（逻辑坐标 680×330，CSS 缩放到面板宽度） */
+  function paintCasinoTable(cv, img, v) {
+    const ctx = cv.getContext && cv.getContext('2d');
+    if (!ctx) return;
+    const W = cv.width | 0, H = cv.height | 0;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(8,7,5,0.16)';          // 压暗 bg14，让牌面更清楚
+    ctx.fillRect(0, 0, W, H);
+
+    const CARD_GAP = 104, X0 = 152, Y_DEALER = 14, Y_PLAYER = 142, COLS = 5;
+
+    // 牌座（showcardholder 25692-25706）：5 列 × 2 行
+    for (let r = 0; r < 2; r++) {
+      const y = r ? Y_PLAYER : Y_DEALER;
+      for (let c = 0; c < COLS; c++) {
+        ctx.drawImage(img, 528, 216, 80, 112, X0 + c * CARD_GAP - 8, y - 8, 80, 112);
+      }
+    }
+
+    // 牌堆（showcardpile 25615-25633）：底面 + 最多 7 张叠放 + 「X n」
+    const pileX = 24, pileY = 132;
+    ctx.drawImage(img, 528, 216, 80, 112, pileX - 8, pileY - 8, 80, 112);
+    const stack = Math.min(7, Math.max(0, v.remains | 0));
+    for (let i = 1; i <= stack; i++) {
+      ctx.drawImage(img, 736, 216, 64, 96, pileX - i * 1.5, pileY - i * 1.5, 64, 96);
+    }
+    ctx.font = 'bold 15px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0a0a0a';
+    ctx.strokeText('X ' + (v.remains | 0), pileX + 6, pileY + 104);
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillText('X ' + (v.remains | 0), pileX + 6, pileY + 104);
+
+    // 「親」「あなた」标签（271682-271686）
+    ctx.font = 'bold 15px "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillText('庄家', 105, Y_DEALER + 50);
+    ctx.fillText('你', 105, Y_PLAYER + 50);
+    ctx.fillStyle = '#e6dcc8';
+    ctx.fillText('庄家', 104, Y_DEALER + 49);
+    ctx.fillText('你', 104, Y_PLAYER + 49);
+
+    // 手牌
+    (v.dealerRaw || []).slice(0, COLS).forEach((c, i) => {
+      paintCasinoCard(ctx, img, X0 + i * CARD_GAP, Y_DEALER, c | 0);
+    });
+    (v.playerRaw || []).slice(0, COLS).forEach((c, i) => {
+      paintCasinoCard(ctx, img, X0 + i * CARD_GAP, Y_PLAYER, c | 0);
+    });
+  }
+
+  /** 画布就绪后重绘当前这一局 */
+  function refreshCasinoTable(root, g) {
+    if (!root) return;
+    const cv = root.querySelector('.cas-table');
+    if (!cv) return;
+    const Gm = Elona.Gamble;
+    const v = Gm ? Gm.view(g) : null;
+    if (!v) return;
+    withCasinoSheet((img) => paintCasinoTable(cv, img, v));
+  }
+
   Object.assign(P, {
-    /** 打开赌场（使用赌场家具时调用） */
+    /**
+     * 入场画面（*label_2601，271573-271605）：欢迎语 + 首访送 10 枚 + 「离开 / 二十一点」。
+     * 原文（日文 → 中文）：
+     *   カジノ《フォーチュンクッキー》へようこそ。
+     *   You can bet the casino chips you have and play some games.
+     *   Enjoy your stay.
+     */
     openCasino(g) {
       const Gm = Elona.Gamble;
       if (!Gm) { pmsg('赌场模块未加载。'); return false; }
       const w = Gm.welcome(g);                       // 271582-271589
+      const notes = [
+        '欢迎来到赌场《幸运饼干》。',
+        '可以用手里的筹码作赌注，玩玩游戏。',
+        '请慢慢享受。',
+      ];
       if (w.granted) {
-        pmsg(`看起来是第一次来呢。送你 ${w.granted} 枚赌场筹码。（现有 ${w.chips} 枚）`);
+        notes.push('');
+        notes.push('看起来是第一次来呢。');
+        notes.push(`本店赠送你 ${w.granted} 枚赌场筹码。`);
+        notes.push(`获得了 ${w.granted} 枚赌场筹码！（合计：${w.chips} 枚）`);
       }
-      this.onClose = null;
-      this.openCasinoBet(g);
+      const rows = [{ text: '离开赌场' }, { text: '二十一点' }];
+      const acts = [() => this.casinoExit(g), () => this.openCasinoBet(g)];
+      this.casinoPanel(g, '赌场《幸运饼干》', notes, rows, acts,
+        { hint: '↑↓ 选择　Enter 确定　a/b 快捷　Esc 离开赌场' });
       return true;
     },
 
-    /** 下注菜单（271620-271650） */
+    /**
+     * 下注画面（271620-271650）：
+     *   ブラックジャックは、カードの合計を21に近づけるゲームです。
+     *   J,Q,Kは10に、Aは1または11に数えられます。21を越えると負けです。
+     *   では、賭けるチップを宣言してください。チップが多いほど、景品の質があがります。
+     */
     openCasinoBet(g) {
       const Gm = Elona.Gamble;
       if (!Gm) return;
       const chips = Gm.chips(g);
-      if (chips <= 0) pmsg('抱歉，你身上没有赌场筹码。');   // 271624-271626
-      const list = [{ text: '先不玩了', value: 0 }];
-      for (const b of Gm.BETS) if (chips >= b) list.push({ text: `押上 ${b} 枚筹码`, value: b });
-      this.openChoiceList(`赌场《幸运饼干》　持有筹码 ${chips} 枚`, list, (v) => {
-        const val = v | 0;
-        if (val <= 0) { this.casinoExit(g); return; }
-        const r = Gm.start(g, val);
-        if (!r.ok) {
-          pmsg(r.reason === 'no-chip' ? '筹码不够。' : '下注失败。');
-          this.openCasinoBet(g);
-          return;
-        }
-        pmsg(`押上 ${val} 枚筹码。（剩余 ${Gm.chips(g)} 枚）`);
-        this.openCasinoRound(g);
-      });
+      const notes = [
+        '二十一点是把手里牌的点数尽量凑近 21 点的游戏。',
+        'J、Q、K 都算 10 点，A 算 1 点或 11 点。超过 21 点就算输。',
+        '那么，请宣告你要押下的筹码。押得越多，景品的品质越好。',
+      ];
+      if (chips <= 0) {                                 // 271624-271626
+        notes.push('');
+        notes.push('抱歉，你身上没有赌场筹码。');
+      }
+      notes.push('');
+      notes.push(`赌场筹码剩余 ${chips} 枚`);
+      const rows = [{ text: '不玩了', value: 0 }];
+      const acts = [() => this.casinoExit(g)];
+      for (const b of Gm.BETS) {
+        if (chips < b) continue;
+        rows.push({ text: `押上 ${b} 枚筹码`, value: b });
+        acts.push(() => {
+          const r = Gm.start(g, b | 0);
+          if (!r.ok) {
+            pmsg(r.reason === 'no-chip' ? '筹码不够。' : '下注失败。');
+            this.openCasinoBet(g);
+            return;
+          }
+          pmsg(`押上 ${b} 枚筹码。（剩余 ${Gm.chips(g)} 枚）`);   // 271663-271665
+          this.openCasinoRound(g);
+        });
+      }
+      this.casinoPanel(g, '赌场《幸运饼干》 — 二十一点', notes, rows, acts,
+        { hint: '↑↓ 选择　Enter 确定　a/b 快捷　Esc 离开赌场' });
     },
 
-    /** 一局的界面：两手牌 + 状态行 + 行动 */
+    /**
+     * 赌场通用画面：说明文字 + 选项（暗底，对应截图里的赌场窗口）。
+     * @param {object} g
+     * @param {string} title
+     * @param {string[]} notes
+     * @param {Array} rows
+     * @param {Array<Function>} acts
+     * @param {object} opts
+     */
+    casinoPanel(g, title, notes, rows, acts, opts) {
+      const KEYS = 'abcdefgh';
+      const body = rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
+        + `<span class="pui-key">${KEYS[i] || ''}</span>`
+        + `<span class="pui-name">${esc(r.text)}</span></div>`).join('');
+      const html = `<div class="cas-dialog">`
+        + (notes || []).map((n) => `<div class="cas-p">${n ? esc(n) : '&nbsp;'}</div>`).join('')
+        + `</div><div class="cas-acts">${body}</div>`;
+      this.rows = rows;
+      this.onClose = () => this.casinoExit(g);
+      this.open('casino', title, html, {
+        cls: 'casino-box',
+        hint: (opts && opts.hint) || '↑↓ 选择　Enter 确定　Esc 离开赌场',
+        onPick: (row) => {
+          const i = this.rows ? this.rows.indexOf(row) : -1;
+          this.onClose = null;
+          if (i >= 0 && acts[i]) acts[i]();
+          else if (opts && opts.reopen) opts.reopen();
+        },
+      });
+      this.onKeyFn = (e) => {
+        const k = String(e.key || '').toLowerCase();
+        const i = KEYS.indexOf(k);
+        if (i < 0 || i >= acts.length) return false;
+        this.sel = i;
+        this.renderSel();
+        this.onClose = null;
+        acts[i]();
+        return true;
+      };
+    },
+
+    /** 一局的界面：牌桌（interface.bmp 素材）+ 顶部状态 + 合计 + 行动 */
     openCasinoRound(g) {
       const Gm = Elona.Gamble;
       const v = Gm ? Gm.view(g) : null;
@@ -6053,31 +6255,43 @@
       const add = (text, fn) => { rows.push({ text }); acts.push(fn); };
 
       if (v.phase === 'player') {
-        add('停牌（开牌）', () => this.casinoStay(g));
-        if (v.canHit) add('再要一张（幸运）', () => this.casinoHit(g));
-        if (v.canCheat) add(`作弊（灵巧 ${p.skill(12) | 0}）`, () => this.casinoCheat(g));
-        if (v.canOut) add('让过这一把（赌注 -1）', () => this.casinoOut(g));
+        add('就这么定（开牌）', () => this.casinoStay(g));
+        if (v.canHit) add(`再要一张（幸运 ${p.skill(19) | 0}）`, () => this.casinoHit(g));
+        if (v.canCheat) add(`出千（器用 ${p.skill(12) | 0}）`, () => this.casinoCheat(g));
+        if (v.canOut) add('让过（赌注 -1 枚）', () => this.casinoOut(g));
       } else if (v.result === 0) {
         add('唉……', () => this.casinoSettle(g));
       } else {
         add('进入下一局', () => this.casinoSettle(g));
       }
 
-      const line1 = `庄家：${v.dealer.join(' ')}${v.hidden ? '（暗牌）' : `　= ${v.dealerScore}`}`;
-      const line2 = `你　：${v.player.join(' ')}　= ${v.playerScore}`;
-      const line3 = `筹码 ${v.chips} 枚　赌注 ${v.bet}　胜场 ${v.wins}`
-        + `　警戒 Lv ${v.alertLv || '—'}　景品 Lv ${v.rewardLv}　牌堆 ${v.remains} 张`;
-      const head = `<div class="pui-note">${esc(line1)}</div>`
-        + `<div class="pui-note">${esc(line2)}</div>`
-        + `<div class="pui-note">${esc(line3)}</div>`;
+      // 顶部两行对应 var_1270(2)/(3)（271731-271734），外加筹码余量 var_1270(1)
+      const stat = `<div class="cas-status">`
+        + `<div class="cas-chip">赌场筹码剩余 <b>${v.chips | 0}</b> 枚</div>`
+        + `<div class="cas-line">赌注筹码 <b>${v.bet | 0}</b> 枚　现在 <b>${v.wins | 0}</b> 连胜中</div>`
+        + `<div class="cas-line">出千警戒 Lv<b>${v.alertLv || '—'}</b>　景品 Lv<b>${v.rewardLv | 0}</b></div>`
+        + `</div>`;
+
+      // 271706-271709：「あなたの合計はNです。」开牌后补一行庄家合计
+      let total = `<div class="cas-total">你的合计是 <b>${v.playerScore | 0}</b> 点。`;
+      if (v.phase !== 'player') total += `　庄家的合计是 <b>${v.dealerScore | 0}</b> 点。`;
+      total += `</div>`;
+
+      const KEYS = 'abcdefgh';
       const body = rows.map((r, i) => `<div class="pui-row" data-i="${i}">`
-        + `<span class="pui-key">${i + 1}</span>`
+        + `<span class="pui-key">${KEYS[i] || ''}</span>`
         + `<span class="pui-name">${esc(r.text)}</span></div>`).join('');
+
+      const html = stat
+        + `<div class="cas-scene"><canvas class="cas-table" width="700" height="330"></canvas></div>`
+        + total
+        + `<div class="cas-acts">${body}</div>`;
 
       this.rows = rows;
       this.onClose = () => this.casinoExit(g);
-      this.open('casino', 'ブラックジャック（21 点）', head + body, {
-        hint: '↑↓ 选择　Enter 确定　Esc 离开赌场',
+      this.open('casino', '赌场《幸运饼干》 — ブラックジャック', html, {
+        cls: 'casino-box',
+        hint: '↑↓ 选择　Enter 确定　a/b/c 快捷　Esc 离开赌场',
         onPick: (row) => {
           const i = this.rows ? this.rows.indexOf(row) : -1;
           this.onClose = null;                     // 下一步自己接管，别触发退出
@@ -6085,6 +6299,18 @@
           else this.openCasinoRound(g);
         },
       });
+      // a/b/c 字母快捷（截图里的选项键位就是 a/b/c）
+      this.onKeyFn = (e) => {
+        const k = String(e.key || '').toLowerCase();
+        const i = KEYS.indexOf(k);
+        if (i < 0 || i >= acts.length) return false;
+        this.sel = i;
+        this.renderSel();
+        this.onClose = null;
+        acts[i]();
+        return true;
+      };
+      refreshCasinoTable(this.root, g);
     },
 
     casinoHit(g) {
@@ -6108,8 +6334,8 @@
 
     casinoCheat(g) {
       const r = Elona.Gamble.cheat(g);
-      if (!r.ok) { pmsg('现在不能作弊。'); this.openCasinoRound(g); return; }
-      if (r.caught) pmsg('出千被当场抓住了……（业值 -5，胜场清零）');
+      if (!r.ok) { pmsg('现在不能出千。'); this.openCasinoRound(g); return; }
+      if (r.caught) pmsg('出千被当场抓住了……（业值 -5，胜场清零，这一场没有景品）');
       else pmsg(`换了一张牌：${r.card}，合计 ${r.playerScore}。（警戒 Lv ${r.alertLv}）`);
       this.openCasinoRound(g);
     },
@@ -6121,7 +6347,11 @@
       this.openCasinoRound(g);
     },
 
-    /** 一局结束：赢/平继续下一局，输掉则结算景品并回到下注菜单（271750-271760） */
+    /**
+     * 一场结束后的结算（271856-271960）：
+     *   `if ( var_2076 > 0 )` —— 只有**这一场赢过**才发景品；
+     *   输掉 / 出千被抓都会 break，wins 已清零，所以没有奖励。
+     */
     casinoSettle(g) {
       const Gm = Elona.Gamble;
       const r = Gm.afterResult(g);
@@ -6130,9 +6360,9 @@
       const lv = Gm.rewardsLevel(g);
       if (r.prizes && r.prizes.length) {
         const names = r.prizes.map((it) => (Elona.ItemDB && Elona.ItemDB.name ? Elona.ItemDB.name(it) : '物品'));
-        pmsg(`恭喜！景品 Lv ${lv}，获得：${names.join('、')}`);
+        pmsg(`这一场结束。恭喜！景品 Lv ${lv}，获得：${names.join('、')}`);
       } else {
-        pmsg('这一场没有拿到景品。');
+        pmsg('这一场结束了，没有拿到景品。');
       }
       this.openCasinoBet(g);                        // 271995: goto *label_2602
     },

@@ -219,6 +219,10 @@
         bet: st.bet, wins: st.wins, chips: this.chips(g),
         player: st.player.map((c) => this.cardName(c)),
         dealer: st.dealer.map((c, i) => ((st.hidden && i >= 1 && !showDealer) ? '??' : this.cardName(c))),
+        // 原始牌号（0..51）：供 UI 用 interface.bmp 的牌面/牌背切片绘制
+        //   暗牌规则同 `dealer`：第 2 张起在开牌前不亮（271688-271694）
+        playerRaw: st.player.slice(),
+        dealerRaw: st.dealer.map((c, i) => ((st.hidden && i >= 1 && !showDealer) ? -1 : c)),
         playerScore: this.score(st.player),
         dealerScore: this.score(st.dealer),      // 暗牌也计入（源码 cpscore 同样计入）
         hidden: st.hidden && !showDealer,
@@ -354,7 +358,12 @@
       return { ok: true, ended: false, view: this.view(g) };
     },
 
-    /** 景品等级（271737）：`var_2073 = var_2075 + var_2076 * 2` */
+    /**
+     * 景品等级（271731，`var_2073 = var_2075 + var_2076 * 2`）：
+     *   var_2075 = **本场的下注筹码数**（`var_2075 = var_444`，271656；「让过」时 -1，271837），
+     *   var_2076 = 本场胜场。
+     *   注意 wiki 写的「剩余筹码数 + 胜场×2」与 2.33R 源码不符，这里按源码取「下注数」。
+     */
     rewardsLevel(g) {
       const st = g && g.casino;
       if (!st) return 1;

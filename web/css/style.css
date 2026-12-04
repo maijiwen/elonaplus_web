@@ -1190,3 +1190,54 @@ table tr.pui-row:hover > td, table tr.pui-opt:hover > td { background: rgba(120,
 .bk-more { position: absolute; top: 375px; left: 586px; font-size: 12px; color: #14100a; }
 .bk-hit { position: absolute; top: 0; height: 448px; cursor: pointer; }
 .bk-hit:hover { background: rgba(0, 0, 0, 0.03); }
+
+/* ==========================================================================
+   赌场 21 点（*label_2602，271573-271997）
+   源码是 bg14 背景 + interface.bmp 卡牌的全屏画面；这里做成暗底面板：
+   上方两行状态（var_1270(2)/(3)）、中间牌桌、下方「你的合计是N点」+ a/b/c 选项。
+   ========================================================================== */
+.pui-box.casino-box {
+  width: 720px;
+  background-color: #16130e;
+  background-image: linear-gradient(rgba(10, 9, 6, 0.55), rgba(10, 9, 6, 0.55));
+  border-color: #4a3d29;
+  outline-color: #0a0805;
+  color: #e8dfcc;
+}
+.pui-box.casino-box .pui-head {
+  background: linear-gradient(#2c2418, #1b1610);
+  border-bottom-color: #4a3d29;
+  color: #e8dfcc;
+}
+.pui-box.casino-box .pui-hint { color: #9d9078; }
+.pui-box.casino-box .pui-body { padding: 8px 10px 10px; }
+.cas-status {
+  font-size: 12px; line-height: 1.55; color: #cfc4ae;
+  margin-bottom: 6px; text-shadow: 1px 1px 0 #000;
+}
+.cas-status b { color: #f2e7cf; font-weight: bold; }
+.cas-chip { color: #8fb6d8; }
+.cas-line { color: #cfc4ae; }
+.cas-scene {
+  position: relative;
+  border: 1px solid #3a3024;
+  background: #0b0906 url('../assets/graphic/bg14.bmp') center center / 100% 100% no-repeat;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.75);
+}
+.cas-table { display: block; width: 100%; height: auto; }
+.cas-total {
+  margin: 7px 0 4px; font-size: 13px; color: #e8dfcc; text-shadow: 1px 1px 0 #000;
+}
+.cas-total b { color: #ffe9a8; }
+.cas-dialog { font-size: 13px; line-height: 1.7; color: #ded3bd; margin: 2px 0 8px; }
+.cas-dialog .cas-p { text-shadow: 1px 1px 0 #000; }
+.cas-dialog .cas-p:empty { display: none; }
+.cas-acts { border-top: 1px solid rgba(120, 100, 70, 0.35); padding-top: 3px; }
+.pui-box.casino-box .pui-row { color: #e8dfcc; padding: 2px 6px; }
+.pui-box.casino-box .pui-row:hover { background: rgba(150, 170, 200, 0.14); }
+.pui-box.casino-box .pui-row.sel > .pui-name {
+  background: #26323f;
+  box-shadow: inset 0 0 0 1px #93b4d4;
+  color: #ffffff;
+}
+.pui-box.casino-box .pui-key { color: #8fb6d8; }
