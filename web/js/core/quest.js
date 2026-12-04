@@ -77,7 +77,20 @@
     valm: 54, melugas: 55, arcbelc: 56, ludus: 57,
   };
 
-  const DELIVERABLES = [233, 253, 571, 573, 574];
+  // 591045-591120：配送/缴纳的「要搬运的物品」不是固定几件，而是先抽**物品大类**
+  //   （var_1517 = 591045 的缴纳 / var_1516 = 591082 的配送），再用 *label_0598 轮盘
+  //   在该大类里取一件。之前这里写的是固定 5 件食物 [233 兵糧 / 253 ビア / 571 干し肉 /
+  //   573 卵 / 574 乳]，导致：① 配送物永远是食物；② 591088-591100 按「配送物大类」
+  //   决定景品的那 4 个分支（54000→2 / 77000→3 / 64000→77000 / 60000→60000）永远不命中，
+  //   所有配送委托的景品都退化成第 5 类（消耗品）—— 也就是「不同委托奖励不同」丢掉了。
+  const DELIVERY_CATS = {
+    1002: [60000, 77000, 54000, 64000],           // var_1516（591082）
+    1004: [60000, 77000, 56000, 54000, 64000],    // var_1517（591045）
+  };
+  // 590801：1011 调达的物品池 var_1546（垃圾 / 家具 / 作物 / 矿物）
+  const COLLECT_CATS = [64000, 60000, 57000, 77000];
+  // 万一轮盘抽空（数据没加载）时的兜底，保持旧行为不至于产生 itemId=0
+  const DELIVERABLES_FALLBACK = [233, 253, 571, 573, 574];
 
   function nowH(g) {
     if (g && g.nowHours) return g.nowHours();
@@ -145,8 +158,20 @@
     return (g.charas || []).filter((c) => isEligible(c, g));
   }
 
-  function randomDeliverable(g) {
-    return DELIVERABLES[R(g, DELIVERABLES.length)];
+  /**
+   * 生成「要搬运的物品」（591045 / 591082）：
+   *   先按类型抽大类（var_1516 / var_1517），再用物品轮盘取一件，
+   *   等级 = calcobjlv(当前地城等级)、品质 = calcfixlv(2)，与源码 `flt` 无参默认一致。
+   * @returns {{id:number, cat:number}} cat 是源码的 var_434(12)（配送景品分支要用）
+   */
+  function randomDeliverable(g, type) {
+    const cats = DELIVERY_CATS[type] || DELIVERY_CATS[1004];
+    if (Elona.ItemDB && Elona.ItemDB.create) {
+      const cat = cats[R(g, cats.length)];
+      const it = Elona.ItemDB.create(g, { t638: cat });
+      if (it) return { id: it.id | 0, cat: cat };
+    }
+    return { id: DELIVERABLES_FALLBACK[R(g, DELIVERABLES_FALLBACK.length)], cat: 0 };
   }
 
   /** 随机生物（1008/1010 用）—— 对应 characreate 56,0,-3,0 的选怪 */
@@ -212,7 +237,11 @@
         const target = pool[R(g, pool.length)];
         let itemId = 0;
         if (Elona.ItemDB && Elona.ItemDB.create) {
-          const it = Elona.ItemDB.create(g, { level: 40, fix: 2 });
+          // 590800-590801：`flt 40, 2` + `var_638 = var_1546(rnd(4))`
+          //   调达物只能来自 垃圾/家具/作物/矿物 四类；不传 t638 会从全部 1334 个
+          //   候选里抽（树木 80000、马车 92000、标本…），要玩家交一棵树就是这类问题。
+          const cat = COLLECT_CATS[R(g, COLLECT_CATS.length)];
+          const it = Elona.ItemDB.create(g, { level: 40, fix: 2, t638: cat });
           if (it) itemId = it.id;
         }
         if (itemId) {
@@ -411,10 +440,11 @@
     // 1004 SUPPLY（591042-591054）
     if (R(g, 5) === 0 || mapId(g) === 81) {
       const diff = limit(R(g, idiv(danger(g), 2) + 5) + 1, 1, 30);
+      const need = randomDeliverable(g, TYPE.SUPPLY);   // var_1517
       Object.assign(q, {
         type: TYPE.SUPPLY, category: 3, subtype: 0,
         daysLeft: R(g, 6) + 2, rewardItem: 5,
-        itemId: randomDeliverable(g),
+        itemId: need.id,
         difficulty: diff, rewardFactor: 65 + diff,
       });
       return finishPrice(g, q, npc);
@@ -428,9 +458,13 @@
         const dup = (g.quests || []).some((x) => x !== q && x.type === TYPE.DELIVER
           && (x.status === 1 || x.status === 3) && x.targetClientIndex === dest.index);
         if (!dup) {
-          const itemId = randomDeliverable(g);
+          const need = randomDeliverable(g, TYPE.DELIVER);   // var_1516
+          const itemId = need.id;
           let rewardItem = 5;
-          const cat = Elona.ItemDB ? Elona.ItemDB.ref(itemId, 5) : 0;
+          // 591087-591100：景品类别看「配送物的大类」var_434(12)。
+          //   源码写的是抽中的 var_638，这里优先用 need.cat（同一个值），
+          //   轮盘抽空走兜底时再退回道具自身的大类。
+          const cat = need.cat || (Elona.ItemDB ? Elona.ItemDB.ref(itemId, 5) : 0);
           if (cat === 54000) rewardItem = 2;
           if (cat === 77000) rewardItem = 3;
           if (cat === 64000) rewardItem = 77000;
@@ -1170,7 +1204,11 @@
   }
   function dropGenerated(g, opt) {
     if (!Elona.ItemDB || !Elona.ItemDB.create) return null;
-    return dropGround(g, Elona.ItemDB.create(g, opt));
+    // 现有调用点都对应源码的 `itemcreate -1, …`（var_428(0) = -1，掉地上）。
+    //   *label_2297 224288-224301 的「幸运 +1 / 神器 1/2 打回奇迹」只在 var_428 为
+    //   -1 或 0 时执行，不传 container 会把这两条判定整个跳过（品质档会偏高）。
+    const o = Object.assign({ container: -1 }, opt || {});
+    return dropGround(g, Elona.ItemDB.create(g, o));
   }
 
   function report(g, id, opts) {
@@ -1222,7 +1260,13 @@
       if (can) { can.f[26] = limit(1 + idiv(done, 5), 1, 30); can.f[17] = 0; }
       if (idiv(target * 125, 100) <= done || q.subtype === 1) dropReward(g, 1041, 1); // 591507
       const n = limit(1 + idiv(target, 15), 1, 5);
-      for (let i = 0; i < n; i++) dropGenerated(g, { level: done, fix: 2, itemId: 687 }); // 591511
+      // 591510-591511：`flt calcobjlv(var_434(13))` —— 只给了一个参数，
+      //   所以等级过 calcobjlv 抖动、品质走默认 calcfixlv(2)
+      const trapLv = (Elona.ItemDB && Elona.ItemDB.calcObjLv)
+        ? Elona.ItemDB.calcObjLv(done, g) : done;
+      const trapFix = (Elona.ItemDB && Elona.ItemDB.calcFixLv)
+        ? Elona.ItemDB.calcFixLv(2, g) : 2;
+      for (let i = 0; i < n; i++) dropGenerated(g, { level: trapLv, fix: trapFix, itemId: 687 });
     }
     if (q.type === TYPE.HARVEST) {
       if (idiv(target * 125, 100) < done) dropReward(g, 1041, 1); // 591517
