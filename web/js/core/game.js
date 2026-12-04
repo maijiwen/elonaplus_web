@@ -3078,6 +3078,15 @@
           await this.loadMap(file);
           this.mef = new Elona.Mef();
           this.resetCharasForMap();
+          // loadMap() 末尾调用过 syncCharaCells()，会把玩家自己（c[1]=1）写入格子；
+          // 必须先清掉格子的角色占用位，否则下面的 walkable(ex, ey) 会把玩家自己当成障碍物而判为不可通行。
+          if (this.map && this.map.cells) {
+            for (let y = 0; y < this.map.height; y++) {
+              for (let x = 0; x < this.map.width; x++) {
+                this.map.cells[y][x][1] = 0;
+              }
+            }
+          }
           // loadMap(file) 已把地图预设物件 (o[4]==0) 实例化到 groundItems，不可清空，
           // 且 MapFeat.applyObjects 已将预设上行楼梯（o[4]==2, o[0]==5）写入 header[5]。
           // 原版 map_placecharaonentrance(..., 1) 直接落在预设上行楼梯 header[5]；
