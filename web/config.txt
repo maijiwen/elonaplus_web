@@ -3,7 +3,7 @@
 Be sure to make a backup file before editing.
 
 (General)
-language.	"0"		0=Japanese 1=English -1=ask
+language.	"2"		0=Japanese 1=English 2=Chinese -1=ask
 msg_box.	"1"		0=windows message box 1=original message box
 alert_wait.	"50"		txt wait,when important things happen
 anime_wait.	"10"		animation wait (0=disable all animations)

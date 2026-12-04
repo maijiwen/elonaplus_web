@@ -6155,11 +6155,81 @@
         notes.push(`本店赠送你 ${w.granted} 枚赌场筹码。`);
         notes.push(`获得了 ${w.granted} 枚赌场筹码！（合计：${w.chips} 枚）`);
       }
-      const rows = [{ text: '离开赌场' }, { text: '二十一点' }];
-      const acts = [() => this.casinoExit(g), () => this.openCasinoBet(g)];
+      const rows = [{ text: '离开赌场' }, { text: '二十一点' }, { text: '自动二十一点' }];
+      const acts = [
+        () => this.casinoExit(g),
+        () => this.openCasinoBet(g),
+        () => this.openCasinoAutoBet(g),
+      ];
       this.casinoPanel(g, '赌场《幸运饼干》', notes, rows, acts,
-        { hint: '↑↓ 选择　Enter 确定　a/b 快捷　Esc 离开赌场' });
+        { hint: '↑↓ 选择　Enter 确定　a/b/c 快捷　Esc 离开赌场' });
       return true;
+    },
+
+    /**
+     * 自动二十一点的下注画面：
+     *   程序替玩家打完一整场（连胜就续局，输掉 / 出千被抓即结束），过程不显示。
+     *   下注档位按用户要求只给 1 / 5 / 10。
+     */
+    openCasinoAutoBet(g) {
+      const Gm = Elona.Gamble;
+      if (!Gm) return;
+      const chips = Gm.chips(g);
+      const notes = [
+        '自动二十一点：由店家代你叫牌，一直玩到这一场结束。',
+        '对决过程不会逐局显示，只给出最终结果与景品。',
+        '押下的筹码会照常扣除，景品掉落在你脚下。',
+      ];
+      if (chips <= 0) {                                 // 271624-271626
+        notes.push('');
+        notes.push('抱歉，你身上没有赌场筹码。');
+      }
+      notes.push('');
+      notes.push(`赌场筹码剩余 ${chips} 枚`);
+      const AUTO_BETS = [1, 5, 10];
+      const rows = [{ text: '返回' }];
+      const acts = [() => this.openCasino(g)];
+      for (const b of AUTO_BETS) {
+        if (chips < b) continue;
+        rows.push({ text: `押上 ${b} 枚筹码` });
+        acts.push(() => this.casinoAutoPlay(g, b));
+      }
+      this.casinoPanel(g, '赌场《幸运饼干》 — 自动二十一点', notes, rows, acts,
+        { hint: '↑↓ 选择　Enter 确定　a/b/c 快捷　Esc 离开赌场' });
+    },
+
+    /** 自动对决：一次算完，只显示结果（core/gamble.js autoPlay） */
+    casinoAutoPlay(g, bet) {
+      const Gm = Elona.Gamble;
+      const r = Gm.autoPlay(g, bet | 0);
+      if (!r.ok) {
+        pmsg(r.reason === 'no-chip' ? '筹码不够。' : '自动对决失败。');
+        this.openCasinoAutoBet(g);
+        return;
+      }
+      const lines = [];
+      lines.push(`自动对决结束：共 ${r.rounds} 局，胜 ${r.wins} 场`
+        + (r.caught ? '，出千被抓。' : '。'));
+      if (r.prizes && r.prizes.length) {
+        const names = r.prizes.map((it) => {
+          try { return Elona.ItemDB && Elona.ItemDB.name ? Elona.ItemDB.name(it) : '物品'; }
+          catch (e) { return '物品'; }
+        });
+        lines.push(`景品 Lv ${r.rewardLv}：${names.join('、')}`);
+        lines.push('景品已经掉落在你脚下。');
+      } else if (r.caught) {
+        lines.push('出千被抓，这一场没有景品。（业值 -5）');
+      } else if (r.wins > 0) {
+        lines.push('地面放不下更多东西，景品散失了。');
+      } else {
+        lines.push('这一场没有胜场，没有景品。');
+      }
+      lines.push(`剩余筹码 ${r.chips} 枚。`);
+
+      const rows = [{ text: '再来一场' }, { text: '返回赌场' }];
+      const acts = [() => this.openCasinoAutoBet(g), () => this.openCasino(g)];
+      this.casinoPanel(g, '自动二十一点 — 结果', lines, rows, acts,
+        { hint: '↑↓ 选择　Enter 确定　a/b 快捷　Esc 离开赌场' });
     },
 
     /**

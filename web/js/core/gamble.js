@@ -358,6 +358,131 @@
       return { ok: true, ended: false, view: this.view(g) };
     },
 
+    // ==================================================================
+    // 自动二十一点（用户新增：程序代替玩家对决，过程不显示）
+    //   规则完全复用上面同一套 start / hit / stay / cheat / afterResult，
+    //   所以扣筹码、胜负判定、景品 Lv、属性判定（灵巧 / 幸运）全部与手动一致。
+    // ==================================================================
+
+    /** 手牌是否「软」：存在一张 A 按 11 计仍不爆 */
+    isSoft(hand) {
+      let sum = 0, aces = 0;
+      for (const c of (hand || [])) {
+        let v = this.cardValue(c);
+        if (v >= 10) v = 10;
+        if (v === 1) { aces++; v = 1; }
+        sum += v;
+      }
+      return aces > 0 && sum + 10 <= 21;
+    },
+
+    /** 庄家明牌点数（A 记 11，J/Q/K 记 10；暗牌不参与） */
+    dealerUpValue(st) {
+      const c = (st && st.dealer) ? st.dealer[0] : undefined;
+      if (c === undefined) return 0;
+      const v = this.cardValue(c);
+      return v === 1 ? 11 : Math.min(10, v);
+    },
+
+    /**
+     * 出千是否划算（只用玩家属性）：
+     *   源码判定 `rnd(灵巧) < rnd(警戒Lv)` 为被抓，灵巧越高越安全。
+     *   这里要求 灵巧 >= 警戒 Lv × 1.5 才冒险。
+     */
+    autoCheatWorth(g) {
+      const dex = (g && g.player && g.player.skill) ? Math.max(1, g.player.skill(12) | 0) : 1;
+      const alert = Math.max(1, ((g && g.casino && g.casino.alertLv) | 0));
+      return dex >= alert * 1.5;
+    },
+
+    /**
+     * 自动模式的单步决策。
+     * 策略 = 「硬牌基本策略 + 软牌简化表 + 劣势出千」：
+     *   1) 已 5 张 / 牌堆 <=10          → 停牌（源码 271762 的选项门槛）
+     *   2) 硬 17 以上                    → 停牌
+     *   3) 软牌（A 记 11）：<=17 要牌，18+ 停牌
+     *   4) 硬 5..11                      → 要牌
+     *   5) 硬 12..16：庄家明牌 2..6      → 停牌（庄家易爆）
+     *                  庄家明牌 7/8/9/10/A → 灵巧够高先出千，否则要牌
+     * @returns {'hit'|'cheat'|'stay'}
+     */
+    autoDecide(g, ctx) {
+      const st = g && g.casino;
+      if (!st || st.phase !== 'player') return 'stay';
+      const hand = st.player || [];
+      if (hand.length >= HAND_MAX) return 'stay';
+      if (this.pileRemain(st) <= 10) return 'stay';
+      const score = this.score(hand);
+      const cheated = !!(ctx && ctx.cheated);
+
+      if (this.isSoft(hand)) return score <= 17 ? 'hit' : 'stay';
+      if (score >= 17) return 'stay';
+      if (score <= 11) return 'hit';
+      const up = this.dealerUpValue(st);
+      if (up >= 2 && up <= 6) return 'stay';
+      if (!cheated && this.pileRemain(st) > 10 && this.autoCheatWorth(g)) return 'cheat';
+      return 'hit';
+    },
+
+    /**
+     * 自动打完整「一场」：一直玩到输掉 / 出千被抓，或连胜 100 局为止。
+     * 不产生任何 UI；返回汇总供界面一次性显示。
+     *
+     * @returns {{ok:boolean, rounds:number, wins:number, caught:boolean,
+     *   rewardLv:number, prizes:Array, chips:number, results:number[], bet:number}}
+     */
+    autoPlay(g, bet) {
+      const s = this.start(g, bet);
+      if (!s.ok) return s;
+      const st = g.casino;
+      const results = [];
+      let rounds = 0, caught = false, settled = false, prizes = [];
+
+      while (rounds < 100) {
+        rounds++;
+        let cheated = false;
+        let guard = 0;
+        while (st.phase === 'player' && guard++ < 40) {
+          const act = this.autoDecide(g, { cheated });
+          if (act === 'hit') {
+            if (!this.hit(g).ok) break;
+            continue;
+          }
+          if (act === 'cheat') {
+            cheated = true;
+            const r = this.cheat(g);
+            if (!r.ok) break;
+            if (r.caught) { caught = true; break; }
+            continue;
+          }
+          this.stay(g);
+          break;
+        }
+        if (caught) break;
+        if (st.phase !== 'result') break;
+        results.push(st.result | 0);
+        if ((st.result | 0) === 0) break;          // 输 → 本场结束
+        const next = this.afterResult(g);          // 赢/平 → 免费续局
+        if (!next.ok) break;
+        if (next.ended) { settled = true; prizes = next.prizes || []; break; }
+      }
+
+      // 输掉 / 被抓 / 达到 100 局上限后结算：
+      //   只要这一场有胜场就发奖（源码 271856 的 `if (var_2076 > 0)`）。
+      if (!settled && (st.wins | 0) > 0) {
+        prizes = this.prize(g);
+        settled = true;
+      }
+
+      return {
+        ok: true,
+        rounds, wins: st.wins | 0, caught,
+        bet: st.bet | 0,
+        rewardLv: this.rewardsLevel(g),
+        prizes, chips: this.chips(g), results,
+      };
+    },
+
     /**
      * 景品等级（271731，`var_2073 = var_2075 + var_2076 * 2`）：
      *   var_2075 = **本场的下注筹码数**（`var_2075 = var_444`，271656；「让过」时 -1，271837），
@@ -372,16 +497,31 @@
 
     /**
      * 发放景品（271856-271960）。
-     * 直接进玩家的战利品（背包），返回值供 UI 显示。
+     *
+     * 源码 `itemcreate -1, id, -1, -1, 0` 会走 *label_2297 的地面落点分支
+     * （224307-224355）：角色 = -1 表示「掉在地上」。原版赌场地形可走格有限，
+     * 实际表现就是落在玩家附近；这里按用户要求**固定落在玩家当前格**，
+     * 由 `pushGroundItem` + `refreshGroundCell` 接手（地面满时按源码丢弃并提示）。
      */
     prize(g) {
       const lv = this.rewardsLevel(g);
       const rng = (g && g.rng) || Elona.rng;
       const p = g.player;
+      const gx = p ? (p.x | 0) : 0;
+      const gy = p ? (p.y | 0) : 0;
       const items = [];
       const give = (it) => {
         if (!it) return;
-        if (p && p.inv) p.inv.push(it);
+        if (!it.f) it.f = [];
+        it.f[5] = gx;                                   // var_99(5)  地面 x
+        it.f[6] = gy;                                   // var_99(6)  地面 y
+        if (typeof g.pushGroundItem === 'function') {
+          if (!g.pushGroundItem(it)) return;            // 地面已满：物品被破坏
+        } else if (g.groundItems) {
+          g.groundItems.push(it);
+        } else if (p && p.inv) {
+          p.inv.push(it);                               // 没有地图时（调试/测试）退回背包
+        }
         items.push(it);
       };
 
@@ -411,6 +551,9 @@
         } else {
           for (const id of row.items) give(this.makeItem(g, id));
         }
+      }
+      if (items.length && typeof g.refreshGroundCell === 'function') {
+        g.refreshGroundCell(gx, gy);                     // 重建该格的地面物品索引
       }
       return items;
     },
