@@ -38,8 +38,79 @@
     const fog = spec ? spec[0] : (MT ? MT.fogTile(g) : 531);
     const open = MT ? MT.isOpen(g) : false;
     map.initFog(fog, open, spec, g && g.rng);
+    // 【探索记忆保持】原版 map_init 每次都跑 map_setfog，但紧接着会用
+    //   `tmp/mdata_<id>.s2`（*label_2461 写入的整张 var_704）覆盖回来，
+    //   所以再次进入同一张地图时探索过的区域仍然是已探索。
+    //   网页版每次 new GameMap() 都会重置记忆图块，这里按地图标识把上次的
+    //   记忆图块与 seen 还原回去（键见 Game.mapFogKey）。
+    const key = (typeof g.mapFogKey === 'function') ? g.mapFogKey() : null;
+    map._fogKey = key;
+    if (key && g.fogMemory && g.fogMemory[key]) applyMemory(map, g.fogMemory[key]);
     return true;
   }
+
+  /** 抓取一张地图的探索记忆（记忆图块 cell[2] + 已探索位 seen） */
+  function captureMemory(map) {
+    const w = map.width | 0, h = map.height | 0;
+    const mem = new Int32Array(w * h);
+    const seen = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = map.cells[y];
+      if (!row) continue;
+      for (let x = 0; x < w; x++) {
+        const c = row[x];
+        const i = y * w + x;
+        mem[i] = c && c[2] !== undefined ? (c[2] | 0) : 0;
+        seen[i] = map.seen ? (map.seen[i] | 0) : 0;
+      }
+    }
+    return { w, h, mem, seen };
+  }
+
+  /** 把探索记忆写回新地图（尺寸不一致时放弃） */
+  function applyMemory(map, snap) {
+    if (!map || !snap) return false;
+    const w = map.width | 0, h = map.height | 0;
+    if (snap.w !== w || snap.h !== h) return false;
+    if (!map.seen) map.seen = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = map.cells[y];
+      if (!row) continue;
+      for (let x = 0; x < w; x++) {
+        const c = row[x];
+        const i = y * w + x;
+        if (c && c[2] !== undefined) c[2] = snap.mem[i];
+        map.seen[i] = snap.seen[i] ? 1 : 0;
+      }
+    }
+    return true;
+  }
+
+  /** 当前地图的探索记录同步进 g.fogMemory（离开/重进时用于还原） */
+  function syncMemory(g, map) {
+    if (!g || !map) return;
+    const key = map._fogKey || ((typeof g.mapFogKey === 'function') ? g.mapFogKey() : null);
+    if (!key) return;
+    if (!g.fogMemory) g.fogMemory = Object.create(null);
+    const cur = g.fogMemory[key];
+    if (!cur || cur.w !== (map.width | 0) || cur.h !== (map.height | 0)) {
+      g.fogMemory[key] = captureMemory(map);
+      return;
+    }
+    // 已探索位或记忆图块可能变化（走进新区域 / 挖掘改地形），逐格覆盖即可。
+    const w = cur.w, h = cur.h;
+    for (let y = 0; y < h; y++) {
+      const row = map.cells[y];
+      if (!row) continue;
+      for (let x = 0; x < w; x++) {
+        const c = row[x];
+        const i = y * w + x;
+        cur.mem[i] = c && c[2] !== undefined ? (c[2] | 0) : 0;
+        cur.seen[i] = map.seen ? (map.seen[i] | 0) : 0;
+      }
+    }
+  }
+
 
   /** 玩家是否失明（var_58(253) 或 cbit(7)） */
   function isBlind(p) {
@@ -106,6 +177,14 @@
         map.setVisible(x, y);
       }
     }
+    // 玩家位置变化才需要刷新缓存（新区域被点亮 / 记忆图块更新）。
+    //   整图揭示的地图（城镇 / 野外 / 自家…）本来就没有探索概念，不必占内存。
+    const noFog = map.open || mapId === 40;
+    if (!noFog && (map._fogSyncX !== px || map._fogSyncY !== py)) {
+      map._fogSyncX = px;
+      map._fogSyncY = py;
+      syncMemory(g, map);
+    }
   }
 
   /**
@@ -140,8 +219,9 @@
       saved.push(line);
     }
     map.initFog(fog, open, spec, g && g.rng);
+    map._fogKey = (typeof g.mapFogKey === 'function') ? g.mapFogKey() : null;
     // 整图揭示的地图：initFog 已经把 seen 全部置 1，不需要再判断记忆图块
-    if (open) return true;
+    if (open) { syncMemory(g, map); return true; }
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const m = saved[y][x];
@@ -153,10 +233,12 @@
         if (!unseen) map.seen[y * map.width + x] = 1;
       }
     }
+    // 读档结果同步进缓存，避免之后 ensureInit 用旧缓存覆盖回来
+    syncMemory(g, map);
     return true;
   }
 
   Elona.Fov = { RADIUS, compute, ensureInit, reveal, restoreFromSave, isBlind,
-    revealAllSeen };
+    revealAllSeen, captureMemory, applyMemory, syncMemory };
   if (typeof module !== 'undefined' && module.exports) module.exports = Elona.Fov;
 })(typeof window !== 'undefined' ? window : global);

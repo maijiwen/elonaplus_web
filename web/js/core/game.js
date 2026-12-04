@@ -211,6 +211,10 @@
       //   按 objects 重建敌人，击杀进度与拾取全丢。按 sub 存快照。
       this.townSubMap = 0;             // 当前所在城镇子地图的 sub（0 = 不在）
       this.townSubMapSnapshots = {};
+      // 探索记忆（迷雾）缓存：键 = mapFogKey()，值 = { w, h, mem, seen }。
+      //   原版靠 tmp/mdata_*.s2 把 var_704(x,y,2)（记忆图块）存盘，重进同一张图时
+      //   探索过的区域仍是已探索；网页版 map 是重新构建的，用这张表承接同一语义。
+      this.fogMemory = Object.create(null);
       this.townPos = {};               // 各城镇上次离开时的坐标
       this.townNpcTable = null;        // 各城镇固定 NPC 表（town_npcs.json）
       this.worldMap = null;            // 世界地图步行模式 {x,y}
@@ -812,6 +816,7 @@
       this.dungeonDepth = 0;
       this.dungeonFloors = {};
       this.dungeonFloorLive = Object.create(null);
+      this.fogMemory = Object.create(null);   // 探索记忆缓存（新游戏清空）
       this._floorKey = null;
       this.currentSaveSlot = null;
       this.savedFloorKeys = new Set();
@@ -1346,6 +1351,27 @@
     }
 
     // ---------- 地图 ----------
+    /**
+     * 探索记忆（迷雾）的缓存键 —— 同一张地图再次进入时沿用上次的探索记录。
+     *   对应原版 `tmp/mdata_<var_1776>.s2`：var_1776 = 地图 id + 子层 + 地图类型，
+     *   所以同 id 同层的静态图共用一份；
+     *   - 地城楼层：`floor:<site>:<depth>`（与 _floorKey 同口径，避免不同地城同层串档）
+     *   - 城镇支线：`sub:<townId>:<sub>:<file>`
+     *   - 委托地图：`quest:<questId>:<file>`
+     *   - 其他：    `map:<mapId>:<sub>:<file>`
+     */
+    mapFogKey() {
+      if (!this.map) return null;
+      const file = this.map.name || '';
+      if ((this.dungeonDepth | 0) > 0 && this._floorKey) return 'floor:' + this._floorKey;
+      if (this.townSubMap) {
+        return `sub:${this.getV65(20) | 0}:${this.townSubMap | 0}:${file}`;
+      }
+      const qm = this.questMap;
+      if (qm) return `quest:${qm.questId || qm.type || 0}:${file}`;
+      return `map:${this.getV65(20) | 0}:${this.getV65(22) | 0}:${file}`;
+    }
+
     async loadMap(name) {
       if (!this.tileAttrs) this.tileAttrs = (await Elona.Data.tileAttributes()).tilesets;
       // 0-Z18：245916-245948 —— 8 月卢杜斯 / 12 月诺耶尔载入各自的 *_fest 地图，
@@ -3260,6 +3286,12 @@
           if (k.startsWith(prefix)) { delete this.dungeonFloorLive[k]; n++; }
         }
       }
+      // 该站点被销毁/刷新 → 布局会重新生成，旧的探索记忆（按坐标）不再适用
+      if (this.fogMemory) {
+        for (const k of Object.keys(this.fogMemory)) {
+          if (k.startsWith('floor:' + prefix)) delete this.fogMemory[k];
+        }
+      }
       if (this.dirtyFloorKeys) {
         for (const k of Array.from(this.dirtyFloorKeys)) {
           if (k.startsWith(prefix)) this.dirtyFloorKeys.delete(k);
@@ -3453,6 +3485,8 @@
       // 源码 237912：var_126(19) != var_65(184) 时触发 map_init_mapUpdate 重建 NPC
       if ((live.renewGen | 0) !== (this.getV65(184) | 0)) {
         delete this.dungeonFloorLive[key];
+        // 布局会重新生成 → 丢掉该层的探索记忆，避免把旧布局的已探索区域套到新布局上
+        if (this.fogMemory) delete this.fogMemory['floor:' + key];
         if (this.dirtyFloorKeys) this.dirtyFloorKeys.delete(key);
         if (this.savedFloorKeys && this.savedFloorKeys.has(key)) {
           this.savedFloorKeys.delete(key);
@@ -3683,6 +3717,8 @@
         if (!f) {
           f = this.generateDungeon(depth);
           this.dungeonFloors[depth] = f;
+          // 新生成的楼层布局与旧的探索记忆（按坐标记）不对应，丢掉旧记录
+          if (this.fogMemory) delete this.fogMemory['floor:' + floorKey];
         }
         this.map = new Elona.GameMap(f.json, this.tileAttrs);
         this.worldMap = null;   // 0-Z83：地城同样在地图对象替换后才脱离世界地图模式
@@ -9559,6 +9595,9 @@
       } : null;
       this.dungeonFloors = {};
       this.dungeonFloorLive = Object.create(null);
+      // 读档：探索记忆以存档为准（restoreFromSave 会把当前地图的 cell[2]/seen 同步回来），
+      //   先清空上一局的缓存，避免旧布局的已探索区域盖掉存档里的迷雾。
+      this.fogMemory = Object.create(null);
       this.currentSaveSlot = (data && data._loadedSlot) ? String(data._loadedSlot) : null;
       this.savedFloorKeys = new Set(Array.isArray(data.savedFloorKeys) ? data.savedFloorKeys : []);
       this.dirtyFloorKeys = new Set();

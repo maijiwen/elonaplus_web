@@ -1492,26 +1492,60 @@
       if (!g || !g.player) return;
       const p = g.player;
       const isLearn = (mode | 0) === 3;
-      const skills = await this.skillRows(p);
-      const all = await this.buildCharaSheetItems(p, skills);
-      // mode 2：293338-293344 只列 sorg>0 的已习得技能；
-      // mode 3：293363-293369 只列未习得且在技能库里的武器/特殊能力，
-      //         场景过滤沿用 NPC.learnableSkills（A181 / *label_2777/2778）。
-      let allowed = null;
-      if (isLearn && Elona.NPC && Elona.NPC.learnableSkills) {
-        try { allowed = new Set(Elona.NPC.learnableSkills(g, p).map((e) => e.id | 0)); }
-        catch (e) { allowed = null; }
-      }
       const items = [];
-      let curHead = null, headPushed = false;
-      for (const it of all) {
-        if (it.header) { curHead = it; headPushed = false; continue; }
-        if (it.watchKind !== 'skill') continue; // 293376/293387：耐性与魔法不列
-        const learned = (p.skill ? (p.skill(it.id) | 0) : 0) > 0;
-        if (isLearn ? learned : !learned) continue;
-        if (isLearn && allowed && !allowed.has(it.id)) continue;
-        if (!headPushed && curHead) { items.push(curHead); headPushed = true; }
-        items.push(it);
+      if (isLearn) {
+        // 源码 *label_2784 的 var_1502 == 3 分支（293332-293333）：
+        //   ◆ 技能和特殊能力 ← *label_2777（150..190、300/301，按场景 var_65(20)/(22) 过滤）
+        //   ◆ 武器専精       ← 293356-293374（100..149，未习得且在技能库）
+        //   两者都只列「未习得」项。此前这里仍用 buildCharaSheetItems（只含玩家**已习得**
+        //   的技能）再按「未习得」过滤，结果永远是空列表 —— 这是学新技能窗口空白的根因。
+        //   现在直接使用 NPC.learnableSkills 的结果，它已按源码做过场景与技能库过滤。
+        const descs = await this.skillDescTable();
+        const pot = p.potential || {};
+        const learnable = (Elona.NPC && Elona.NPC.learnableSkills)
+          ? (Elona.NPC.learnableSkills(g, p) || []) : [];
+        const mk = (e) => {
+          const id = e.id | 0;
+          const raw = pot[id] | 0;
+          // 294061-294075：中列 = `sorg.sexp(3位)(sgrowth%)`；未习得时源码显示 0.000(0%)
+          const sub = raw
+            ? `${idiv(raw, 1000000)}.${String(idiv(raw % 1000000, 1000)).padStart(3, '0')}(${raw % 1000}%)`
+            : '0.000(0%)';
+          const act = descs[String(id)] || {};
+          return {
+            watchKind: 'skill', id, sid: id,
+            label: e.name || ('技能 ' + id),
+            sub,
+            desc: (act.desc && (act.desc.ch || act.desc.jp)) || '',
+            attr: this.skillAttrIndex(id),
+            attrRaw: this.skillAttrRaw(id),
+          };
+        };
+        // *label_2821 按 `var_83(0,id)+组偏移` 排序：技能组 21000+、武器组 31000+，
+        //   所以技能组（含 300/301）整体排在武器专精之前，组内按关联属性升序。
+        const special = learnable.filter((e) => (e.id | 0) >= 150).map(mk);
+        const weapon = learnable.filter((e) => (e.id | 0) < 150).map(mk);
+        if (special.length) {
+          items.push({ header: true, label: '◆ 技能和特殊能力' });
+          for (const r of special) items.push(r);
+        }
+        if (weapon.length) {
+          items.push({ header: true, label: '◆ 武器专精' });
+          for (const r of weapon) items.push(r);
+        }
+      } else {
+        // mode 2：293338-293344 只列 sorg>0 的已习得技能
+        const skills = await this.skillRows(p);
+        const all = await this.buildCharaSheetItems(p, skills);
+        let curHead = null, headPushed = false;
+        for (const it of all) {
+          if (it.header) { curHead = it; headPushed = false; continue; }
+          if (it.watchKind !== 'skill') continue; // 293376/293387：耐性与魔法不列
+          const learned = (p.skill ? (p.skill(it.id) | 0) : 0) > 0;
+          if (!learned) continue;
+          if (!headPushed && curHead) { items.push(curHead); headPushed = true; }
+          items.push(it);
+        }
       }
       const costFn = (r) => (isLearn ? '5p' : `${Elona.NPC.trainCost(p, r.id | 0)}p`);
       const per = 16;
