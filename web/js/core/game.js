@@ -3048,7 +3048,11 @@
         // 源码 239939-239940 / 237831-237925：子地图走 map_initcustom，
         //   已在 tmp/mdata_5_104.s2 里的现场原样读回。有快照时直接还原，
         //   不再走 loadMap + objects 重建（否则被杀的敌人会复活、捡走的物品重现）。
-        const snap = this.townSubMapSnapshots ? this.townSubMapSnapshots[sub | 0] : null;
+        //   快照键按 `${townId}:${sub}` 区分，避免不同城镇复用同一 sub（如 3/4）时串图；
+        //   同时兼容旧档里仅按 `sub` 存储的快照。
+        const snapKey = `${townId}:${sub | 0}`;
+        const snapMap = this.townSubMapSnapshots || {};
+        const snap = snapMap[snapKey] || (snapMap[sub | 0] && snapMap[sub | 0].map && snapMap[sub | 0].map.name === file ? snapMap[sub | 0] : null);
         if (snap && snap.map) {
           this.stashGroundItems();
           this.map = new Elona.GameMap(snap.map, this.tileAttrs);
@@ -3070,17 +3074,36 @@
           this.syncCharaCells();
           this.restoreParty();
         } else {
+          this.pendingEntrance = null;
           await this.loadMap(file);
           this.mef = new Elona.Mef();
           this.resetCharasForMap();
-          // loadMap(file) 已把地图预设物件 (o[4]==0) 实例化到 groundItems，不可清空
-          // 上行楼梯 + 玩家落点（原版 map_placecharaonentrance 都放在入口楼梯格）
-          const spot = this.findStairCell();
-          if (spot) {
-            Elona.MapFeat.write(this, spot.x, spot.y, 232, Elona.MapFeat.TYPE.STAIRS_UP, 0, 0);
-            this.player.x = spot.x;
-            this.player.y = spot.y;
-            this.map.header[5] = spot.y * 1000 + spot.x;
+          // loadMap(file) 已把地图预设物件 (o[4]==0) 实例化到 groundItems，不可清空，
+          // 且 MapFeat.applyObjects 已将预设上行楼梯（o[4]==2, o[0]==5）写入 header[5]。
+          // 原版 map_placecharaonentrance(..., 1) 直接落在预设上行楼梯 header[5]；
+          // 仅当地图本身没有预设上行楼梯（如 sqkamikaze）时，才在玩家当前位置或 findStairCell() 补放。
+          const ent = this.map && this.map.header ? (this.map.header[5] | 0) : 0;
+          let placedAtPreset = false;
+          if (ent > 0) {
+            const ex = ent % 1000, ey = Math.floor(ent / 1000);
+            if (this.map.walkable(ex, ey)) {
+              this.player.x = ex;
+              this.player.y = ey;
+              placedAtPreset = true;
+            }
+          }
+          if (!placedAtPreset) {
+            const px = this.player.x | 0, py = this.player.y | 0;
+            const curCell = this.map.cell(px, py);
+            const spot = (this.map.walkable(px, py) && curCell && (curCell[6] | 0) === 0)
+              ? { x: px, y: py }
+              : this.findStairCell();
+            if (spot) {
+              Elona.MapFeat.write(this, spot.x, spot.y, 232, Elona.MapFeat.TYPE.STAIRS_UP, 0, 0);
+              this.player.x = spot.x;
+              this.player.y = spot.y;
+              this.map.header[5] = spot.y * 1000 + spot.x;
+            }
           }
           this.syncCharaCells();
           this.restoreParty();
@@ -3117,7 +3140,9 @@
     stashTownSubMap() {
       const sub = this.townSubMap | 0;
       if (!sub || !this.map || !this.townSubMapSnapshots) return;
-      this.townSubMapSnapshots[sub] = {
+      const townId = this.getV65 ? (this.getV65(20) | 0) : 0;
+      const snapKey = townId ? `${townId}:${sub}` : String(sub);
+      this.townSubMapSnapshots[snapKey] = {
         map: {
           name: this.map.name, width: this.map.width, height: this.map.height,
           tileset: this.map.tileset,
@@ -9702,10 +9727,13 @@
           }
         }
       }
-      // 0-HM：在「盗贼的巢穴」里存的档 —— 按快照还原现场，不能重建敌人
-      if (this.townSubMap && this.townSubMapSnapshots[this.townSubMap]) {
+      // 0-HM：在「盗贼的巢穴」等城镇子地图里存的档 —— 按快照还原现场，不能重建敌人
+      if (this.townSubMap && this.townSubMapSnapshots) {
         const sub = this.townSubMap | 0;
-        const snap = this.townSubMapSnapshots[sub];
+        const townId = this.getV65 ? (this.getV65(20) | 0) : 0;
+        const snapKey = townId ? `${townId}:${sub}` : String(sub);
+        const snap = this.townSubMapSnapshots[snapKey] || this.townSubMapSnapshots[sub];
+        if (snap && snap.map) {
         this.map = new Elona.GameMap(snap.map, this.tileAttrs);
         this.groundItems = (snap.items || []).map((o) => Elona.Item.fromJSON(o)).filter(Boolean);
         this.resetCharasForMap();
@@ -9725,6 +9753,7 @@
         this.dungeonMaxDepth = sub;
         this.dungeonSiteId = 0;
         this.restoreParty();
+        }
       }
       this.syncCharaCells();
       this.state = STATE.PLAY;

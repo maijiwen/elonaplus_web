@@ -24,7 +24,7 @@
     'msg_trans', 'msg_addTime', 'title_dialog', 'operate', 'sound', 'music',
     'heartbeat', 'hide_autoIdentify', 'hide_shopResult', 'fontVfix1',
     'fontSfix1', 'msg_log', 'wait1', 'infVerType', 'clockX', 'clockW',
-    'clockH', 'fontSize', 'msgLine', 'tileSize', 'key_sCancel', 'zkey', 'xkey',
+    'clockH', 'dateFix', 'fontSize', 'msgLine', 'tileSize', 'key_sCancel', 'zkey', 'xkey',
   ]);
 
   /** 原版 config.txt 中的字符串型配置键 */

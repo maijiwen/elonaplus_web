@@ -55,6 +55,11 @@
     msgLine: 4,
     anime_wait: 20,
     fontSize: 14,
+    infVerType: 1,
+    clockX: 0,
+    clockW: 120,
+    clockH: 96,
+    dateFix: 0,
   };
 
   function load() {

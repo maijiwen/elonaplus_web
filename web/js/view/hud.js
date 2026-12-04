@@ -161,79 +161,147 @@
   }
 
   // ---------------------------------------------------------------- 时钟
+  // 8742：var_286(var_65(13) / 4) 时段名（6 档）
+  const TIME_OF_DAY = ['深夜', '黎明', '晨', '昼', '夕', '夜'];
+  // 8746：var_272(var_65(17)) 天气名（0=晴空，不显示）
+  const CLOCK_WEATHER = ['', '以太风', '雪', '雨', '暴雨'];
+  // 203990-204078：领域状态 var_58(85, 0)
+  const DOMAIN_NAMES = {
+    '-2': ['<混沌之秩序>', 'rgb(235,5,155)'],
+    '-1': ['<终末之空>', 'rgb(235,235,235)'],
+    '1': ['[电磁笼]', 'rgb(235,235,5)'],
+    '2': ['[丝线世界]', 'rgb(235,235,235)'],
+    '3': ['[暴行之庭园]', 'rgb(5,235,5)'],
+    '4': ['[狂躁冲击]', 'rgb(235,135,5)'],
+    '5': ['[狂热剧场]', 'rgb(235,5,235)'],
+    '6': ['[叱责之界]', 'rgb(250,250,50)'],
+    '7': ['[破灭舞踏会]', 'rgb(250,100,170)'],
+  };
+
+  /** 带自定义描边色的文字（对应原版 bmes） */
+  function bmesText(ctx, s, x, y, color, outlineColor) {
+    ctx.fillStyle = outlineColor || 'rgba(0,0,0,0.92)';
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        ctx.fillText(s, x + dx, y + dy);
+      }
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(s, x, y);
+  }
+
   /**
-   * 视野左上角的模拟时钟 + 日期 / 天气 / 地城狂热。
-   *   小时 = var_65(13)，分钟 = var_65(14)，年 = var_65(10)，
-   *   月 = var_65(11)，日 = var_65(12)。
+   * 视野左上角的模拟时钟 + 日期 / 时段天气 / 修行日和·DESTINY（对照 start.hsp 203926-204083）。
+   *   - 底图：interface.bmp (448, 408, clockW, clockH) 画于 (clockX, clockY)
+   *   - 横幅：interface.bmp (448, 376, 128, 24) 画于 (clockX + 78, clockY + 8)
+   *   - 指针：interface.bmp (0, 288, 48, 48) 以 (clockX + 62, clockY + 48) 为中心按 (hour * 30°) 旋转
+   *   - 日期：clockW - 3, clockY + 17 + dateFix（黑字）
+   *   - 时段天气：clockW + 6, clockY + 35（白字黑边；血海地图时为红字）
+   *   - 修行日和 / DESTINY：clockW + 80, clockY + 17（done>=7 时为白字蓝边 rgb(0,80,180)）
    */
   function drawClock(rd, game) {
     const ctx = rd.ctx;
-    const cx = 36, cy = 36, r = 28;
+    const optsMap = (Elona.Options && Elona.Options.values) || {};
+    const clockX = optsMap.clockX | 0;
+    const clockY = 0;
+    const clockW = Math.max(48, (optsMap.clockW === undefined ? 120 : optsMap.clockW) | 0);
+    const clockH = Math.max(48, (optsMap.clockH === undefined ? 96 : optsMap.clockH) | 0);
+    const dateFix = optsMap.dateFix | 0;
+
+    const year = game.getV65(10) | 0;
+    const month = game.getV65(11) | 0;
+    const day = game.getV65(12) | 0;
     const hour = game.getV65(13) | 0;
     const minute = game.getV65(14) | 0;
 
     ctx.save();
-    // 底板（保证日期文字在任何地形上都清晰）
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(2, 2, 168, 70, 6); else ctx.rect(2, 2, 168, 70);
-    ctx.fillStyle = 'rgba(14,12,9,0.72)';
-    ctx.fill();
-    // 表盘
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(30,26,20,0.86)';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = COL.edge;
-    ctx.stroke();
-    // 12 个刻度（每 3 格加粗）
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
-      const big = (i % 3) === 0;
-      const r1 = r - (big ? 8 : 5), r2 = r - 2;
-      line(ctx, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1,
-        cx + Math.cos(a) * r2, cy + Math.sin(a) * r2,
-        big ? 'rgba(240,228,186,0.95)' : 'rgba(220,208,170,0.6)', big ? 2 : 1);
-    }
-    // 时针 / 分针
-    const ha = (((hour % 12) + minute / 60) / 12) * Math.PI * 2 - Math.PI / 2;
-    const ma = (minute / 60) * Math.PI * 2 - Math.PI / 2;
-    line(ctx, cx, cy, cx + Math.cos(ha) * (r - 12), cy + Math.sin(ha) * (r - 12), 'rgb(252,244,216)', 4);
-    line(ctx, cx, cy, cx + Math.cos(ma) * (r - 5), cy + Math.sin(ma) * (r - 5), 'rgb(190,210,255)', 2);
-    ctx.beginPath();
-    ctx.arc(cx, cy, 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgb(250,244,214)';
-    ctx.fill();
-    ctx.restore();
+    const uik = rd.uik || rd.ui;
+    if (uik) {
+      // 1) 表盘底图 & 日期横幅（使用黑底透明版 uik 还原原版 gmode 2 效果）
+      ctx.drawImage(uik, 448, 408, clockW, clockH, clockX, clockY, clockW, clockH);
+      ctx.drawImage(uik, 448, 376, 128, 24, clockX + 78, clockY + 8, 128, 24);
 
-    // 日期 / 天气 / 狂热
-    const date = `${game.getV65(10) | 0}/${game.getV65(11) | 0}/${game.getV65(12) | 0}`;
-    ctx.font = FONT(11);
+      // 2) 地城狂热徽章（204080-204083：var_65(250+353) == 100 时画于 (10, 0)）
+      const stFever = (game.getV65(603) | 0) === 100;
+      if (stFever && uik.width > 1338) {
+        const fw = Math.min(120, uik.width - 1338);
+        ctx.drawImage(uik, 1338, 385, fw, 100, 10, 0, fw, 100);
+      }
+
+      // 3) 旋转时针（203954-203956：以 (clockX + 62, clockY + 48) 为中心，hour * 30°）
+      const handX = clockX + 62;
+      const handY = clockY + 48;
+      const angle = (hour * 30) * Math.PI / 180;
+      ctx.save();
+      ctx.translate(handX, handY);
+      ctx.rotate(angle);
+      ctx.drawImage(uik, 0, 288, 48, 48, -24, -24, 48, 48);
+      ctx.restore();
+    } else {
+      // 图片尚未加载时的矢量兜底
+      const cx = clockX + 62, cy = clockY + 48, r = 34;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(210,214,220,0.9)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      const ha = ((hour % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+      line(ctx, cx, cy, cx + Math.cos(ha) * (r - 10), cy + Math.sin(ha) * (r - 10), '#4a5a52', 3);
+    }
+
+    ctx.font = FONT(12);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    const put = (s, y, color) => {
-      ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillText(s, 69, y + 1);
-      ctx.fillStyle = color;
-      ctx.fillText(s, 68, y);
-    };
-    put(date, 6, COL.text);
-    if (Elona.Weather && Elona.Weather.current) {
-      const w = Elona.Weather.current(game) | 0;
-      const nm = w !== 0 && Elona.Weather.name ? Elona.Weather.name(w) : '';
-      // 天气颜色沿用源码的 var_272（淡色系），但在地图上要压一层描边才看得清
-      if (nm) put(nm, 22, 'rgb(232,236,255)');
+
+    // 4) 日期文本（203957-203958：纯黑字，无描边，落在银色横幅内部）
+    const dateStr = `${year}/${month}/${day}`;
+    ctx.fillStyle = '#000000';
+    ctx.fillText(dateStr, clockW - 3, clockY + 14 + dateFix);
+
+    // 5) 时段 + 天气文本（203959-203972）
+    const mapId = game.getV65(20) | 0;
+    const depth = game.getV65(22) | 0;
+    if (mapId === 74 && depth >= 20) {
+      bmesText(ctx, '血海', clockW + 6, clockY + 35, 'rgb(235,35,35)', 'rgb(0,0,0)');
+    } else {
+      const todIdx = Math.max(0, Math.min(5, idiv(hour, 4)));
+      const tod = TIME_OF_DAY[todIdx] || '';
+      const wId = (Elona.Weather && Elona.Weather.current) ? (Elona.Weather.current(game) | 0) : (game.getV65(17) | 0);
+      const wName = CLOCK_WEATHER[wId] || '';
+      const weatherLine = wName ? `${tod} ${wName}` : tod;
+      bmesText(ctx, weatherLine, clockW + 6, clockY + 35, 'rgb(255,255,255)', 'rgb(0,0,0)');
     }
+
+    // 6) *debug* 标记（203973-203977）
+    if ((game.getV65(828) | 0) === 1) {
+      bmesText(ctx, '*debug*', clockW + 6, clockY + 65, 'rgb(235,235,235)', 'rgb(0,0,0)');
+    }
+
+    // 7) 修行日和 / DESTINY（203978-203989：done>=7 时为白字 + 蓝描边 rgb(0,80,180)）
+    let feverTextShown = false;
     if (Elona.Daily && Elona.Daily.status) {
       const st = Elona.Daily.status(game);
-      if (st) {
-        // 203978-203989：冒险日和 + DESTINY 进度（满 7 变蓝提示可触发命运信标）
-        if (st.destinyText) {
-          put(st.destinyText, 38, st.done >= 7 ? 'rgb(110,185,255)' : COL.text);
-        }
-        if (st.fever) put('地城狂熱', 53, 'rgb(240,140,90)');
+      if (st && st.destinyText) {
+        const outline = st.done >= 7 ? 'rgb(0,80,180)' : 'rgb(0,0,0)';
+        bmesText(ctx, st.destinyText, clockW + 80, clockY + 14, 'rgb(255,255,255)', outline);
       }
+      if (st && st.fever) feverTextShown = true;
     }
+
+    // 8) 领域状态（203990-204078）
+    const p = game.player;
+    const domVal = p ? (p.get(85) | 0) : 0;
+    const domInfo = DOMAIN_NAMES[String(domVal)];
+    if (domInfo) {
+      bmesText(ctx, domInfo[0], clockW + 6, clockY + 50, domInfo[1], 'rgb(0,0,0)');
+    } else if (feverTextShown) {
+      bmesText(ctx, '地城狂熱', clockW + 6, clockY + 50, 'rgb(240,140,90)', 'rgb(0,0,0)');
+    }
+
+    ctx.restore();
   }
 
   // ---------------------------------------------------------------- 监视列表
@@ -294,7 +362,9 @@
     const ctx = rd.ctx;
     const p = game.player;
     if (!p) return;
-    const x = 6, y0 = 70, rowH = 15;
+    const optsMap = (Elona.Options && Elona.Options.values) || {};
+    const clockH = Math.max(48, (optsMap.clockH === undefined ? 96 : optsMap.clockH) | 0);
+    const x = 6, y0 = Math.max(105, clockH + 9), rowH = 15;
     ctx.save();
     ctx.font = FONT(12);
     ctx.textAlign = 'left';
@@ -333,7 +403,9 @@
     const ctx = rd.ctx;
     const p = game.player;
     if (!p) return;
-    const x = 6, y0 = 70, rowH = 14;
+    const optsMap = (Elona.Options && Elona.Options.values) || {};
+    const clockH = Math.max(48, (optsMap.clockH === undefined ? 96 : optsMap.clockH) | 0);
+    const x = 6, y0 = Math.max(105, clockH + 9), rowH = 14;
     ctx.save();
     ctx.font = FONT(11);
     ctx.textAlign = 'left';
