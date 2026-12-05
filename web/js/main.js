@@ -1260,57 +1260,9 @@
         e.preventDefault(); UI.toggleExchangeTab();
       } else if (mode === 'shop' && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault(); UI.shopRefresh(game);
-      } else if (mode === 'shop' && (e.key === 'ArrowLeft' || e.key === '4')) {
+      } else if (e.key === 'PageUp' || e.key === '+' || e.key === 'ArrowLeft' || e.key === '4') {
         e.preventDefault(); UI.moveSelection(game, -16);
-      } else if (mode === 'shop' && (e.key === 'ArrowRight' || e.key === '6')) {
-        e.preventDefault(); UI.moveSelection(game, 16);
-      } else if (mode === 'shop' && (e.key === 'Enter' || e.key === ' ' || e.key === '5')) {
-        e.preventDefault(); UI.shopAct(game, UI.shopMode === 'buy' ? 'buy' : 'sell', e.shiftKey ? 5 : 1);
-      } else if (e.key === 'x') {
-        // 295825 / 297350：x = 既知の情報（原版所有物品列表模式都能用）
-        e.preventDefault();
-        if (mode === 'equip') UI.openEquipInfo(game);
-        else {
-          const rows = UI.inventoryRows(game);
-          const row = rows[UI.invSel | 0];
-          if (row && typeof row === 'object' && row.f) UI.openInvInfo(game, row);
-        }
-      } else if (e.key === 'z') {
-        // 295829 / 299389：z = 情報切替（var_2251）
-        e.preventDefault();
-        UI.toggleInvInfoCols();
-      } else if (e.key === '/' && mode === 'spell') {
-        // 0-Z38 / *label_2766（292060-292090）：施法列表里按 `/` 封印当前法术，
-        //   再按一次解除全部封印（var_496）。非施法列表时 `/` 仍是消息栏展开。
-        e.preventDefault();
-        UI.toggleSpellSeal(game);
-      } else if (e.key === 'Tab' && UI.invCmdBar) {
-        // 0-GU / 299322-299344：Tab / Shift+Tab 在当前命令组内切换道具窗口
-        e.preventDefault();
-        const r = UI.switchItemCmd(game, e.shiftKey ? -1 : 1);
-        if (r && r.ok) UI.pushMessage(`切换到「${Elona.ItemCmd.name(r.id, 'ch')
-          || Elona.ItemCmd.name(r.id, 'jp')}」。`);
-      } else if (e.key === '*' && mode === 'bag') {
-        // 2971xx：* = 保持指定（ibit 13）
-        e.preventDefault();
-        UI.toggleKeep(game);
-      } else if (e.key === '*' && mode === 'picker' && UI.invPicker && UI.invPicker.contDrop) {
-        // 0-Z94 / 299352-299381：丢弃列表按 `*` 开启连续放置（var_2263），窗口不关
-        e.preventDefault();
-        UI.toggleDropContinue();
-      } else if (mode === 'equip' && /^[a-n]$/i.test(e.key)) {
-        // display_key（295760-295790）：按 a..n 等同「把光标移过去 + 按下确定」
-        e.preventDefault();
-        UI.selectEquipRow(game, e.key.toLowerCase().charCodeAt(0) - 97);
-        UI.activateSelected(game);
-      } else if (e.key === 'g' || e.key === 'G' || e.key === 'i') {
-        // 背包内按 g / i 视为取消（原版 g=拾取、i=交互，物品窗口内均退回地图）
-        e.preventDefault(); UI.closeInventory();
-      } else if (nav[e.key] !== undefined) {
-        e.preventDefault(); UI.moveSelection(game, nav[e.key]);
-      } else if (e.key === 'PageUp' || e.key === '+') {
-        e.preventDefault(); UI.moveSelection(game, -16);
-      } else if (e.key === 'PageDown' || e.key === '-') {
+      } else if (e.key === 'PageDown' || e.key === '-' || e.key === 'ArrowRight' || e.key === '6') {
         e.preventDefault(); UI.moveSelection(game, 16);
       } else if (e.key === 'Enter' || e.key === ' ' || e.key === '5') {
         e.preventDefault(); UI.activateSelected(game);

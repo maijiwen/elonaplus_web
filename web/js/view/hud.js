@@ -659,11 +659,8 @@
     const idx = (c.index | 0);
     if (idx === 0) return false;                 // 玩家：HUD 已有，不在贴图下重复
     if (c.__hpbar) return false;                 // 听诊器同伴：交给 drawAllyBars
-    // 听诊器对敌人使用：var_65(94) 记录监视目标（354074）
+    // 听诊器对敌人/NPC使用：var_65(94) 记录监视目标（354074）
     if (game.getV65 && (game.getV65(94) | 0) === idx) return true;
-    // 敌对目标受伤后才显示 HP 条
-    const rel = c.get(9) | 0;
-    if (rel < 0 && (c.get(50) | 0) < (c.get(51) | 0)) return true;
     return false;
   }
 

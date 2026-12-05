@@ -628,15 +628,20 @@
           continue;
         }
       }
-      // 距离太远（>6）直接传送到附近，避免掉队
+      // 距离太远（>6）时：只有被绳扣（cbit 968 / c.__leash）拴住才拉回/传送到身边；未拴绳扣则正常跟随移动
       const d = Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y));
+      const leashed = !!(c.__leash || (Elona.Status && Elona.Status.cbit && Elona.Status.cbit(c, 968)));
       if (d > 6) {
-        const spot = nearSpot(g, p.x, p.y);
-        const old = g.map && g.map.cell ? g.map.cell(c.x, c.y) : null;
-        if (old) old[1] = 0;
-        c.x = spot.x; c.y = spot.y;
-        const nc = g.map && g.map.cell ? g.map.cell(c.x, c.y) : null;
-        if (nc) nc[1] = c.index + 1;
+        if (leashed) {
+          const spot = nearSpot(g, p.x, p.y);
+          const old = g.map && g.map.cell ? g.map.cell(c.x, c.y) : null;
+          if (old) old[1] = 0;
+          c.x = spot.x; c.y = spot.y;
+          const nc = g.map && g.map.cell ? g.map.cell(c.x, c.y) : null;
+          if (nc) nc[1] = c.index + 1;
+        } else {
+          followToward(g, c, p);
+        }
         continue;
       }
       if (d > 1) followToward(g, c, p);

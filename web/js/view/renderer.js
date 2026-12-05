@@ -2797,24 +2797,50 @@
     }
 
     /**
-     * 同伴贴图下方的 HP 条（听诊器 toggles c.__hpbar）。
-     * 原版 34662：`gcopy 3, 480-var_861, 517, var_861, 3` —— 单条 HP，无 MP/斗志。
+     * 同伴贴图下方的 HP / MP / 斗志条（听诊器 toggles c.__hpbar）。
+     * 源码 34800-34960：只有使用听诊器监视（c.__hpbar）时才绘制贴图下方的状态条。
      */
     drawAllyBars(c, dx, dy, inTag) {
       const ctx = this.ctx;
       // 0-Z1：源码 34800-34960 —— 168==0 时条长 30，组队时缩为 15 并右移
       const w = inTag ? (TILE - 8) / 2 : TILE - 8;
-      const x = dx + 4, y = dy + TILE - 6;
-      const hpMax = Math.max(1, c.get(51) | 0);
-      const ratio = Math.max(0, Math.min(1, (c.get(50) | 0) / hpMax));
+      const x = dx + 4, y = dy + TILE - 7;
       ctx.save();
+
+      // 1) HP 条（红色）
+      const hp = c.get(50) | 0, hpMax = Math.max(1, c.get(51) | 0);
+      const hpRatio = Math.max(0, Math.min(1, hp / hpMax));
       ctx.fillStyle = 'rgba(0,0,0,0.66)';
       ctx.fillRect(x - 1, y - 1, w + 2, 5);
-      const fw = ratio * w;
-      if (fw > 0) {
+      if (hpRatio > 0) {
         ctx.fillStyle = 'rgb(196,32,32)';
-        ctx.fillRect(x, y, fw, 3);
+        ctx.fillRect(x, y, Math.round(hpRatio * w), 3);
       }
+
+      // 2) MP 条（蓝色）
+      const mp = c.get(55) | 0, mpMax = Math.max(1, c.get(56) | 0);
+      if (mpMax > 0) {
+        const mpRatio = Math.max(0, Math.min(1, mp / mpMax));
+        const my = y + 4;
+        ctx.fillStyle = 'rgba(0,0,0,0.66)';
+        ctx.fillRect(x - 1, my - 1, w + 2, 3);
+        if (mpRatio > 0) {
+          ctx.fillStyle = 'rgb(60,130,220)';
+          ctx.fillRect(x, my, Math.round(mpRatio * w), 2);
+        }
+      }
+
+      // 3) 斗志条（黄色/紫色）
+      const morale = c.get(182) | 0;
+      if (morale > 0) {
+        const mRatio = Math.max(0, Math.min(1, morale / 100));
+        const ry = y + 7;
+        ctx.fillStyle = 'rgba(0,0,0,0.66)';
+        ctx.fillRect(x - 1, ry - 1, w + 2, 3);
+        ctx.fillStyle = morale > 100 ? 'rgb(180,70,220)' : 'rgb(220,180,40)';
+        ctx.fillRect(x, ry, Math.round(mRatio * w), 2);
+      }
+
       ctx.restore();
     }
 
