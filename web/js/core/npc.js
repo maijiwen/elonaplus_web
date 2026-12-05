@@ -1906,7 +1906,39 @@
     const imp = npc.get(17) | 0;
     const amount = imp >= 200 ? 50 : (imp >= 150 ? 40 : (imp >= 100 ? 30 : 5));
     modImp(npc, amount, g);
-    it.f[0] = (it.f[0] | 0) - 1;
+
+    // 0-Z96 / *label_2978（341874-342155）：给出的物品要真正进入对方背包。
+    //   原版：item_stack(var_243, var_579) 先尝试叠加，失败则 item_copy 到 inv_getfreeid(var_243)。
+    //   此前这里只扣玩家数量、从未写 npc.inv —— 「交出后同伴背包里看不到」的根因。
+    if (!npc.inv) npc.inv = [];
+    const n = it.f[0] | 0;
+    // 先尝试与 npc 背包中同类物品叠加（item_stack 31322-31400 的判据）
+    let merged = false;
+    for (const o of npc.inv) {
+      if (!o || !(o.f[0] | 0) || o.f[3] !== it.f[3]) continue;
+      if (it.f[3] === 622 && (o.f[5] !== it.f[5] || o.f[6] !== it.f[6])) continue;
+      let same = true;
+      for (let fld = 1; fld < 70; fld++) {
+        if (fld === 1 || fld === 4 || fld === 5 || fld === 6 || fld === 21
+          || fld === 27 || fld === 30) continue;
+        if ((o.f[fld] | 0) !== (it.f[fld] | 0)) { same = false; break; }
+      }
+      if (!same) continue;
+      o.f[0] = (o.f[0] | 0) + 1;   // *label_2978 每次交出 1 件
+      merged = true;
+      break;
+    }
+    if (!merged) {
+      // item_copy：复制整件物品实例（含附魔等全部字段），数量 1
+      const copy = (Elona.Item && Elona.Item.fromJSON && it.toJSON)
+        ? Elona.Item.fromJSON(it.toJSON()) : null;
+      if (copy) {
+        copy.f[0] = 1;
+        copy.eqSlot = -1;
+        npc.inv.push(copy);
+      }
+    }
+    it.f[0] = n - 1;
     if (it.f[0] <= 0) player.inv[idx] = null;
     const name = Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id);
     return { ok: true, item: name, friendship: npc.get(17) | 0,

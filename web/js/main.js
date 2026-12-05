@@ -1260,6 +1260,9 @@
         e.preventDefault(); UI.toggleExchangeTab();
       } else if (mode === 'shop' && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault(); UI.shopRefresh(game);
+      } else if (nav[e.key] !== undefined) {
+        // ↑↓ / 8·2 / k·j = 上下移动光标（cursor_check 的 var_171/var_173 之外的主轴）
+        e.preventDefault(); UI.moveSelection(game, nav[e.key]);
       } else if (e.key === 'PageUp' || e.key === '+' || e.key === 'ArrowLeft' || e.key === '4') {
         e.preventDefault(); UI.moveSelection(game, -16);
       } else if (e.key === 'PageDown' || e.key === '-' || e.key === 'ArrowRight' || e.key === '6') {

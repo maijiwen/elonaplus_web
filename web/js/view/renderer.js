@@ -2051,6 +2051,62 @@
     }
 
     /**
+     * 0-Z96 / 源码 297196-297211（var_486 == 25 收下物品窗）右上角浮窗：
+     *   Dv/Pv + 装备重量（含「重装備」等档位文字）。
+     *   Dv/Pv 计算与 *label_2815 装备窗一致（297160-297175），这里按对方字段算。
+     */
+    drawExchangeStatPanel(game, npc) {
+      if (!npc) return;
+      const ctx = this.ctx, K = Elona.UiKit;
+      // 放在标题页签右侧的空白处（页签最长约到 INV_X+400），避免超出 800px 画布
+      const X = INV_X + INV_W - 206, Y = INV_Y - 34, W = 196, H = 62;
+      ctx.save();
+      this.drawWindow2(X, Y, W, H, 5, 5);
+      const idiv = (a, b) => Math.trunc(a / b);
+      let dvRate = npc.get(77) | 0, pvRate = npc.get(76) | 0;
+      if ((npc.get(71) | 0) < 0) dvRate = 100;
+      if ((npc.get(70) | 0) < 0) pvRate = 100;
+      let dv = idiv((npc.get(71) | 0) * dvRate, 100) + dvRate - 100;
+      let pv = idiv(((npc.get(70) | 0) + idiv(pvRate, 25)) * pvRate, 100);
+      if ((npc.get(60) | 0) >= 100) { dv = 0; pv = 0; }
+      K.text(ctx, `Dv:${dv} Pv:${pv}`, X + 12, Y + 12, '#0a0a0a', K.FONT(12));
+      const w = (npc.get(64) | 0);
+      const wc = Elona.Equipment ? Elona.Equipment.weightClass(game, w) : 0;
+      const wt = (Elona.Equipment && Elona.Equipment.WEIGHT_TEXT[wc]) || '中装备';
+      K.text(ctx, `装备重量:${K.cnvweight(w)}(${wt})`, X + 12, Y + 32, '#0a0a0a', K.FONT(12));
+      ctx.restore();
+    }
+
+    /**
+     * 0-Z96 / 源码 297212-297220（var_486 == 25）窗口底部「装備箇所:」行：
+     *   按 var_58(100..129) 顺序列出肢体名；槽值 \10000 != 0（已穿戴）用蓝色，
+     *   否则灰色（297214-297217 的 `color 50,50,200` / `color 100,100,100`）。
+     */
+    drawExchangeEquipLine(game, npc) {
+      if (!npc) return;
+      const ctx = this.ctx, K = Elona.UiKit;
+      const E = Elona.Equipment;
+      if (!E) return;
+      const Y = INV_Y + 348;
+      let x = INV_X + 26;
+      K.text(ctx, '装备部位:', x, Y, '#0a0a0a', K.FONT(11));
+      x += 56;
+      ctx.font = K.FONT(11);
+      ctx.textBaseline = 'top';
+      for (let n = 0; n < 30; n++) {
+        const v = npc.get(100 + n) | 0;
+        if (v === 0) break;                    // 源码 297213 是 continue，但槽表以 0 结尾
+        const type = Math.trunc(v / 10000);
+        if (!type) continue;
+        const label = E.typeName(type, 'ch') || E.typeName(type, 'jp');
+        if (!label) continue;
+        const equipped = (v % 10000) !== 0;    // 低 16 位有物品下标 = 已穿戴
+        K.text(ctx, label, x, Y, equipped ? '#3232c8' : '#646464', K.FONT(11));
+        x += ctx.measureText(label).width + 6;
+      }
+    }
+
+    /**
      * 魔法咏唱窗 —— `*label_2772`（291915-292100）。
      *
      * 布局（全部按源码坐标）：
@@ -2267,6 +2323,8 @@
           ? [{ name: '交出', icon: 17, active: true }]
           : [{ name: '交出', icon: 17, active: !isTake }, { name: '收下', icon: 17, active: isTake }];
         this.drawItemCmdBar(game, ctx, K, tabs);
+        // 0-Z96 / 297196：右上角 Dv/Pv + 装备重量浮窗（截图蓝圈）
+        this.drawExchangeStatPanel(game, ex.npc);
       }
 
       // deco_inv.bmp：窗口四角的皮革装饰
@@ -2449,6 +2507,10 @@
           ? `${rows.length} 件（小奖章 ${((Elona.Medal && Elona.Medal.count) ? (Elona.Medal.count(game) | 0) : 0)} 枚  负重 ${K.cnvweight(total)}/${K.cnvweight(maxW)}）`
           : `${rows.length} 件（金币 ${p.get(30)} gp  店等级 ${shopSess.keeper.get(151)}  负重 ${K.cnvweight(total)}/${K.cnvweight(maxW)}）`)
         : `${rows.length} 件（重量合计 ${K.cnvweight(total)}/${K.cnvweight(maxW)}${cargoPart}）`;
+      // 0-Z96 / 297212：收下物品窗底部「装备部位:」行，已穿戴蓝色/未穿戴灰色（截图红圈）
+      if (UI.invMode === 'exchange' && UI.invExchange && UI.invExchange.npc) {
+        this.drawExchangeEquipLine(game, UI.invExchange.npc);
+      }
       ctx.font = K.FONT(10);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
