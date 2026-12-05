@@ -11,9 +11,13 @@
  *   generatemoney 214504-214525
  *
  * 【var_453 数组语义（已确认）】
- *   dim var_453, 2, 50；`dup var_454, var_453(0,0)` … `dup var_468, var_453(0,14)`
- *   ⇒ var_45X(k) = var_453(0, X-454+k)；`var_455 = A, B` 是多元素赋值 → var_453(0,1)=A、var_453(0,2)=B。
- *   本模块用扁平数组 E（长度 100）承载，E[X-454] 即 var_X；E[k] 为 row0、E[50+k] 为 row1。
+ *   dim var_453, 2, 50；HSP 二维数组**列优先**：var_453(row, col)，row0=意图、row1=品质加成。
+ *   `dup var_454, var_453(0,0)` … `dup var_468, var_453(0,14)` 是列别名：
+ *   ⇒ var_45X(k) = var_453(k, X-454)；`var_455 = A, B` 多元素赋值 → var_453(0,1)=A（意图）、
+ *     var_453(1,1)=B（品质加成，`calcfixlv(var_1459 + var_455(1))` 读的就是它）。
+ *   本模块用扁平数组 E（长度 100）承载：E[col] = var_453(0,col)（row0）、E[50+col] = var_453(1,col)（row1）。
+ *   0- 修复：此前多元素赋值/读取误用 E[col+1]（row0 相邻列），把品质加成 1 污染进下一行意图列，
+ *     导致 `var_455 = 10002, 1` 之后 var_456=1（长剑 id），人形被装上 4 把武器。
  *
  * 【消费循环的槽类型 → 主列】（详见 equipgen.json 的 consumer，取自 218667-219102）
  *   1→0  2→13  3→9  4→6  5→1,5,2  6→11,12  7→7  8→10  9→8  10→3  11→4
@@ -88,7 +92,9 @@
     const A = args || [];
     if (isE(name)) {
       const base = Number(name.slice(4)) - 454;
-      return this.E[base + (A.length ? A[0] : 0)] || 0;
+      // var_45X(k) = var_453(k, col)：k=0 → row0、k>=1 → row1（品质加成）
+      const row = A.length ? (A[0] | 0) : 0;
+      return this.E[(row === 0 ? 0 : 50) + base] || 0;
     }
     switch (name) {
       case 'rnd': return this.rng.rnd(A[0] === undefined ? 0 : A[0]);
@@ -238,19 +244,27 @@
       return;
     }
     // var_45X = A, B   （多元素赋值到 E）
+    // 0- equip：var_45X 是 `dup var_45X, var_453(0,col)` 的一维别名。
+    //   HSP 二维数组列优先：`var_45X(0)=var_453(0,col)`、`var_45X(1)=var_453(1,col)`。
+    //   ⇒ `var_455 = 10002, 1` = 意图列 row0=10002 + 品质加成 row1=1，
+    //   第二个值必须写 E[50+base]；此前误写 E[base+1]（row0 相邻列），
+    //   把下一个意图列污染成 1（=长剑 id），于是人形会装备 4 把武器。
     m = /^(var_4\d\d)\s*=\s*(.*)$/.exec(s);
     if (m && Number(m[1].slice(4)) >= 453 && Number(m[1].slice(4)) <= 502) {
-      const base = Number(m[1].slice(4)) - 454;
+      const num = Number(m[1].slice(4));
+      const base = num - 454;
       const parts = m[2].split(',').map((x) => x.trim());
       ctx.E[base] = evalExpr(parts[0], ctx);
-      if (parts.length > 1) ctx.E[base + 1] = evalExpr(parts[1], ctx);
+      // base 落在 row0（0..49）时，第二个数是同列的 row1；row1 本身不接多元素赋值
+      if (parts.length > 1) ctx.E[50 + base] = evalExpr(parts[1], ctx);
       return;
     }
-    // var_45X(k) = expr
+    // var_45X(k) = expr —— var_45X(k) = var_453(k, col)，k=1 是 row1（品质加成）
     m = /^(var_4\d\d)\((\d+)\)\s*=\s*(.*)$/.exec(s);
     if (m && Number(m[1].slice(4)) >= 453 && Number(m[1].slice(4)) <= 502) {
-      const base = Number(m[1].slice(4)) - 454 + parseInt(m[2], 10);
-      ctx.E[base] = evalExpr(m[3], ctx);
+      const col = Number(m[1].slice(4)) - 454;
+      const row = parseInt(m[2], 10);
+      ctx.E[(row === 0 ? 0 : 50) + col] = evalExpr(m[3], ctx);
       return;
     }
     // var_58(F, var_581) = / op= expr
@@ -290,8 +304,9 @@
     if (m) {
       const prm = evalExpr(m[1], ctx);
       const r = ctx.rng.rnd(2);
-      if (r === 0) { ctx.E[455 - 454] = 10003; ctx.E[455 - 454 + 1] = prm; }
-      if (r === 1) { ctx.E[455 - 454] = 10006; ctx.E[455 - 454 + 1] = prm; }
+      // 同 `var_455 = A, B`：第二个值是 row1 的品质加成
+      if (r === 0) { ctx.E[1] = 10003; ctx.E[50 + 1] = prm; }
+      if (r === 1) { ctx.E[1] = 10006; ctx.E[50 + 1] = prm; }
       return;
     }
     m = /^generatemoney\s+(.+)$/.exec(s);
@@ -356,7 +371,8 @@
     const tries = isHand && ctx.vars['var_1466'] ? 15 : 1;
     for (let t = 0; t < tries; t++) {
       // flt calcobjlv(var_58(38, var_581)), calcfixlv(var_1459 + var_45X(1))
-      const fixBonus = ctx.E[col + 1] || 0;
+      // var_45X(1) = var_453(1,col) = E[50+col]（row1 品质加成），不是 row0 相邻列
+      const fixBonus = ctx.E[50 + col] || 0;
       doFlt(ctx, 'calcobjlv(var_58(38, var_581))', 'calcfixlv(' + (ctx.vars['var_1459'] + fixBonus) + ')');
       let itemId = rawId;
       if (rawId >= 10000) { ctx.vars['var_639'] = rawId; itemId = -1; }   // 随机生成并按 var_639 过滤
