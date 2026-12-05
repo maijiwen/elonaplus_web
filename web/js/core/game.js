@@ -1005,7 +1005,8 @@
       this.populateTown();
       // 0-GL / 590181-590189 `*label_4275`：槽 16..39 生成冒险者 NPC（原版新游戏 / 调试开局调用）
       if (Elona.Adventurer) Elona.Adventurer.spawnAll(this);
-      this.checkStoryEvents();     // 0-DG：起始城镇是 Vernis → 首次入城会触发「ペットとの再会」
+      // 0-Z9y：开局剧情（区块 0）由 main.js 播完后再跑地图触发链，这里不再压事件 12 ——
+      //   否则「ペットとの再会」会在开场过场还在播的时候就进队列（源码是 gosub 返回后才 evadd）。
       this.state = STATE.PLAY;
       return true;
     }
@@ -1586,12 +1587,27 @@
       }
       // 剧情触发链（原版 246741-248481 位于地图初始化函数内，"Map:Proc scene"）：
       // 只在游戏进行中才跑，避免读档/建角色的过渡里弹剧情。
+      //
+      // 0-Z9y：原版 `gosub *label_4295` 是**阻塞**的（247786-247795）：
+      //     if ( var_65(20) == 5 ) {
+      //         if ( var_65(250 + 2) < 9 ) { gosub *label_4295 ; var_65(250+2)=9 }
+      //         if ( var_65(250 + 7) == 0 ) { var_65(250+7)=1 ; evadd 12 }
+      //     }
+      //   即「主线过场播完之后才把ペットとの再会压进事件队列」。
+      //   此前 onMapEnter / runMapEvents / checkStoryEvents 三路并发，宠物再会的事件窗
+      //   会在主线过场还在播的时候就弹出来（用户截图的现象）。这里按源码顺序串起来。
       if (this.state === STATE.PLAY && Elona.Story) {
-        Elona.Story.onMapEnter(this).catch(() => { /* 剧情失败不阻塞移动 */ });
-        // A-R4-04：同一初始化函数里的非剧情副作用（evadd / chara_vanquish / 立绘）
-        if (Elona.Story.runMapEvents) {
-          Elona.Story.runMapEvents(this).catch(() => { /* 副作用失败不阻塞移动 */ });
-        }
+        this._storyChain = (async () => {
+          try { await Elona.Story.onMapEnter(this); } catch (e) { /* 剧情失败不阻塞移动 */ }
+          // 剧情播完之后才压事件（同一段 map_init 里 gosub 返回后的下一条语句）
+          if (this.state === STATE.PLAY) this.checkStoryEvents();
+          // A-R4-04：同一初始化函数里的非剧情副作用（evadd / chara_vanquish / 立绘）
+          if (Elona.Story.runMapEvents) {
+            try { await Elona.Story.runMapEvents(this); } catch (e) { /* 副作用失败不阻塞移动 */ }
+          }
+        })();
+        await this._storyChain;
+        this._storyChain = null;
       }
       // 每日任务：探索随机奈菲亚（237768 `var_132(16)==8`）/ 游历野外（237780 `var_65(20)==2`）
       if (this.state === STATE.PLAY && Elona.DailyQuest) {
@@ -1798,6 +1814,10 @@
      * 0-DG：进入地图后检查剧情事件 —— 目前只接 247786-247795：
      *   地图 5（Vernis）且 var_65(250+7)==0 → 置 1 并压入事件 12（ペットとの再会）。
      *   事件由 Elona.Event.handlers[12] 处理（打开选择窗口）。
+     *
+     * 0-Z9y：**必须在主线过场播完之后调用**（源码里这段紧跟在阻塞的
+     *   `gosub *label_4295` 之后）。loadMap 已经按源码顺序调用它；其它入口
+     *   （travelToTown / enterSite 末尾）再调一次只会因为 var_65(257) 已置 1 而空转。
      */
     checkStoryEvents() {
       if ((this.getV65(20) | 0) === 5 && (this.getV65(257) | 0) === 0) {

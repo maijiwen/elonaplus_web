@@ -5048,6 +5048,14 @@
      *   kind = 'pet'：犬(165) 猫(164) クマ(108) 少女(166)
      *   kind = 'family'：妹(436) お嬢様(485) 姉(493) 少女(494) 少年(963) 弟(921) 執事(965) 兄(922)
      *   加入时等级 = limit(玩家等级 × 2/3 + 1, 1, 50)（608153 / 608195）。
+     *
+     * 0-Z9y：事件窗外观按源码 `*label_2619`（278856-279020）重做 ——
+     *   · 278899 `picload var_47+"\\graphic\\"+var_489+".bmp"`：事件 12/38 都是 `bg_re13`
+     *   · 278905 `var_220 = var_803 + 36`：窗宽 = 图片宽(360) + 36
+     *   · 278925-278930 `bmes "《 "+var_121+" 》", 245,235,225`：标题带书名号、底色 245/235/225
+     *   · 278931-278936 `mes var_122`：说明文字在图片下方
+     *   · 278938-278956 `display_key` + `cs_list`：左端键帽 a..，选中项右侧画 ◆
+     *   之前只是普通的米色列表窗，与截图差距较大。
      */
     openPetReunion(g, kind) {
       const P = Elona.Party;
@@ -5070,18 +5078,24 @@
         : (kind === 'family') ? FAMILY : PETS;
       const list = src.map((it) => ({ id: it.id, label: it.zh || it.jp }));
       const title = (sec && sec.title && (sec.title.zh || sec.title.jp))
-        || ((kind === 'family') ? '隠れていたもの' : 'ペットとの再会');
+        || ((kind === 'family') ? '躲藏者' : '与宠物的重逢');
       const intro = (sec && sec.intro && (sec.intro.zh || sec.intro.jp))
         || ((kind === 'family')
           ? '你察觉到背后的气息，停下了脚步。回头看到的是……'
           : '你听见熟悉的叫声，停下脚步。船难时失散的宠物正高兴地跑过来！你的宠物是……');
-      const html = '<div class="pui-note">' + esc(intro) + '</div>'
+      // 278899：var_489 = "bg_re13"（事件 12 / 38 共用这张过场图）
+      const pic = 'assets/graphic/bg_re13.bmp';
+      const html = '<div class="ru-head">《' + esc(title) + '》</div>'
+        + `<div class="ru-pic"><img src="${pic}" alt=""></div>`
+        + '<div class="ru-text">' + esc(intro) + '</div>'
+        + '<div class="ru-opts">'
         + list.map((it, i) => `<div class="pui-row" data-i="${i}">`
           + `<span class="pui-key">${'abcdefgh'[i]}</span>`
-          + `<span class="pui-name">${esc(it.label)}</span>`
-          + `<span class="pui-dim">Lv${lv}</span></div>`).join('');
+          + `<span class="pui-name">${esc(it.label)}</span></div>`).join('')
+        + '</div>';
       this.rows = list;
-      this.open('reunion', title, html, { hint: 'a~d 选择　Esc 关闭' });
+      // bare：不画通用顶栏（标题按原版画在窗内左上角）；cls 给 CSS 换上相册样式
+      this.open('reunion', title, html, { bare: true, cls: 'reunion', hint: '' });
       const pick = (i) => {
         const it = list[i];
         if (!it) return;

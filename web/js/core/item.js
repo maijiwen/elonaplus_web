@@ -1172,6 +1172,10 @@
         if (v === 0) break;                                   // 槽位列表结束
         if (idiv(v, 10000) === L && (v % 10000) === 0) {
           if (c.index === 0) this.identify(item, 2);       // *label_2980 342497-342499
+          // 0-Z9y：*label_2980 342493 `item_separate var_579` —— 装备前先从堆里拆出 1 件。
+          //   此前整堆一起「装备」，导致「给同伴 2 把同样的武器只装上 1 把」：
+          //   第 2 把并进已装备的那一堆后 eqSlot 一直是 0，另一只手始终空着。
+          if ((item.f[0] | 0) > 1) this.separate(c, idx);
           item.eqSlot = n;                                 // var_99(18) = var_1090 - 100
           c.set(100 + n, L * 10000 + idx + 1);
           return n;

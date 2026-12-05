@@ -1997,9 +1997,12 @@
     if (!npc.inv) npc.inv = [];
     const n = it.f[0] | 0;
     // 先尝试与 npc 背包中同类物品叠加（item_stack 31322-31400 的判据）
+    //   0-Z9y：装备中的那一件不参与叠加 —— 否则第 2 把同样的武器会并进已经
+    //   拿在手上的那一堆（eqSlot 仍是 0），另一只手永远空着。
     let merged = false;
     for (const o of npc.inv) {
       if (!o || !(o.f[0] | 0) || o.f[3] !== it.f[3]) continue;
+      if ((o.eqSlot | 0) >= 0) continue;
       if (it.f[3] === 622 && (o.f[5] !== it.f[5] || o.f[6] !== it.f[6])) continue;
       let same = true;
       for (let fld = 1; fld < 70; fld++) {

@@ -1853,6 +1853,8 @@
           auto: !!(Elona.Options && Elona.Options.values.sceneAuto),
         }).catch(() => {});
       }
+      // 0-Z9y：源码 247786-247795 —— 过场播完之后才把「ペットとの再会」压进队列
+      if (game && typeof game.checkStoryEvents === 'function') game.checkStoryEvents();
     } catch (err) {
       alert('创建失败: ' + err.message);
     } finally {

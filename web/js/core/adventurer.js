@@ -289,8 +289,20 @@
     let n = 0;
     for (let i = 0; i < inv.length; i++) {
       const it = inv[i];
+      if (!it) continue;
       // var_99(18) 在本项目是 item.eqSlot（-1 = 未装备），f[18] 不是槽位字段
-      if (!it || (it.eqSlot | 0) >= 0) continue;
+      if ((it.eqSlot | 0) >= 0) {
+        // 0-Z9y：装备中的那一堆若数量 >1（旧存档里第 2 把并进了已装备的堆），
+        //   把多余的拆出来，后面的循环会把它装到空着的手上。
+        if ((it.f[0] | 0) > 1 && Elona.ItemDB.separate) {
+          try {
+            const moved = c.inv[Elona.ItemDB.separate(c, i) | 0];
+            // item_copy 会把 var_99(18) 一起复制过来；拆出来的那一件没有穿着
+            if (moved && moved !== it) moved.eqSlot = -1;
+          } catch (e) { /* noop */ }
+        }
+        continue;
+      }
       // equipSlot 的第二参是背包下标，且返回 -1（失败）也是 truthy —— 必须显式 >= 0。
       // 此前传物品对象并用真值判断，导致「autoEquip 报成功但 eqSlot 从未写入」。
       try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
