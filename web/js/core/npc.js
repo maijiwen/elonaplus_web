@@ -1885,9 +1885,84 @@
   }
 
   /**
-   * 给予物品 —— 297883-298250（var_486==10 的通用分支）。
-   * 装备中/不可丢弃的物品不能给；成功时物品数量 -1，NPC 好感度提升。
-   * 【简化】原版的「盗品/情人节/纪念日」等专例与 NPC 背包容量检查未移植。
+   * modimp2（193418-）：兴趣/主従関係 var_58(169)，按 implevel2 衰减，上限 300、下限 -300。
+   * 立派な鎖（1297）等「興味」类道具走这里。
+   */
+  function modImp2(npc, amount, g) {
+    const lvl = implevel2(npc.get(169) | 0);
+    let delta;
+    if (amount < 0) delta = amount;
+    else {
+      delta = idiv(amount * 100, 50 + lvl * lvl * lvl);
+      if (delta === 0) {
+        const r = ((g && g.rng) ? g.rng : Elona.rng).rnd(10);
+        if (lvl < r) delta = 1;
+      }
+    }
+    let v = (npc.get(169) | 0) + delta;
+    if (v > 300) v = 300;
+    if (v < -300) v = -300;
+    npc.set(169, v);
+    return delta;
+  }
+
+  /** `var_1561`（222115）：おみやげ的好感表，按物品 `var_99(28)` 取档 */
+  const GIFT_IMP = [10, 20, 30, 50, 75, 100];
+  /** 交出去就被消耗、不留在对方背包里的特殊景品（源码只 `var_99(0)--` + `*label_2225`） */
+  const GIFT_CONSUMED = [729, 730, 1065, 1297];
+  /** 誕生石 1216(M12)…1227(M01)：`1228 - id` 就是对应的诞生月 */
+  const isBirthGem = (id) => id >= 1216 && id <= 1227;
+
+  /**
+   * 0-Z97：给物品加好感的**全部**专例 —— 297883-298545 逐段抄录。
+   *
+   * 关键结论：普通物品交给同伴**不加好感**。源码 `var_486 == 10` 的通用分支
+   *   （298244-298545）只做 item_copy / item_stack / *label_4281（自动穿戴），
+   *   没有任何 modimp。此前本项目对任何物品都按好感档 `+50/40/30/5`，导致
+   *   「反复给长剑刷好感」——与原版不符。
+   *
+   *   729 おみやげ          297942-297944  modimp var_1561(f[28])（默认 10）
+   *   730 友情の証          297957-297978  好感 >= 100 时 +30，否则只有台词
+   *   1216-1227 誕生石      297997          +40；等于对方诞生月再 +20
+   *   1065 素敵な花束        298027-298058  好感 >= 150 时 +20
+   *   889 手作りチョコ       298175-298238  好感 200+/150+/100+ → +50/+40/+30
+   *   477 結婚指輪 / 473 結婚首輪  298213-298232  +15
+   *   1297 立派な鎖         297985-297996  興味 >= 150 时 modimp2 +15 且 modimp +15
+   *
+   * @returns {number} 实际好感变化（0 = 没有变化）
+   */
+  function giftImp(g, npc, it) {
+    const id = it.id | 0;
+    const imp = npc.get(17) | 0;
+    if (id === 729) {
+      const lv = it.f[28] | 0;
+      return modImp(npc, GIFT_IMP[(lv >= 0 && lv < GIFT_IMP.length) ? lv : 0], g);
+    }
+    if (id === 730) return imp >= 100 ? modImp(npc, 30, g) : 0;
+    if (isBirthGem(id)) {
+      let d = modImp(npc, 40, g);
+      if ((npc.get(400) | 0) === (1228 - id)) d += modImp(npc, 20, g);
+      return d;
+    }
+    if (id === 1065) return imp >= 150 ? modImp(npc, 20, g) : 0;
+    if (id === 889) {
+      if (imp >= 200) return modImp(npc, 50, g);
+      if (imp >= 150) return modImp(npc, 40, g);
+      if (imp >= 100) return modImp(npc, 30, g);
+      return 0;
+    }
+    if (id === 477 || id === 473) return modImp(npc, 15, g);
+    if (id === 1297) {
+      if ((npc.get(169) | 0) >= 150) { modImp2(npc, 15, g); return modImp(npc, 15, g); }
+      return 0;
+    }
+    return 0;
+  }
+
+  /**
+   * 给予物品 —— 297883-298545（var_486==10）。
+   * 装备中/不可丢弃的物品不能给；成功时物品数量 -1。
+   * 好感只在特殊景品上加（见 giftImp），普通物品只进对方背包并触发自动穿戴。
    */
   function give(g, player, npc, idx) {
     const it = player.inv && player.inv[idx];
@@ -1903,9 +1978,18 @@
     if (Elona.ItemDB && Elona.ItemDB.ibit && Elona.ItemDB.ibit(13, it)) {
       return { ok: false, reason: 'no-drop', message: '那是你重要的东西，不能给予。' };
     }
-    const imp = npc.get(17) | 0;
-    const amount = imp >= 200 ? 50 : (imp >= 150 ? 40 : (imp >= 100 ? 30 : 5));
-    modImp(npc, amount, g);
+    const nm = Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id);
+    const impBefore = npc.get(17) | 0;
+    const giftDelta = giftImp(g, npc, it);
+    // 被消耗的景品（おみやげ / 友情の証 / 花束 / 鎖 / 誕生石）：扣 1 件，不进背包
+    if (GIFT_CONSUMED.indexOf(it.id | 0) >= 0 || isBirthGem(it.id | 0)) {
+      it.f[0] = (it.f[0] | 0) - 1;
+      if ((it.f[0] | 0) <= 0) player.inv[idx] = null;
+      return {
+        ok: true, item: nm, consumed: true, friendship: npc.get(17) | 0, delta: giftDelta,
+        message: `你把 ${nm} 交给了 ${npc.name}（好感度 ${npc.get(17) | 0}）。`,
+      };
+    }
 
     // 0-Z96 / *label_2978（341874-342155）：给出的物品要真正进入对方背包。
     //   原版：item_stack(var_243, var_579) 先尝试叠加，失败则 item_copy 到 inv_getfreeid(var_243)。
@@ -1947,9 +2031,12 @@
     if (Elona.Adventurer && typeof Elona.Adventurer.autoEquip === 'function') {
       try { autoWorn = Elona.Adventurer.autoEquip(g, npc) | 0; } catch (e) { /* 不阻断给予 */ }
     }
-    const name = Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id);
-    return { ok: true, item: name, friendship: npc.get(17) | 0, autoWorn,
-      message: `你把 ${name} 交给了 ${npc.name}（好感度 ${npc.get(17) | 0}）。` };
+    const after = npc.get(17) | 0;
+    const delta = after - impBefore;
+    return { ok: true, item: nm, friendship: after, delta, autoWorn,
+      message: delta > 0
+        ? `你把 ${nm} 交给了 ${npc.name}（好感度 ${after}，+${delta}）。`
+        : `你把 ${nm} 交给了 ${npc.name}。` };
   }
 
   /**
@@ -1967,10 +2054,40 @@
       return { ok: false, reason: 'no-item', message: '没有可以收下的物品。' };
     }
     const nm = Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id);
+    // 299430-299440：矿物（var_657 == 77000）对方不肯还 ——「あげないよ」
+    const cat = (Elona.ItemDB && Elona.ItemDB.ref) ? (Elona.ItemDB.ref(it.id, 5) | 0) : 0;
+    if (cat === 77000) {
+      return { ok: false, reason: 'refuse',
+        message: `${npc.name}「不给你哦」` };
+    }
+    // 299445-299460：結婚指輪 / 結婚首輪 收不回来 —— 对方生气地吞下去，好感 -20
+    if ((it.id | 0) === 477 || (it.id | 0) === 473) {
+      if ((it.eqSlot | 0) >= 0 && Elona.ItemDB && Elona.ItemDB.unequipItem) {
+        Elona.ItemDB.unequipItem(npc, idx | 0);
+      } else it.eqSlot = -1;
+      modImp(npc, -20, g);
+      it.f[0] = (it.f[0] | 0) - 1;
+      if ((it.f[0] | 0) <= 0) inv.splice(idx | 0, 1);
+      return { ok: false, reason: 'swallowed', item: nm,
+        message: `${npc.name} 勃然大怒，把 ${nm} 吞了下去。（好感度 -20）` };
+    }
+    // 299462-299472：手作りチョコ 被急忙吃掉（食物 15000）
+    if ((it.id | 0) === 889) {
+      npc.set(22, 15000);
+      it.f[0] = (it.f[0] | 0) - 1;
+      if ((it.f[0] | 0) <= 0) inv.splice(idx | 0, 1);
+      return { ok: false, reason: 'eaten', item: nm,
+        message: `${npc.name} 急忙把 ${nm} 塞进嘴里，含糊地说自己没有那种东西。` };
+    }
     if ((it.eqSlot | 0) >= 0) {
       if ((it.f[17] | 0) < 0) {
         return { ok: false, reason: 'cursed',
           message: `${npc.name} 装备着的 ${nm} 被诅咒了，取不下来。` };
+      }
+      // 299410-299415：被洗脑的同伴不肯卸装备
+      if ((npc.get(269) | 0) !== 0) {
+        return { ok: false, reason: 'confused',
+          message: `${npc.name} 被洗脑了，不肯卸下装备！` };
       }
       // 299405：装备中的先卸下（槽位还原为空）
       if (Elona.ItemDB && Elona.ItemDB.unequipItem) Elona.ItemDB.unequipItem(npc, idx | 0);

@@ -178,6 +178,13 @@
     if (!c) return;
     if (!Array.isArray(g.party)) g.party = [];
     if (g.party.indexOf(c) < 0) g.party.push(c);
+    // 0-Z98：入队时统一把关系归一化成 10（源码 *label_4274 / 590142-590152）。
+    //   rel=0 会被索敌当成「中立 NPC」——攻击魔法默认目标落到同伴身上的根因之一。
+    if (c.get) {
+      c.__ally = true;
+      if ((c.get(9) | 0) < 10) c.set(9, 10);
+      if ((c.get(69) | 0) < 10) c.set(69, 10);
+    }
   }
 
   /** 从常驻同伴表移除（解雇 / 卖掉 / 合成消耗） */

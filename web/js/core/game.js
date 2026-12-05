@@ -7059,17 +7059,14 @@
           // 地面指定（7000）：无 opts.tile 时交给下面的 precheck 返回 need-tile
           target = null;
         } else {
-          // 300335-300366 / 315773（*label_2836）：优先使用玩家手动锁定的目标（var_58(29, 0)），
-          //   没有锁定或目标已不在场时才自动索敌最近的敌人。
-          const lock = Elona.Aim ? Elona.Aim.target(this) : null;
-          if (lock && lock.chara && (lock.chara.get(0) | 0) === 1 && (lock.chara.hp | 0) > 0) {
-            target = lock.chara;
-          } else {
-            // 300335-300366（*label_2836）：没有锁定 → 默认索敌（敌对 → 非同伴三轮），
-            //   写回 var_58(29)；再退到最近的敌人。这样直接施法不再提示「没有目标」。
-            target = (Elona.Aim && Elona.Aim.autoLock) ? Elona.Aim.autoLock(this, p) : null;
-            if (!target) target = Elona.Throw ? Elona.Throw.nearestEnemy(this, p, 20) : null;
-          }
+          // 300333-300382（*label_2836）：**统一走默认索敌**校验锁定槽 ——
+          //   目标离场 / 已死亡 → 清槽；锁定的是同伴 → 也是清槽重挑
+          //   （候选表按 敌对→中立→非同伴 三轮筛，同伴/盟友永远不作为默认目标）。
+          //   0-Z98：此前这里是直接读 Aim.target() 并原样使用，锁定槽只要残留一个
+          //   同伴的 index（读档、槽位复用、同伴占用了旧的怪物槽），攻击魔法就会
+          //   「默认打同伴」——正是这次报告的现象。
+          target = (Elona.Aim && Elona.Aim.autoLock) ? Elona.Aim.autoLock(this, p) : null;
+          if (!target) target = Elona.Throw ? Elona.Throw.nearestEnemy(this, p, 20) : null;
           if (!target) { this.log('没有可以瞄准的目标。'); return { ok: false, reason: 'no-target' }; }
         }
       }
@@ -9450,6 +9447,25 @@
         for (const i of data.party) {
           const c = bySlot.get(i | 0);
           if (c && this.party.indexOf(c) < 0) this.party.push(c);
+        }
+      }
+      // 0-Z98：同伴关系必须是 10（源码 *label_4274 / 590142-590152 入队时归一化）。
+      //   旧存档里有 rel=0 的同伴（早期创建路径漏写），在 0 关系下会被
+      //   索敌/攻击魔法当成「中立 NPC」选成默认目标，也会让部分友好判定失效。
+      for (const c of this.party) {
+        if (!c || !c.get) continue;
+        c.__ally = true;
+        if ((c.get(9) | 0) < 10) c.set(9, 10);
+        if ((c.get(69) | 0) < 10) c.set(69, 10);
+      }
+      // 0-Z98：玩家存档里的锁定槽如果指向同伴（旧版索引复用的残留），清掉它。
+      //   原版的锁定目标永远是敌人/中立 NPC，同伴不会被当成锁定目标。
+      const pl = this.player;
+      if (pl && pl.get) {
+        const lk = pl.get(29) | 0;
+        if (lk > 0) {
+          const t = this.charas.find((x) => x && (x.index | 0) === lk);
+          if (t && (t.__ally || t.__pet || (t.get(9) | 0) >= 10)) pl.set(29, 0);
         }
       }
       // 原版进图时按当前位置决定同伴/寄放者是否在场（var_58(0)=1/9）

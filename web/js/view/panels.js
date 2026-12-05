@@ -405,8 +405,12 @@
         + `<div class="pui-row" data-i="1"><span class="pui-key">n</span><span class="pui-name">${esc(no)}</span></div>`;
       let done = false;
       const finish = (v) => { if (done) return; done = true; if (onDone) onDone(!!v); };
+      // 0-Z98：外观对齐原版 `*label_2896` 的两项菜单 —— 小羊皮纸窗、无标题栏，
+      //   每行左端是键帽（y / n），选中行文字套浅色框并在右端显示 ◆。
       this.open('confirm', o.title || '确认', html, {
-        hint: 'y = 是　n = 否　Esc = 否',
+        cls: 'confirm',
+        bare: true,
+        hint: '',
         onPick: (row) => {
           this.onClose = null;
           this.close();

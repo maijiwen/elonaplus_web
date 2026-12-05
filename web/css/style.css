@@ -571,6 +571,52 @@ table tr.pui-row > td, table tr.pui-opt > td { padding: 1px 6px; }
 table tr.pui-row:hover > td, table tr.pui-opt:hover > td { background: rgba(120, 96, 48, 0.16); }
 .pui-row .pui-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pui-line { padding: 1px 0; border-bottom: 1px solid rgba(90, 70, 40, 0.28); white-space: pre-wrap; }
+
+/* ---------- 0-Z98：是/否确认窗（对齐原版 *label_2896，var_487 两项菜单） ----------
+ * 原版截图：小羊皮纸窗、没有标题栏；每行左端是「y / n」键帽方块，
+ *   选中行的文字套一块浅色框，框右端画一个深蓝 ◆。
+ */
+.pui-box.confirm {
+  width: auto; min-width: 240px; max-width: 380px;
+  padding: 8px 10px 10px;
+  background-color: #efe6cf;
+  border: 1px solid #5b4a2e;
+  outline: 1px solid #2a2013;
+  box-shadow: 0 0 0 2px #cdbf9d, 0 0 0 3px #6b5a3a, 0 6px 18px rgba(0, 0, 0, 0.55);
+  border-radius: 2px;
+}
+.pui-box.confirm .pui-body { padding: 0; overflow: visible; }
+.pui-box.confirm .pui-note {
+  color: #2b1d0d; font-size: 13px; line-height: 1.45;
+  margin: 0 2px 8px; padding-bottom: 6px;
+  border-bottom: 1px dotted rgba(90, 70, 40, 0.55);
+  white-space: pre-line;
+}
+.pui-box.confirm .pui-row {
+  gap: 8px; padding: 3px 2px; align-items: center;
+  border: 1px solid transparent;
+}
+.pui-box.confirm .pui-row:hover { background: transparent; }
+.pui-box.confirm .pui-key {
+  flex: 0 0 auto; width: 22px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: "MS Gothic", "Courier New", monospace; font-size: 13px; font-weight: bold;
+  color: #1b3f63;
+  background: linear-gradient(#f2ecda, #cfc2a2);
+  border: 1px solid #7a6743; border-radius: 2px;
+  box-shadow: inset 0 1px 0 #fff9e8, 0 1px 0 #6b5a3a;
+}
+.pui-box.confirm .pui-row.sel > .pui-name {
+  background: #fbf7ea;
+  box-shadow: inset 0 0 0 1px #7a6743;
+  padding: 2px 24px 2px 8px;
+  position: relative;
+}
+.pui-box.confirm .pui-row.sel > .pui-name::after {
+  content: '◆'; float: none; position: absolute; right: 7px; top: 50%;
+  transform: translateY(-50%); font-size: 10px; line-height: 1; color: #22406b;
+}
+
 /* ---------- A60：材料面板行首的 item.bmp 图标（48px 切片缩到 20px） ---------- */
 .pui-icon {
   width: 20px; height: 20px; flex: 0 0 auto; align-self: center;

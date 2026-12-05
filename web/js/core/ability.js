@@ -442,9 +442,11 @@
           && Elona.DirSel && Elona.DirSel.needs(aid, p)) {
         return { ok: false, reason: 'need-direction', dirs: true, range: Elona.DirSel.rangeOf(aid) };
       }
-      if (!selfOnly && !o.target && Elona.Aim) {
-        const lock = Elona.Aim.target(g);
-        if (lock && lock.chara && (lock.chara.get(0) | 0) === 1) target = lock.chara;
+      if (!selfOnly && !o.target && !o.tile && Elona.Aim && Elona.Aim.autoLock) {
+        // 300333-300382（*label_2836）：锁定槽先过一遍校验 —— 目标离场/已死亡/是同伴
+        //   都会被清掉重挑，避免能力（尤其攻击系）默认落在同伴身上。
+        const lk = Elona.Aim.autoLock(g, p);
+        if (lk && (lk.get(0) | 0) === 1) target = lk;
       }
       // 4.8 近距离能力（类别 8000）且没有锁定目标 → 315670「どの方向？」：
       //     原版让玩家按方向键指定邻格，不自动索敌。这里把决定权交回 UI。
