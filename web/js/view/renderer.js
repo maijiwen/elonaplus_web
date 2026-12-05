@@ -2061,7 +2061,11 @@
       // 放在标题页签右侧的空白处（页签最长约到 INV_X+400），避免超出 800px 画布
       const X = INV_X + INV_W - 206, Y = INV_Y - 34, W = 196, H = 62;
       ctx.save();
-      this.drawWindow2(X, Y, W, H, 5, 5);
+      // 源码 297198-297199 用 `window` 画不透明窗口；此前 fillStyle=5 是半透明暗底，
+      // 会透出下面的地图道具/角色（截图里被烤肉遮挡）。改用不透明羊皮纸底。
+      this.drawWindow2(X, Y, W, H, 5, 0);
+      ctx.fillStyle = '#efe4c8';
+      ctx.fillRect(X + 4, Y + 4, W - 8, H - 9);
       const idiv = (a, b) => Math.trunc(a / b);
       let dvRate = npc.get(77) | 0, pvRate = npc.get(76) | 0;
       if ((npc.get(71) | 0) < 0) dvRate = 100;
@@ -2323,8 +2327,6 @@
           ? [{ name: '交出', icon: 17, active: true }]
           : [{ name: '交出', icon: 17, active: !isTake }, { name: '收下', icon: 17, active: isTake }];
         this.drawItemCmdBar(game, ctx, K, tabs);
-        // 0-Z96 / 297196：右上角 Dv/Pv + 装备重量浮窗（截图蓝圈）
-        this.drawExchangeStatPanel(game, ex.npc);
       }
 
       // deco_inv.bmp：窗口四角的皮革装饰
@@ -2507,6 +2509,12 @@
           ? `${rows.length} 件（小奖章 ${((Elona.Medal && Elona.Medal.count) ? (Elona.Medal.count(game) | 0) : 0)} 枚  负重 ${K.cnvweight(total)}/${K.cnvweight(maxW)}）`
           : `${rows.length} 件（金币 ${p.get(30)} gp  店等级 ${shopSess.keeper.get(151)}  负重 ${K.cnvweight(total)}/${K.cnvweight(maxW)}）`)
         : `${rows.length} 件（重量合计 ${K.cnvweight(total)}/${K.cnvweight(maxW)}${cargoPart}）`;
+      // 0-Z96 / 297196：右上角 Dv/Pv + 装备重量浮窗（截图蓝圈）。
+      //   必须在列表之后画：面板 x=514..710 与列表重量列/裁剪区重叠，
+      //   提前画会被后续行内容盖住。
+      if (UI.invMode === 'exchange' && UI.invExchange && UI.invExchange.npc) {
+        this.drawExchangeStatPanel(game, UI.invExchange.npc);
+      }
       // 0-Z96 / 297212：收下物品窗底部「装备部位:」行，已穿戴蓝色/未穿戴灰色（截图红圈）
       if (UI.invMode === 'exchange' && UI.invExchange && UI.invExchange.npc) {
         this.drawExchangeEquipLine(game, UI.invExchange.npc);
@@ -2824,8 +2832,12 @@
         }
 
         if (markId > 0 && !behind) this.drawItemMark(ctx, c, dx, dy);
-        // 0-DG / 0-Z1：听诊器条在组队时按源码 34800-34960 缩短为半宽
-        if (c.__hpbar) this.drawAllyBars(c, dx, dy, !!pair);
+        // 0-Z1 / 源码 34609：0..15 同伴（cbit992 & 关系10）本来就显示状态条，
+        //   听诊器（c.__hpbar / cbit966）只是额外覆盖开关键；组队时条长按 34960 减半。
+        //   >=16 的 NPC 走 hud.canInspect 的 HP 条，不在这里画完整状态条。
+        const isAlly = (c.index | 0) > 0 && (c.index | 0) < 16
+          && (c.get(9) | 0) === 10;
+        if (c.__hpbar || isAlly) this.drawAllyBars(c, dx, dy, !!pair);
       }
     }
 

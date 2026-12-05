@@ -289,8 +289,11 @@
     let n = 0;
     for (let i = 0; i < inv.length; i++) {
       const it = inv[i];
-      if (!it || (it.f && (it.f[18] | 0) !== 0)) continue;
-      try { if (Elona.ItemDB.equipSlot(c, it)) n++; } catch (e) { /* noop */ }
+      // var_99(18) 在本项目是 item.eqSlot（-1 = 未装备），f[18] 不是槽位字段
+      if (!it || (it.eqSlot | 0) >= 0) continue;
+      // equipSlot 的第二参是背包下标，且返回 -1（失败）也是 truthy —— 必须显式 >= 0。
+      // 此前传物品对象并用真值判断，导致「autoEquip 报成功但 eqSlot 从未写入」。
+      try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
     }
     return n;
   }

@@ -1940,8 +1940,15 @@
     }
     it.f[0] = n - 1;
     if (it.f[0] <= 0) player.inv[idx] = null;
+    // 0-Z96 / *label_4281（590473-590556）：同伴收到装备后会自行判断是否穿戴。
+    //   源码在物品进背包后遍历背包逐件尝试装备（iequiploc 匹配空槽、价值比较换装）。
+    //   本项目已有等价实现 Adventurer.autoEquip（label_4282），在 give 成功后调用。
+    let autoWorn = 0;
+    if (Elona.Adventurer && typeof Elona.Adventurer.autoEquip === 'function') {
+      try { autoWorn = Elona.Adventurer.autoEquip(g, npc) | 0; } catch (e) { /* 不阻断给予 */ }
+    }
     const name = Elona.ItemDB ? Elona.ItemDB.name(it.id) : ('item ' + it.id);
-    return { ok: true, item: name, friendship: npc.get(17) | 0,
+    return { ok: true, item: name, friendship: npc.get(17) | 0, autoWorn,
       message: `你把 ${name} 交给了 ${npc.name}（好感度 ${npc.get(17) | 0}）。` };
   }
 

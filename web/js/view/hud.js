@@ -649,17 +649,22 @@
 
   // ---------------------------------------------------------------- 角色数据条
   /**
-   * 角色贴图下方的 HP 条 —— 原版 34609 / 35456：
-   *   `if ( cbit(966,c)==1 | var_65(94)==c | … )`
-   *   即只有「被听诊器监视的角色」才会在贴图下画条。
-   * 本项目按用户要求再补一条：敌对目标受伤后（relation < 0 且 HP < 上限）也显示 HP 条。
-   *   玩家自己不画（底部 HUD 已有 HP/MP）；同伴听诊器条由 renderer.drawAllyBars 负责。
+   * 角色贴图下方的 HP 条 —— 严格按原版 34609 / 34915 的绘制条件：
+   *   `if ( cbit(966,c)==1 | var_65(94)==c | (cbit(992,c) & 关系==10) | (关系==10 & c>=16) )`
+   * 其中 var_58(9) 是关系/阵营（10=友好/同伴、-3/-1=敌对），编号 0..15 是玩家与同伴、
+   * >=16 是地图 NPC。所以「非听诊器也会显示」的有两类：
+   *   · 0..15 的同伴（cbit992 且关系10）—— 由 renderer.drawAllyBars 画完整状态条
+   *   · >=16 且关系10 的友好 NPC —— 由这里画 HP 条（源码 34706 的绿/红条）
+   * 玩家自己不画（底部 HUD 已有 HP/MP）。
    */
   function canInspect(game, c) {
     const idx = (c.index | 0);
     if (idx === 0) return false;                 // 玩家：HUD 已有，不在贴图下重复
-    if (c.__hpbar) return false;                 // 听诊器同伴：交给 drawAllyBars
-    // 听诊器对敌人/NPC使用：var_65(94) 记录监视目标（354074）
+    if (c.__hpbar) return false;                 // 同伴状态条：交给 drawAllyBars 统一画
+    if (idx < 16) return false;                  // 0..15 同伴由 drawAllyBars 处理
+    // 源码 34609 第 4 条件：关系==10 且 idx>=16 → 友好 NPC 显示 HP 条
+    if ((c.get(9) | 0) === 10) return true;
+    // 源码第 2 条件：听诊器对敌人/NPC 使用 → var_65(94) 记录监视目标（354074）
     if (game.getV65 && (game.getV65(94) | 0) === idx) return true;
     return false;
   }
