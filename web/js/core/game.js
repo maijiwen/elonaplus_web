@@ -8972,21 +8972,6 @@
 
     endTurn() {
       this.turn++;
-      // 605105-605124：`var_1231` 在回合末触发**自动保存**（名器收获等 281247/365185 会置位）。
-      //   源码条件：不是菜单中（var_32 == 0）、不是某些禁止地图（40）、没有特殊状态 23 == 5；
-      //   表现是 snd 44 + 「 *保存中* 」。网页版直接写快速存档（与 F1 同槽）。
-      if (this.autoSavePending) {
-        this.autoSavePending = false;
-        if ((this.getV65(23) | 0) !== 5 && (this.getV65(20) | 0) !== 40
-          && typeof Elona.saveGame === 'function') {
-          if (this.playSnd) { try { this.playSnd(44); } catch (_) { /* 无声卡 */ } }
-          this.log('*保存中*');
-          try {
-            const p = Elona.saveGame('quick');
-            if (p && p.catch) p.catch(() => { /* 保存失败不打断游戏 */ });
-          } catch (_) { /* 保存失败不打断游戏 */ }
-        }
-      }
       // 609737：难度（var_65(189)）取到达过的最高地图层数，只升不降（遭遇的危险度基准）
       if ((this.getV65(189) | 0) < (this.getV65(22) | 0)) {
         this.setV65(189, this.getV65(22) | 0);

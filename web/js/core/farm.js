@@ -761,8 +761,8 @@
 
       // 365009-365078：再生判定（*label_3023）—— 成功则原地重新种下新芽
       const rg = this.regrowCheck(g, px, py, { species, field });
-      // 365185 / 605105-605124：名器组收获写 `var_1231 = (地图 != 35)` → 回合末自动保存。
-      if (grp === 0 && (g.getV65(20) | 0) !== 35) g.autoSavePending = true;
+      // 源码 365185 会为名器组写 `var_1231`（回合末自动保存），但按用户要求
+      // **不移植这一步**——收获作物后不再自动存档。
       return { ok: true, items, value, regrown: !!rg.regrown, productId: prodId, category };
     },
 
