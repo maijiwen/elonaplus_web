@@ -5893,6 +5893,98 @@
         return { ok: true, action: 'feed-living-weapon', canLevel: !!r.canLevel, exp: r.exp };
       }
 
+      // 0-ZB0 / 源码 348861-348987：永恒之力武器（ibit(15)）。
+      //   按 T 使用会先确认「消耗最大 SP 发动无差别全域攻击魔法？」，
+      //   然后冻结全图地砖、对全图每个单位造成冷气伤害并附加 16 号死亡宣告。
+      if (Elona.ItemDB && Elona.ItemDB.ibit && Elona.ItemDB.ibit(15, it) === 1) {
+        const run = (confirmed) => {
+          if (!confirmed) return { ok: false, reason: 'cancelled' };
+          if ((p.get(52) | 0) <= 0) {
+            this.log('你太疲惫了，发动失败！');                      // 348877
+            this.endTurn();
+            return { ok: false, reason: 'exhausted' };
+          }
+          if ((this.getV65(20) | 0) === 40 || this.worldMap
+            || (this.getV65(20) | 0) === 37 || (this.getV65(20) | 0) === 41) {
+            this.log('什么也没有发生……');                          // 348886
+            this.endTurn();
+            return { ok: false, reason: 'no-effect' };
+          }
+          if (this.playSnd) { try { this.playSnd(106); } catch (_) { /* 无声卡 */ } }
+          this.log('周围的空气一瞬间冻结了！');                      // 348892
+          if (Elona.Status && Elona.Status.dmgsp) Elona.Status.dmgsp(p, p.get(53) | 0);
+          const map = this.map;
+          const W = map ? (map.width | 0) : 0, H = map ? (map.height | 0) : 0;
+          const R = (n) => this.rng ? (this.rng.rnd(n) | 0) : 0;
+          const freeze = (t) => {
+            if ([594, 168, 165, 171, 174].indexOf(t) >= 0) return 187;
+            if ([637, 628, 642].indexOf(t) >= 0) return 185;
+            if ([184, 209, 214, 216, 186, 189, 190].indexOf(t) >= 0) return 186;
+            if (t >= 396 && t <= 560) return 408;
+            if (t > 560 && t <= 670) return 670;
+            if (t === 701 || t === 671) return t;
+            let n = 45;
+            if (R(10) === 0) n = 57;
+            if (R(8) === 0) n = 56;
+            return n;
+          };
+          for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+              const cell = map.cell(x, y);
+              if (cell) cell[0] = freeze(cell[0] | 0);
+            }
+          }
+          const magic = p.skill ? (p.skill(174) | 0) : 0;
+          const dmg = 1000 + Math.max(1, Math.min(99999, idiv(magic * magic, 3)));
+          for (const c of (this.charas || [])) {
+            if (!c || (c.get(0) | 0) !== 1 || (c.hp | 0) <= 0) continue;
+            if ((c.x | 0) < 0 || (c.x | 0) >= W || (c.y | 0) < 0 || (c.y | 0) >= H) continue;
+            // 348916-348930：主人不在场时代理者挡下攻击
+            let target = c;
+            const guard = c.get(167) | 0;
+            if (c.index !== 0 && guard > 0 && R((c.get(50) | 0) + 1) < R((target.get(50) | 0) + 1)) {
+              const g2 = this.charas.find((z) => z && (z.index | 0) === guard);
+              if (g2) {
+                target = g2;
+                this.log(`${(Elona.Chara && Elona.Chara.nameOf ? Elona.Chara.nameOf(c) : (c.name || '伙伴'))}替${(Elona.Chara && Elona.Chara.nameOf ? Elona.Chara.nameOf(g2) : (g2.name || '他人'))}挡住了！`);
+              }
+            }
+            if (Elona.Status && Elona.Status.addbuff) {
+              Elona.Status.addbuff(this, target, 16, magic * 20, 2, p);
+            }
+            if (Elona.Battle && Elona.Battle.applyDamage) {
+              Elona.Battle.applyDamage(target, dmg, this, p, 51, 1000);
+            }
+            // 348961-348973：魔法反射
+            if ((target.get(94) | 0) > 0 && ((p.index | 0) >= 16 || (target.index | 0) >= 16)) {
+              const back = Math.max(1, Math.min(p.get(51) | 0,
+                idiv(dmg * (target.get(94) | 0), 200) + 1));
+              if (Elona.Battle && Elona.Battle.applyDamage) {
+                Elona.Battle.applyDamage(p, back, this, target, 51, 1000);
+              }
+              this.log(`${(Elona.Chara && Elona.Chara.nameOf ? Elona.Chara.nameOf(target) : (target.name || '它'))}反射了一部分魔法。`);
+            }
+          }
+          // 348980-348987：把换过的图块同步进记忆（var_704(x,y,2)）
+          for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+              const cell = map.cell(x, y);
+              if (cell && cell[2] !== undefined) cell[2] = cell[0] | 0;
+            }
+          }
+          this.endTurn();
+          return { ok: true, action: 'eternal-force', dmg };
+        };
+        if (opts && opts.confirmed) return run(true);
+        if (Elona.Panels && Elona.Panels.openChoiceList) {
+          Elona.Panels.openChoiceList('要消耗全部 SP 发动无差别全域攻击魔法吗？',
+            [{ text: '发动', value: 1 }, { text: '取消', value: 0 }],
+            (v) => { if (v === 1) run(true); });
+          return { ok: true, action: 'eternal-force-prompt' };
+        }
+        return run(true);                                            // 无 UI 环境时直接执行
+      }
+
       // 0-Z47 / 源码 348992-349960：按 T 使用活武器，经验满时进入升级选项。
       if (Elona.LivingWeapon && Elona.LivingWeapon.isAlive(it)) {
         const lv = Elona.LivingWeapon.level(it);
