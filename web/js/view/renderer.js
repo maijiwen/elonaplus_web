@@ -1672,7 +1672,10 @@
         this.gspr(c * 16, 376, 16, 16, UI_LEFT + c * 47 + 148 + xoff, UI_BOTTOM + 1);
       }
       // 地图名（var_494(0)）/ 层数（maplevel）
-      this.text(String(game.map.name || '').slice(0, 16), UI_LEFT + 24, UI_BOTTOM + 2, '#000', FONT_MAP);
+      // 0-ZAv：原版 `var_494(0) = mapname(var_65(20))` 是汉化名；网页版地图.name
+      //   是内部文件名（vernis / home0 / crop_1），此前直接画出来就是英文。
+      const mapLabel = (game.mapLabel ? game.mapLabel() : '') || game.map.name || '';
+      this.text(String(mapLabel).slice(0, 16), UI_LEFT + 24, UI_BOTTOM + 2, '#000', FONT_MAP);
 
       // 0-Z38 / *label_4325：原版按 `/` 后是由展开窗口独占画面 —— 底部 HP/MP/金钱栏
       //   （x > UI_LEFT）会被窗口盖住，否则数值条压在消息上就看不清了；左侧数据栏

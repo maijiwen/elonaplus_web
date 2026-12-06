@@ -9580,11 +9580,44 @@
       return out;
     }
 
-    /** 0-HE：当前所在地图的显示名（城镇用中文名，其余用地图名；地下附层数） */
+    /**
+     * 0-HE / 0-ZAv：当前所在地图的显示名，对应源码
+     *   `var_494(0) = mapname(var_65(20))`（237983）。
+     * 城镇取汉化名；自宅 home0..home6、玩家自建地产与固定站点按 mapname() 口径
+     * 反查中文名；地下另附层数。此前非城镇直接画 `map.name`（内部文件名），
+     * 于是消息栏下方出现 vernis / home0 这类英文。
+     */
     mapLabel() {
       if (!this.map) return '';
-      const town = (Elona.Towns && Elona.Towns.byName) ? Elona.Towns.byName(this.map.name) : null;
-      const base = town ? this.townName(town) : (this.map.name || '');
+      const name = this.map.name || '';
+      let base = name;
+      const town = (Elona.Towns && Elona.Towns.byName) ? Elona.Towns.byName(name) : null;
+      if (town) {
+        base = this.townName(town) || name;
+      } else if (/^home\d+$/.test(name)) {
+        // 源码 mapname(7) = 「わが家」
+        base = (Elona.Sites && Elona.Sites.nameOf)
+          ? (Elona.Sites.nameOf(7, undefined, this) || '我的家') : '我的家';
+      } else if (Elona.Sites) {
+        const S = Elona.Sites;
+        const sites = this.propertySites || {};
+        for (const k of Object.keys(sites)) {
+          const s = sites[k];
+          if (!s || !s.type || !S.estateFile) continue;
+          if (S.estateFile(s.type) === name) { base = s.nameJp || s.name || name; break; }
+        }
+        if (base === name && S.all) {
+          const all = S.all();
+          if (all) {
+            for (const k of Object.keys(all)) {
+              const s = all[k];
+              if (!s || s.mapFile !== name) continue;
+              const label = S.nameOf(s.id, undefined, this);
+              if (label) { base = label; break; }
+            }
+          }
+        }
+      }
       const d = this.dungeonDepth | 0;
       return d > 0 ? `${base} B${d}` : base;
     }
