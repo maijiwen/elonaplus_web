@@ -3451,9 +3451,11 @@
       // 操作提示放在视野顶部中央（底部留给 HP/MP 条）
       {
         const ctx = this.ctx;
+        const lookKey = (Elona.Keys && Elona.Keys.text)
+          ? Elona.Keys.text('target') : '*';
         const msg = game.worldLook
-          ? '查看模式：方向键移动光标　* / Esc 退出'
-          : '方向键移动　城镇/地点按回车进入　* 查看　M 返回';
+          ? `查看模式：方向键移动光标　${lookKey} / Esc 退出`
+          : `方向键移动　城镇/地点按回车进入　${lookKey} 查看　M 返回`;
         ctx.save();
         ctx.font = FONT_UI(11);
         ctx.textAlign = 'center';

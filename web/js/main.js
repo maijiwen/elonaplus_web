@@ -1021,16 +1021,22 @@
     //     否则在世界地图上打开背包后，方向键会被当成移动光标。
     if (game.worldMap && !modalOpen()) {
       if (useQuickSlotKey(e)) return;      // 主键盘数字 → 快捷槽（小键盘仍是移动）
-      let wdir = moveDirForKey(e);
-      // 0-FT：`*` 切换「查看模式」——镜头跟着光标跑，玩家原地不动（不改坐标、不走时间）
-      if (e.key === '*' || e.key === '＊') {
+      // 0-ZAt：原版在世界地图按 `var_167`（key_target）也走 `*label_2670` 的查看模式：
+      //   主循环 605915 `if (var_138 == var_167) { var_2188 = 1; gosub *label_2670 }`
+      //   与普通过地图锁定目标**是同一个键**。此前这里硬编码了 '*'，config.txt 把
+      //   key_target 改成 '.' 后，普通地图用 '.'、世界地图却还要按 '*'。
+      //   现在统一走 `Elona.Keys.actionFor(e) === 'target'`。
+      const lookKey = (Elona.Keys && Elona.Keys.text)
+        ? Elona.Keys.text('target') : '*';
+      if (Elona.Keys && Elona.Keys.actionFor(e) === 'target') {
         e.preventDefault();
         const on = game.worldLookToggle();
-        UI.pushMessage(on ? '查看模式：方向键移动光标，* 或 Esc 退出。'
+        UI.pushMessage(on ? `查看模式：方向键移动光标，${lookKey} 或 Esc 退出。`
           : '退出查看模式。');
         renderer.lastMove = performance.now();
         return;
       }
+      let wdir = moveDirForKey(e);
       if (game.worldLook) {
         if (wdir) {
           e.preventDefault();
