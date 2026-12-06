@@ -5785,7 +5785,8 @@
         }
         const r = Elona.LivingWeapon.feedStarfiber(this, target);
         it.f[0] = (it.f[0] | 0) - 1;
-        if (it.f[0] <= 0) inv.splice(idx, 1);
+        // 0-Z9z：置空而不是 splice（玩家装备槽值 = 背包下标+1）
+        if (it.f[0] <= 0) inv[idx] = null;
         this.log(r.canLevel ? '活武器吸足了血，可以升级了！' : '活武器吸收了强化星维，成长了一点。');
         this.endTurn();
         return { ok: true, action: 'feed-living-weapon', canLevel: !!r.canLevel, exp: r.exp };

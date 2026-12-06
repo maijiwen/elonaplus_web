@@ -1226,6 +1226,17 @@
     def.hp = rawHp > 0 ? rawHp : 0;
     // 199905：濒死判定是 `var_58(50) < 0`（严格小于 0），记录溢出伤害供 OnHit 使用
     def._hpOverkill = rawHp < 0;
+    // 0-ZA1：记录本次伤害的元素（源码 var_1131 = prm_988），死亡时 animeblood
+    //   用它挑选 anime18..anime27 的爆散特效（火烧死 / 冻死 / 雷击死各不相同）。
+    def.__deathAttr = A;
+
+    // ================= 199402-199411：受伤溅血 =================
+    //   源码 `if ( var_58(50, prm_985) >= 0 ) { ... if ( var_1153 > 1 )
+    //   spillblood(x, y, 1 + rnd(2)) }` —— 只有「没被打死」时才走这里；
+    //   死亡时的血迹是 200346 的 spillblood(x, y, 4)，两者互斥。
+    if (d > 1 && (def.hp | 0) >= 0 && Elona.Blood && Elona.Blood.spill) {
+      try { Elona.Blood.spill(g, def.x | 0, def.y | 0, 1 + R(2)); } catch (e) { /* 表现层失败不影响伤害 */ }
+    }
 
     // 199090-199103：伤害数字（config.txt 的 damage_show）。
     //   必须在死亡播报之前调用：源码是 `txtmore` 把 "(N)" 接在攻击播报后面，

@@ -571,16 +571,14 @@
           if (visible && featTile && featType !== 14) {
             this.drawTileKeyed(sheet, map.tileset, featTile, dx, dy);
           }
-          // 装饰图层 field[7]: 高 16 位为图块ID、低 16 位为参数（33677: f7\10, f7/10）
-          const deco = cell[7];
-          if (visible && deco) {
-            const decoTile = Math.floor(deco / 10);
-            if (decoTile) {
-              ctx.globalAlpha = 0.55;   // 装饰半透明，避免完全遮住底层
-              this.drawTileKeyed(sheet, map.tileset, decoTile, dx, dy);
-              ctx.globalAlpha = 1;
-            }
-          }
+          // 装饰层 field[7]：源码里**只有 spillblood / spillfrag 写过它**
+          //   （196648 / 196669），语义是「血迹 / 碎片标量」，不是地图图块 id。
+          //   绘制见 32654-32665 / 33675-33688：把 deco 拆成
+          //     deco \ 10  → chara.bmp 第 24 行第 N 个 48px 图块（血 1..6 档 / 碎片）
+          //     deco / 10  → chara.bmp 第 24 行 x = 288 + (deco/10)*48 处（同一行的连续切片）
+          //   0-ZA1：此前误当作「地图图块 id + 50% 透明」绘制，等于永远画不出血。
+          const deco = cell[7] | 0;
+          if (visible && deco) this.drawBloodStain(deco, dx, dy);
           // 0-Z9w：已探索但不在视野内 → 压暗，改由 drawFogShade 在物品/角色之后统一叠，
           //   否则后画的地面物品不会被压暗（原版靠整幅遮罩，物品自然一起变暗）。
         }
@@ -1034,6 +1032,7 @@
         const ef = game.effects[i];
         const maxDur = ef.kind === 'beam' ? ((ef.dur | 0) || 500) * 1.85
           : ef.kind === 'particles' ? 950
+          : ef.kind === 'deathfrag' ? 150
           : ((ef.dur | 0) || 900) + 120;
         if (now - (ef.t || 0) > maxDur) game.effects.splice(i, 1);
       }
@@ -1050,6 +1049,8 @@
         if (e.kind === 'throwfly') { this.drawThrowFly(e, now, sx, sy); continue; }
         // A522：能力过场立绘（210326-210350 的 10 帧 grotate 演出）
         if (e.kind === 'cutin') { this.drawCutin(e, now); continue; }
+        // 0-ZA1：敌人被击杀时的崩散（animeblood，194903-195106）
+        if (e.kind === 'deathfrag') { this.drawDeathFrag(e, now, sx, sy); continue; }
         if (e.kind !== 'particles') continue;
         const age = (now - e.t) / 900;                 // 0 → 1
         if (age < 0 || age > 1) continue;
@@ -2950,6 +2951,77 @@
       return true;
     }
 
+    /**
+     * 0-ZA1：血迹 / 碎片（源码 32654-32665 / 33675-33688）。
+     *
+     * `var_704(x,y,7)`（= cell[7]）一个整数同时编码两件事：
+     *   deco \ 10      → chara.bmp 第 24 行第 N 个 48px 图块（1..6 档血迹 / 碎片），
+     *                    源码 `if (var_838 > 6) var_838 = 6` 限到 6。
+     *   deco / 10（实数）→ chara.bmp 第 24 行 x = 288 + (deco/10)*48 处的横向切片。
+     * 两段都画在角色图集 y = 1152 这一行，所以直接用 character.bmp。
+     */
+    drawBloodStain(deco, dx, dy) {
+      const B = Elona.Blood;
+      const sheet = this.sheets.character;
+      if (!B || !sheet) return;
+      const s = B.spriteOf(deco);
+      if (!s) return;
+      const ctx = this.ctx;
+      const CW = 48;                     // chara.bmp 的图块边长（与地图 TILE 同尺寸）
+      const ROW = B.ROW_Y | 0;           // 1152
+      const draw = (sx) => {
+        if (sx < 0 || ROW + CW > sheet.height) return;
+        if (sx + CW > sheet.width) return;
+        ctx.drawImage(sheet, sx, ROW, CW, CW, dx, dy, TILE, TILE);
+      };
+      ctx.save();
+      // 第一段：`if (var_838(1)) gcopy 5, var_838(1) * var_452 + 288, 1152`
+      if (s.frac) draw(Math.trunc((B.BASE_X | 0) + s.frac * CW));
+      // 第二段：`if (var_838) gcopy 5, var_838 * var_452, 1152`
+      if (s.col) draw((s.col | 0) * CW);
+      ctx.restore();
+    }
+
+    /**
+     * 0-ZA1：`animeblood`（194903-195106）的崩散帧。
+     *   源码把死者贴图在 gsel 1 里做一次粒子化，然后 20 个 24×24 碎片按抛物线
+     *   散开，共 6 帧、每帧 `await var_1072 + 15`（≈15ms）。
+     *   `var_1078 = rnd(48)-24`、`var_1079 = rnd(16)` 在动画开始时一次生成。
+     */
+    drawDeathFrag(e, now, sx, sy) {
+      const sheet = this.sheets.character;
+      const dead = e.chara;
+      if (!sheet || !dead || typeof dead.get !== 'function') return;
+      const idx = this.charaSpriteIndex(dead);
+      if (idx < 0) return;
+      const f = Math.floor(((now - (e.t || 0)) | 0) / 15);
+      if (f < 0 || f > 5) return;                 // repeat 6
+      const baseX = (idx % COLS) * TILE;
+      const baseY = Math.floor(idx / COLS) * TILE;
+      if (baseX + 24 > sheet.width || baseY + 24 > sheet.height) return;
+      const ctx = this.ctx;
+      // var_1080 = cnt * 2；碎片大小 = 24 - var_1080*2
+      const sz = Math.max(4, 24 - f * 4);
+      const spread = f * 2;                       // var_1080
+      const rot = 0.2 * f;                        // grotate 第 4 参
+      const cx = (e.x - sx) * TILE + TILE / 2;
+      const cy = (e.y - sy) * TILE + TILE / 2;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      for (const p of (e.parts || [])) {
+        const ox = p.ox | 0, oy = p.oy | 0;
+        // pos var_1073 + 24 + var_1078 + …（质心在格子中点右侧 24）
+        let px = cx + ox + (ox < 3 ? -spread : 0) + (ox > -4 ? spread : 0);
+        let py = cy + oy + (spread * spread) / 2 - 12 + f;
+        ctx.save();
+        ctx.translate(px, py);
+        if (rot) ctx.rotate(rot);
+        ctx.drawImage(sheet, baseX, baseY, 24, 24, -sz / 2, -sz / 2, sz, sz);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
     charaSpriteIndex(c) {
       let raw = c.get(7) | 0;
       const css = c.get(435) | 0;
@@ -3406,6 +3478,14 @@
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
       }
+      // 0-ZA0：世界地图上也要画 Canvas 物品窗口。
+      //   原版在世界地图上可以按 x 开背包、按 r 读书（产权证书 232703 就是
+      //   「只能在世界地图使用」）、按 g 拾取挖出的宝物。此前 drawWorldMap
+      //   漏了这一层：按 r 后 `UI.invOpen` 被置位，但没有任何窗口被绘制，
+      //   而按键分派又因为 `modalOpen()` 为真把后续按键全部吞掉 ——
+      //   表现为「按 r 没反应，之后按什么键都没反应」。
+      if (Elona.UI && Elona.UI.invOpen) this.drawInventory(game);
+      else if (Elona.UI && Elona.UI.invInfo) this.drawItemKnowledge(game);
     }
 
     loadCharacterSheet() {

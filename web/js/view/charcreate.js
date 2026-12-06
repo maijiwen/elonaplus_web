@@ -142,6 +142,8 @@
   let S = null;
   let root = null;
   let helpOpen = false;
+  let summaryModal = null;   // null | 'confirm' | 'name'
+  let confirmSel = 0;        // 0=是, 1=否, 2=从头开始
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
@@ -703,7 +705,7 @@
       return [left, right];
     })();
     return summaryHtml({
-      face: faceTileHtml(), name: S.name, nameInput: true,
+      face: faceTileHtml(), name: '????', nameInput: false,
       head: [
         ['cc-sum-c1', [['姓名', ''], ['别名', esc(S.alias || '无')],
           ['种族', esc(rn)], ['性别', esc(gd.zh)], ['职业', esc(cn)]]],
@@ -792,8 +794,7 @@
     }
     if (step === IDX.summary) {
       return `<div class="cc-foot">${back}<span>确定键 [重新抽取]　p [更换立绘]　Shift、Esc [最终确认]</span>`
-        + `<span class="cc-foot-spacer"></span>`
-        + `<button data-act="finish">开始冒险</button></div>`;
+        + `<span class="cc-foot-spacer"></span></div>`;
     }
     return `<div class="cc-foot" data-act="prev" style="cursor:pointer">${back}<span>Shift、Esc [返回]</span>`
       + `<span class="cc-foot-spacer"></span><span class="cc-foot-hint">Enter [确定]</span></div>`;
@@ -812,22 +813,58 @@
     return `<div class="cc-title${small ? ' cc-title-small' : ''}">${esc(t)}</div>`;
   }
 
+  function summaryConfirmHtml() {
+    const opts = ['是', '否', '从头开始'];
+    const keys = ['a', 'b', 'c'];
+    return `<div class="cc-modal-mask">`
+      + `<div class="pui-box confirm bare cc-confirm-box">`
+      + `<div class="pui-body">`
+      + opts.map((t, i) =>
+        `<div class="pui-row${i === confirmSel ? ' sel' : ''}" data-act="cc-confirm" data-i="${i}">`
+        + `<span class="pui-key">${keys[i]}</span>`
+        + `<span class="pui-name">${esc(t)}</span></div>`
+      ).join('')
+      + `</div></div></div>`;
+  }
+
+  function summaryNameHtml() {
+    return `<div class="cc-modal-mask">`
+      + `<div class="cc-name-modal">`
+      + `<div class="cc-name-badge">NAME</div>`
+      + `<div class="cc-name-box">`
+      + `<input id="cc-name-modal-input" type="text" maxlength="12" value="" autocomplete="off" />`
+      + `</div></div></div>`;
+  }
+
   function render() {
     if (!root || !S) return;
     const step = S.step | 0;
-    const tip = TIPS[step] || TIPS[0];   // [0] 中文显示 / [1] 源码日文原文
+    let tipText = (TIPS[step] || TIPS[0])[0];   // [0] 中文显示 / [1] 源码日文原文
+    if (isStep('summary')) {
+      if (summaryModal === 'confirm') tipText = '满意了吗？';
+      else if (summaryModal === 'name') tipText = '最后一个问题。你的名字是？';
+    }
+    const modalHtml = isStep('summary')
+      ? (summaryModal === 'confirm' ? summaryConfirmHtml()
+        : (summaryModal === 'name' ? summaryNameHtml() : ''))
+      : '';
     // TIPS[1] 是源码日文原句，仅保留在常量里供对照，不出现在界面上
-    root.innerHTML = `<div class="cc-hint-bar">${esc(tip[0])}</div>`
+    root.innerHTML = `<div class="cc-hint-bar">${esc(tipText)}</div>`
       + `<div class="cc-window ${WIN_CLASS[step]}">`
       + deco(step) + titleOf(step) + bodyOf(step)
       + (pageOf(step) ? `<div class="cc-page">${pageOf(step)}</div>` : '')
       + footOf(step)
       + `</div>`
       + `<div class="cc-f1">Press F1 to show help.</div>`
+      + modalHtml
       + (helpOpen ? helpHtml() : '');
     fitStage();
     paint();
     syncLegacy();
+    if (isStep('summary') && summaryModal === 'name') {
+      const inp = root.querySelector('#cc-name-modal-input');
+      if (inp) { inp.focus(); }
+    }
     if (cfg.onChange) cfg.onChange(S);
   }
 
@@ -898,6 +935,7 @@
   function setStep(step) {
     S.step = Math.max(0, Math.min(STEPS.length - 1, step | 0));
     S.sel = 0; S.page = 0; S.notice = '';
+    summaryModal = null; confirmSel = 0;
     if (S.step === IDX.attr) {                   // 进入属性页先掷一次（221264-221290）
       S.busy = true;
       cfg.api.build(S, true)
@@ -1038,6 +1076,45 @@
     S.height = 140 + rng.rnd(45);
     S.weight = 38 + rng.rnd(42);
     S.speed = 100 + rng.rnd(25);
+    if (S.player) {
+      S.player.set(19, S.height | 0);
+      S.player.set(20, S.weight | 0);
+      const y = (Elona.game && Elona.game.year) ? (Elona.game.year | 0) : 517;
+      S.player.set(21, y - (S.age | 0));
+    }
+  }
+
+  function confirmSummaryChoice(choice) {
+    if (choice === 0) {
+      summaryModal = 'name';
+      render();
+      return;
+    }
+    if (choice === 2) {
+      summaryModal = null;
+      confirmSel = 0;
+      setStep(0);
+      return;
+    }
+    // 1 (否) 或 -1 (Esc)：回到总览页继续随机（*label_2276 -> *label_2277）
+    summaryModal = null;
+    confirmSel = 0;
+    rollBody();
+    render();
+  }
+
+  function submitNameModal(raw) {
+    let nm = String(raw || '').trim();
+    if (!nm) {
+      if (Elona.RandName && typeof Elona.RandName.randnameCh === 'function') {
+        try { nm = Elona.RandName.randnameCh(cfg.api.rng()); } catch (_) { nm = 'Elona'; }
+      } else {
+        nm = 'Elona';
+      }
+    }
+    S.name = nm;
+    summaryModal = null;
+    finish();
   }
 
   /** 外观某项 ±1（源码 295175-295235：先 exist 判断部件文件，颜色上限 30） */
@@ -1107,6 +1184,7 @@
         render();
         return;
       }
+      case 'cc-confirm': confirmSummaryChoice(i); return;
       case 'prev': prevStep(); return;
       case 'next': setStep(S.step + 1); return;
       case 'finish': finish(); return;
@@ -1121,14 +1199,52 @@
 
   function onKey(ev) {
     if (!root || !root.closest('.screen.active')) return;
-    // 名字输入框里不劫持按键
-    if (ev.target && ev.target.tagName === 'INPUT') {
-      if (ev.key === 'Enter') { ev.target.blur(); ev.preventDefault(); }
+    const k = ev.key;
+    // 建角末页：名字输入弹窗（*label_2279 / *label_2892）
+    if (isStep('summary') && summaryModal === 'name') {
+      if (k === 'Enter') {
+        ev.preventDefault();
+        const inp = root.querySelector('#cc-name-modal-input');
+        submitNameModal(inp ? inp.value : '');
+        return;
+      }
+      if (k === 'Escape') {
+        ev.preventDefault();
+        summaryModal = null;
+        render();
+        return;
+      }
+      if (ev.target && ev.target.id === 'cc-name-modal-input') return;
       return;
     }
-    const k = ev.key;
+    // 建角末页：确认弹窗（*label_2277 / *label_2896：是 / 否 / 从头开始）
+    if (isStep('summary') && summaryModal === 'confirm') {
+      ev.preventDefault();
+      if (k === 'ArrowUp' || k === 'k' || k === 'K') { confirmSel = (confirmSel + 2) % 3; render(); return; }
+      if (k === 'ArrowDown' || k === 'j' || k === 'J') { confirmSel = (confirmSel + 1) % 3; render(); return; }
+      if (k === 'Enter' || k === ' ' || k === 'z' || k === 'Z') { confirmSummaryChoice(confirmSel); return; }
+      if (k === 'Escape' || k === 'Shift' || k === 'b' || k === 'B' || k === 'n' || k === 'N') { confirmSummaryChoice(1); return; }
+      if (k === 'a' || k === 'A' || k === 'y' || k === 'Y') { confirmSummaryChoice(0); return; }
+      if (k === 'c' || k === 'C') { confirmSummaryChoice(2); return; }
+      return;
+    }
+    // 名字输入框里不劫持按键
+    if (ev.target && ev.target.tagName === 'INPUT') {
+      if (k === 'Enter') { ev.target.blur(); ev.preventDefault(); }
+      return;
+    }
     if (k === 'F1') { ev.preventDefault(); helpOpen = !helpOpen; render(); return; }
-    if (k === 'Escape' || k === 'Shift') { ev.preventDefault(); prevStep(); return; }
+    if (k === 'Escape' || k === 'Shift') {
+      ev.preventDefault();
+      if (isStep('summary')) {
+        summaryModal = 'confirm';
+        confirmSel = 0;
+        render();
+        return;
+      }
+      prevStep();
+      return;
+    }
     if (k === 'ArrowUp' || k === 'k' || k === 'K') { ev.preventDefault(); move(-1); return; }
     if (k === 'ArrowDown' || k === 'j' || k === 'J') { ev.preventDefault(); move(1); return; }
     if (k === 'ArrowLeft' || k === 'h' || k === '-') {
@@ -1149,7 +1265,6 @@
     }
     if (k === 'Enter' || k === ' ' || k === 'z' || k === 'Z') {
       ev.preventDefault();
-      if (isStep('summary')) { const nm = root.querySelector('#cc-pc-name'); if (nm) S.name = nm.value.trim() || 'Elona'; }
       confirm();
       return;
     }
@@ -1162,8 +1277,7 @@
   }
 
   function finish() {
-    const nm = root.querySelector('#cc-pc-name');
-    if (nm) S.name = nm.value.trim() || 'Elona';
+    if (!S.name || S.name === '????') S.name = 'Elona';
     if (S.player) {
       S.player.name = S.name;
       S.player.set(13, S.portrait | 0);
@@ -1311,6 +1425,9 @@
     cfg = options;
     root = options.root;
     root.classList.add('cc-stage');
+    summaryModal = null;
+    confirmSel = 0;
+    helpOpen = false;
     S = {
       step: 0, sel: 0, page: 0, racePages: 1, skillPages: 1, featPages: 1,
       name: 'Elona', alias: '', aliasList: options.api.rollAliases(),

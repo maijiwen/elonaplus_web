@@ -1173,6 +1173,12 @@
       cell[0] = Elona.MapTileset ? Elona.MapTileset.hiddenGround(g) : 33;
       g.refreshGroundCell(tx, ty);
       g.log('你挖穿了墙壁。');
+      // 0-ZA1：313436-313439 —— 挖穿时 `spillfrag(x, y, 2)` + `snd 45`
+      //   （碎片落在墙脚；`var_1117 = 14` 的爆开特效本项目由 deathfrag 通道近似）
+      if (Elona.Blood && Elona.Blood.frag) {
+        try { Elona.Blood.frag(g, tx, ty, 2); } catch (e) { /* 表现层失败不影响挖掘 */ }
+      }
+      if (typeof g.playSnd === 'function') { try { g.playSnd(45); } catch (e) { /* 无声卡 */ } }
       // 313483 `gosub *label_2152` → `skillexp 163, 0, 100`（163 = 採掘；
       //   之前误写成 157（隠密）且除数用了 9999，经验量与技能都不对）
       if (Elona.Stats && Elona.Stats.skillExp) {

@@ -989,7 +989,8 @@
         totalCount += cnt;
         totalGold += earn;
         it.f[0] = 0;
-        inv.splice(i, 1);
+        // 0-Z9z：置空而不是 splice —— 装备槽值依赖背包下标稳定
+        inv[i] = null;
         c.set(30, (c.get(30) | 0) + earn);
       } else if (iid === 1061) {
         const f20 = it.f[20] | 0;
@@ -998,7 +999,7 @@
         totalCount += cnt;
         totalGold += earn;
         it.f[0] = 0;
-        inv.splice(i, 1);
+        inv[i] = null;
         c.set(30, (c.get(30) | 0) + earn);
       }
     }

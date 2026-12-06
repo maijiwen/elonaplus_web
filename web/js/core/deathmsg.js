@@ -13,8 +13,11 @@
  *                    `prm_987` 为 -30 / -31 时跳过血迹
  *   200349-200455    经验 / 掉落 / 盗窃（killreward.js / loot.js / battle.js 已覆盖）
  *
- * 【差异】血痕与碎片记入 `g.bloodStains`（渲染层数据，上限 256），
- *   不占用 `mef` 的 32 个战斗槽；`animeblood` 的粒子动画由 Canvas 层按需表现。
+ * 【差异】血痕与碎片既写进地图 `cell[7]`（= 源码 `var_704(x,y,7)`，由
+ *   `core/blood.js` 与 renderer 还原成 chara.bmp 第 24 行的血迹图），
+ *   也追加到 `g.bloodStains`（兼容/调试用的渲染层记录，上限 256）。
+ *   `animeblood` 的崩散动画由 `Elona.Blood.animeDeath` 生成，renderer 的
+ *   `kind: 'deathfrag'` 负责逐帧绘制。
  */
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
@@ -152,13 +155,22 @@
   }
 
   /**
-   * 尸体清理（200330-200348）：移除占格 + 血痕 / 碎片。
-   * @returns {{ok:boolean, removed:boolean, stains:number, frag:boolean}}
+   * 尸体清理（200330-200348）：移除占格 + 血痕 / 碎片 + 死亡动画 + 音效。
+   *
+   * 源码 200333-200348：
+   *   if (prm_987 != -31 & prm_987 != -30) {
+   *     if (cbit(983)) { snd 45 ; animeblood(c, 1, var_1131) ; spillfrag(x, y, 3) }
+   *     else           { snd 8+rnd(2) ; animeblood(c, 0, var_1131) ; spillblood(x, y, 4) }
+   *   }
+   * 0-ZA1：血迹改为真正写进地图 cell[7]（源码 var_704(x,y,7)），由渲染层按
+   *   chara.bmp 第 24 行绘制；`g.bloodStains` 保留为兼容/调试记录（旧回归脚本读它）。
+   *
+   * @returns {{ok:boolean, removed:boolean, stains:number, frag:boolean, painted:number, snd:number}}
    */
   function cleanup(g, def, source) {
     const T = table();
-    if (!T) return { ok: false, removed: false, stains: 0, frag: false };
-    const out = { ok: true, removed: false, stains: 0, frag: false };
+    if (!T) return { ok: false, removed: false, stains: 0, frag: false, painted: 0, snd: 0 };
+    const out = { ok: true, removed: false, stains: 0, frag: false, painted: 0, snd: 0 };
     // 200330-200332：cell_removechara（不在骑乘状态时清占格）
     if (g && typeof g.syncCharaCells === 'function') {
       g.syncCharaCells();
@@ -170,6 +182,30 @@
     const frag = (Elona.Status && Elona.Status.cbit) ? (Elona.Status.cbit(def, T.cleanup.fragBit) | 0) === 1 : false;
     out.frag = frag;
     const n = frag ? T.cleanup.fragCount : T.cleanup.bloodCount;
+    // ---- 0-ZA1：真正的血迹 / 碎片（写地图 cell[7]）----
+    const B = Elona.Blood;
+    if (B && g) {
+      try {
+        out.painted = frag ? B.frag(g, x, y, n) : B.spill(g, x, y, n);
+      } catch (e) { out.painted = 0; }
+    }
+    // ---- 死亡音效（T.cleanup.sound）----
+    if (g && typeof g.playSnd === 'function') {
+      const s = T.cleanup.sound || {};
+      if (frag) {
+        out.snd = s.frag | 0 || 45;
+      } else if (g.rng && typeof g.rng.rnd === 'function') {
+        out.snd = (s.bloodBase | 0) + g.rng.rnd(Math.max(1, s.bloodRnd | 0));
+      } else {
+        out.snd = (s.bloodBase | 0) || 8;
+      }
+      try { g.playSnd(out.snd); } catch (e) { /* 无声卡 */ }
+    }
+    // ---- animeblood：角色贴图崩散 + 特殊死法的 animeNN 叠加 ----
+    if (B && g) {
+      try { B.animeDeath(g, def, frag ? 1 : 0, def.__deathAttr | 0); } catch (e) { /* 表现层失败不影响结算 */ }
+    }
+    // ---- 兼容记录（渲染不再依赖它）----
     if (g) {
       if (!Array.isArray(g.bloodStains)) g.bloodStains = [];
       if (g.bloodStains.length < MAX_STAINS) {

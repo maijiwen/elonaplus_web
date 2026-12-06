@@ -5086,7 +5086,7 @@
       // 278899：var_489 = "bg_re13"（事件 12 / 38 共用这张过场图）
       const pic = 'assets/graphic/bg_re13.bmp';
       const html = '<div class="ru-head">《' + esc(title) + '》</div>'
-        + `<div class="ru-pic"><img src="${pic}" alt=""></div>`
+        + `<div class="ru-pic"><img src="${pic}" alt="" style="100%"></div>`
         + '<div class="ru-text">' + esc(intro) + '</div>'
         + '<div class="ru-opts">'
         + list.map((it, i) => `<div class="pui-row" data-i="${i}">`

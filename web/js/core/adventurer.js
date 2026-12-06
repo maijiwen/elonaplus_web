@@ -282,16 +282,51 @@
     return pickDiscardable(g, c);
   }
 
-  /** 4281/4282 / 590473-590556：遍历背包，对可装备物品尝试装备 */
+  /**
+   * *label_2981（342503-342512）：卸下某槽的装备并放回背包。
+   *   `var_58(槽) = 类型*10000` → `var_99(18, 旧) = 0` → `item_stack var_691, 旧`（能并则并）。
+   * @returns {object|null} 卸下来的物品
+   */
+  function unequipToBag(g, c, slotNo) {
+    const v = (c.get(slotNo) | 0);
+    const occ = v % 10000;
+    if (!occ) return null;
+    const idx = occ - 1;
+    const old = (c.inv || [])[idx] || null;
+    c.set(slotNo, Math.trunc(v / 10000) * 10000);
+    if (old) {
+      old.eqSlot = -1;
+      if (Elona.ItemDB.stack) {
+        try { Elona.ItemDB.stack(c, idx); } catch (e) { /* 合并失败就留在原格 */ }
+      }
+    }
+    return old;
+  }
+
+  /**
+   * 4281/4282 / 590473-590556：遍历背包，对可装备物品尝试装备。
+   *
+   * 0-Z9z：补齐 `*label_4282` 的**换装**判定（342545-342575）——
+   *   该部位类型的槽全被占满时，比较 `var_99(1)`（物品价值，本项目 f[1]）：
+   *     · 新物品价值 >= 旧物品 → 候选；
+   *     · 但若**下一个**同类槽是空的，就先不动（留给空手）；
+   *     · 若下一个槽的旧物品价值 <= 当前槽的旧物品价值，也先不动（后面更值得换）。
+   *   命中后 `*label_2981` 卸下旧物品回背包（先 item_stack），再装新的。
+   *   此前只找空槽，导致「同伴手上已有武器时，给更好的武器也不会换」。
+   */
   function autoEquip(g, c) {
     if (!c || !Elona.ItemDB || !Elona.ItemDB.equipSlot) return 0;
     const inv = c.inv || [];
+    const idiv = (a, b) => Math.trunc(a / b);
+    const touched = new Set();      // 本次被换下来的物品，不再回头二次处理（防来回换）
     let n = 0;
-    for (let i = 0; i < inv.length; i++) {
+    // separate/换装会往 inv 追加条目；给一个上限防止异常数据把循环拖长
+    const cap = inv.length + 40;
+    for (let i = 0; i < inv.length && i < cap; i++) {
       const it = inv[i];
       if (!it) continue;
       // var_99(18) 在本项目是 item.eqSlot（-1 = 未装备），f[18] 不是槽位字段
-      if ((it.eqSlot | 0) >= 0) {
+      if (it.eqSlot !== undefined && it.eqSlot !== null && (it.eqSlot | 0) >= 0) {
         // 0-Z9y：装备中的那一堆若数量 >1（旧存档里第 2 把并进了已装备的堆），
         //   把多余的拆出来，后面的循环会把它装到空着的手上。
         if ((it.f[0] | 0) > 1 && Elona.ItemDB.separate) {
@@ -303,9 +338,51 @@
         }
         continue;
       }
-      // equipSlot 的第二参是背包下标，且返回 -1（失败）也是 truthy —— 必须显式 >= 0。
-      // 此前传物品对象并用真值判断，导致「autoEquip 报成功但 eqSlot 从未写入」。
-      try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
+      if (touched.has(it)) continue;
+
+      const L = Elona.ItemDB.equipLocById(it.id) | 0;
+      if (!L) continue;
+      // 342512-342545：收集该部位类型的全部槽（顺序 = 100..129）
+      const cand = [];
+      for (let k = 0; k < 30; k++) {
+        const v = c.get(100 + k) | 0;
+        if (v === 0) break;
+        if (idiv(v, 10000) === L) cand.push(100 + k);
+      }
+      if (!cand.length) continue;
+
+      let done = false;
+      for (let k = 0; k < cand.length && !done; k++) {
+        const v = c.get(cand[k]) | 0;
+        const occ = v % 10000;
+        if (occ === 0) {                                  // 空槽：直接装（*label_2980）
+          try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
+          done = true;
+          break;
+        }
+        const old = inv[occ - 1];
+        if (!old) {                                        // 槽值指空（旧存档脏数据）
+          c.set(cand[k], idiv(v, 10000) * 10000);
+          try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
+          done = true;
+          break;
+        }
+        // var_99(1)：新物品价值 >= 旧物品才有资格换
+        let swap = ((it.f[1] | 0) >= (old.f[1] | 0));
+        if (k + 1 < cand.length) {
+          const occ2 = (c.get(cand[k + 1]) | 0) % 10000;
+          if (occ2 === 0) swap = false;                    // 下一个是空槽 → 留给空槽
+          else {
+            const old2 = inv[occ2 - 1];
+            if (old2 && (old.f[1] | 0) >= (old2.f[1] | 0)) swap = false;
+          }
+        }
+        if (!swap) continue;
+        touched.add(old);
+        unequipToBag(g, c, cand[k]);
+        try { if ((Elona.ItemDB.equipSlot(c, i) | 0) >= 0) n++; } catch (e) { /* noop */ }
+        done = true;
+      }
     }
     return n;
   }

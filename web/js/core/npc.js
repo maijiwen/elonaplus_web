@@ -2034,6 +2034,9 @@
     if (Elona.Adventurer && typeof Elona.Adventurer.autoEquip === 'function') {
       try { autoWorn = Elona.Adventurer.autoEquip(g, npc) | 0; } catch (e) { /* 不阻断给予 */ }
     }
+    if (Elona.Stats && typeof Elona.Stats.recalcStats === 'function') {
+      try { Elona.Stats.recalcStats(npc, g); } catch (e) { /* noop */ }
+    }
     const after = npc.get(17) | 0;
     const delta = after - impBefore;
     return { ok: true, item: nm, friendship: after, delta, autoWorn,
@@ -2070,7 +2073,8 @@
       } else it.eqSlot = -1;
       modImp(npc, -20, g);
       it.f[0] = (it.f[0] | 0) - 1;
-      if ((it.f[0] | 0) <= 0) inv.splice(idx | 0, 1);
+      // 0-Z9z：不能 splice —— 装备槽值（50003 = 背包下标+1）依赖数组下标稳定
+      if ((it.f[0] | 0) <= 0) inv[idx | 0] = null;
       return { ok: false, reason: 'swallowed', item: nm,
         message: `${npc.name} 勃然大怒，把 ${nm} 吞了下去。（好感度 -20）` };
     }
@@ -2078,7 +2082,7 @@
     if ((it.id | 0) === 889) {
       npc.set(22, 15000);
       it.f[0] = (it.f[0] | 0) - 1;
-      if ((it.f[0] | 0) <= 0) inv.splice(idx | 0, 1);
+      if ((it.f[0] | 0) <= 0) inv[idx | 0] = null;
       return { ok: false, reason: 'eaten', item: nm,
         message: `${npc.name} 急忙把 ${nm} 塞进嘴里，含糊地说自己没有那种东西。` };
     }
@@ -2109,11 +2113,18 @@
         it.f[0] = total - n;
       }
     }
-    if (got === it) inv.splice(idx | 0, 1);
+    // 0-Z9z：这里**不能** splice。原版背包是定长数组，物品拿走只是数量归零；
+    //   splice 会让后面所有物品下标前移，而装备槽值（var_58(100..) 的低位 = 下标+1）
+    //   与 var_99(18) 仍指向旧位置 —— 同伴的「另一只手」因此被错认为已占用，
+    //   给第二把武器时永远装不上去（用户实测：给两把短剑只装一把）。
+    if (got === it) inv[idx | 0] = null;
     if (Elona.Container && Elona.Container.placeIntoInventory) {
       Elona.Container.placeIntoInventory(player, got);
     } else {
       (player.inv || (player.inv = [])).push(got);
+    }
+    if (Elona.Stats && typeof Elona.Stats.recalcStats === 'function') {
+      try { Elona.Stats.recalcStats(npc, g); } catch (e) { /* noop */ }
     }
     return { ok: true, item: nm,
       message: `你从 ${npc.name} 那里收下了 ${nm} ×${n}。` };
