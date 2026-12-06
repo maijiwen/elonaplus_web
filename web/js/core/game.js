@@ -9423,6 +9423,11 @@
         // 0-L0 / A43：全列运行时覆盖（col → 值）
         v132Fields: this.v132Fields || {},
         propertySites: this.propertySites,
+        // 0-ZAr：当前所在自建建筑（农田/牧场/店……）的 site id。
+        //   原版存在 var_65(850) 一类的上下文里，网页版此前只在 enterSite 时
+        //   临时写 `pendingSite`、不入档 —— 在自家农田存档后读档就找不到据点，
+        //   走到地图边缘再也无法回世界地图。
+        pendingSite: this.pendingSite | 0,
         // 0-FF：renew_major 的间隔计时（农田野兽灾害 / 堆肥箱按 120 小时刷新）
         farmRenew: this.farmRenew || {},
         farmMinor: this.farmMinor || {},
@@ -9730,6 +9735,9 @@
       // 否则 populateTown 会把节日临时 NPC 当成普通城镇重建。
       if (Elona.FestivalMap) Elona.FestivalMap.restoreMeta(this);
       this.propertySites = data.propertySites || {};
+      // 0-ZAr：自建建筑上下文必须与 map / propertySites 一起恢复，否则读档后
+      //   `Property.currentSite()` 恒为 null，农田边缘走不回世界地图。
+      this.pendingSite = data.pendingSite | 0;
       this.farmRenew = data.farmRenew || {};
       this.farmMinor = data.farmMinor || {};
       // 0-FS：自宅的楼层状态（旧存档缺字段时按「还没进过家」处理）
