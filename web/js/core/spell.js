@@ -1693,6 +1693,89 @@
     if (id === 1162) {
       return { ok: true, type: 0, implemented: true, request: 'worldmap' };
     }
+    // 1122/1123/1137/1138/1148/1149/1153/1158/1168：日记与召唤卷轴效果（325392-325554）
+    //   1122: 援軍の巻物（479），自宅(35)不能用；1/3 生成 "man" 种族，等级 Lv/2+5 品质 3
+    //   1123: 妹の日記（505）→ 妹(176)
+    //   1137: お嬢様の日記（624）→ お嬢様(211)
+    //   1138: 妹の秘密の日記（623）→ 妹猫(210)
+    //   1148: 姉の日記（809）→ 姉(361)
+    //   1149: 姉の秘密の日記（811）→ 犬姉(363)
+    //   1153: フォーマの日記/書物（747）→ フォーマ(500)
+    //   1168: 執事の日記（1121）→ 執事(964)
+    //   1158: 誰かの日記（896）→ 传送门出来的敌对怪物（非同伴）
+    if (id === 1122 || id === 1123 || id === 1137 || id === 1138 || id === 1148 || id === 1149 || id === 1153 || id === 1168 || id === 1158) {
+      const p = g.player;
+      // 325464-325473：援军卷轴不能在自宅使用
+      if (id === 1122 && g.getV65 && (g.getV65(20) | 0) === 35) {
+        if (g.log) g.log('このエリアでは使えない。（这个地方不能使用。）');
+        return { ok: true, type: 0, implemented: true, cannotUseInArea: true };
+      }
+      // 325475-325481：同伴使用（var_243 != 0 & var_243 < 16）无事发生
+      if (caster && (caster.index | 0) !== 0 && (caster.index | 0) < 16) {
+        if (g.log) g.log('何かが起きない…（什么也没有发生…）');
+        return { ok: true, type: 0, implemented: true, nothing: true };
+      }
+      // 1158: 誰かの日記（325392-325433）—— 生成敌对怪物
+      if (id === 1158) {
+        let lv = idiv(g.getV65 ? (g.getV65(189) | 0) : 0, 2) + 1;
+        if (lv < 1) lv = 1;
+        const cur356 = ((g.getV65 ? (g.getV65(356) | 0) : 0) + 1);
+        if (g.setV65) g.setV65(356, cur356);
+        let specId = 0;
+        if (cur356 >= 12 && (cur356 % 12 === 0)) specId = 538;
+        let sx = (p.x | 0) > 1 ? (p.x - 1) : p.x, sy = p.y | 0;
+        let spawned = null;
+        if (Elona.CharaFactory && Elona.CharaFactory.create) {
+          spawned = Elona.CharaFactory.create(g, specId || 1, lv, sx, sy, {});
+          if (spawned) {
+            spawned.set(9, -1);
+            spawned.set(69, -1);
+          }
+        }
+        if (g.log) g.log('いくつかの怪物がポータルから現れた。（日记的主人现身了！）');
+        return { ok: true, type: 0, implemented: true, hostileSpawn: true, monster: spawned };
+      }
+
+      // 325488-325543：各日记与卷轴对应的角色种别
+      let cId = 0;
+      let msg = '';
+      if (id === 1138) { msg = 'なんと、あなたには生き別れた猫の妹がいた！（你突然有了一个失散多年的猫妹！）'; cId = 210; }
+      else if (id === 1123) { msg = 'なんと、あなたには生き別れた妹がいた！（你突然有了一个失散多年的妹妹！）'; cId = 176; }
+      else if (id === 1137) { msg = 'お嬢さんが空から降ってきた！（大小姐从天而降！）'; cId = 211; }
+      else if (id === 1168) { msg = '執事が空から降ってきた！（执事从天而降！）'; cId = 964; }
+      else if (id === 1148) { msg = 'なんと、あなたには生き別れた姉がいた！（你突然有了一个失散多年的姐姐！）'; cId = 361; }
+      else if (id === 1149) { msg = 'なんと、あなたには生き別れた犬の姉がいた！（你突然有了一个失散多年的犬姐！）'; cId = 363; }
+      else if (id === 1153) { msg = 'フォーマを生かすべとなりなさい。（你得到了フォーマ！）'; cId = 500; }
+      else if (id === 1122) {
+        // 1122 援军卷轴：flt Lv/2+5, 3；1/3 概率 fltn "man"
+        cId = 0; // 0 表示随机种族
+      }
+
+      if (msg && g.log) g.log(msg);
+
+      const targetLv = id === 1122 ? idiv((p.level || p.get(38) | 0), 2) + 5 : 1;
+      let newChara = null;
+      if (Elona.CharaFactory && Elona.CharaFactory.create) {
+        const spot = (Elona.Party && Elona.Party.nearSpot) ? Elona.Party.nearSpot(g, p.x, p.y) : { x: p.x, y: p.y };
+        newChara = Elona.CharaFactory.create(g, cId, targetLv, spot.x, spot.y, {});
+      }
+      if (!newChara && Elona.Chara) {
+        newChara = new Elona.Chara(56);
+        newChara.set(27, cId);
+        newChara.set(38, targetLv);
+        newChara.x = p.x; newChara.y = p.y;
+      }
+      if (newChara) {
+        if (!(newChara.hp > 0)) newChara.hp = Math.max(1, newChara.hpMax | 0);
+        if (Elona.Party && Elona.Party.joinChara) {
+          const jr = Elona.Party.joinChara(g, newChara);
+          if (jr && jr.message && g.log) g.log(jr.message);
+          return { ok: true, type: 0, implemented: true, joined: jr.ok, chara: newChara };
+        }
+      }
+      return { ok: true, type: 0, implemented: true, chara: newChara };
+    }
+
     // 1117 マテリал降下（320164-320215）：素材生成卷轴(395)/素材箱(394) 共用。
     //   var_578 = power（卷轴 250，素材箱 100 + f[25]*10）；var_2362 = 物品祝福度。
     if (id === 1117) {

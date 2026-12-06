@@ -400,6 +400,46 @@
     c.__ally = true;
     c.__pet = true;
     addToParty(g, c);
+    // 589991-590070：神族或 >=300 级冒险者加入时的能力削弱
+    const raceKey = (c.raceName || '').toLowerCase();
+    const isGod = raceKey === 'god' || raceKey === 'machinegod' || raceKey === 'catgod'
+      || raceKey === 'doggod' || raceKey === 'undeadgod' || (c.get(197) | 0) === 20;
+    const isHighAdv = (c.get(150) | 0) === 13 && (c.get(38) | 0) >= 300;
+
+    if (isGod || isHighAdv) {
+      // 590000 / 590044：成长衰减（label_2146 / label_2148）
+      const decayLabel = isGod ? 2146 : 2148;
+      if (Elona.ResidualStatus && Elona.ResidualStatus.growthChain) {
+        Elona.ResidualStatus.growthChain(decayLabel, {
+          v58: (f, idx) => c.get(f),
+          v82: (f, idx) => (f >= 600 ? (c.potential[f - 600] || 0) : (c.skill(f) || 0)),
+          cc: c.index,
+        });
+      }
+      // 590004-590009 / 590048-590053：等级减半，下一级经验重算（*label_2151）
+      const oldLv = c.get(38) | 0;
+      if (oldLv >= 2) {
+        const newLv = idiv(oldLv, 2);
+        c.set(38, newLv);
+        c.set(35, 0); // 经验清零
+        if (Elona.Stats && Elona.Stats.expNeeded) {
+          c.set(36, Elona.Stats.expNeeded(c));
+        }
+      }
+      // 590011-590018 / 590054-590061：主属性潜力 (240..249) 归零
+      for (let pIdx = 240; pIdx <= 249; pIdx++) {
+        c.set(pIdx, 0);
+      }
+      if (isGod) {
+        c.set(197, 0);
+        if (g.txtef) g.txtef(8);
+        if (g.log) g.log(`${c.name}的神力在一瞬间迅速流失了……`);
+      } else if (isHighAdv) {
+        if (g.txtef) g.txtef(8);
+        if (g.log) g.log(`${c.name}变弱了。`);
+      }
+    }
+
     // 590142-590152：原版把新同伴的关系/归属字段统一归一化
     c.set(34, (c.get(69) | 0) - 100);
     c.set(9, 10);           // 友好度 10（0 会当成中立，宠物不会跟随/护卫）
