@@ -160,15 +160,16 @@
 
       const species = this.speciesOf(it);
       const field = this.isField(g, px, py);
-      const st = { id: field ? ST.GROWING : ST.PLANTED, isField: field, species, care: 0 };
+      // 364937 / 364953：`var_503 = var_1611, 29, 种`,  `cell_featset(..., var_1611, 29, ...)`
+      //   —— 无论是不是畑，刚种下的都是 **var_1611 = 247（种子期）**。
+      //   0-ZAk 修正：此前畑上直接写成 ST.GROWING(248)，新苗一出土就显示成长期贴图。
+      const st = { id: ST.PLANTED, isField: field, species, care: 0 };
       this.careCheck(g, p, st);                          // gosub *label_3022（内部设 care = 4+rnd(5)）
       Elona.MapFeat.write(g, px, py, st.id, TYPE_PLANT, species, st.care);
 
+      const nm = Elona.ItemDB.name(it);                    // 先取名字（归零后要置空槽位）
       it.f[0] = (it.f[0] | 0) - 1;                       // 364952 removeitem
-      if ((it.f[0] | 0) <= 0 && Elona.ItemDB && Elona.ItemDB.stack) {
-        // 数量归零的物品由调用方清理
-      }
-      const nm = Elona.ItemDB.name(it);
+      if ((it.f[0] | 0) <= 0) p.inv[idx] = null;         // removeitem 用尽即删除该槽
       g.log(field ? `你把 ${nm} 种在了田里。` : `你埋下了 ${nm}。`);   // 364945
       return { ok: true, feat: { id: st.id, type: TYPE_PLANT, sub: species, arg3: st.care }, species, care: st.care };
     },
@@ -594,6 +595,62 @@
       // 365009-365078：再生判定（*label_3023）—— 成功则原地重新种下新芽
       const rg = this.regrowCheck(g, px, py, { species, field });
       return { ok: true, items, value, regrown: !!rg.regrown, productId: prodId, category };
+    },
+
+    /**
+     * 站在作物格上按 g —— *label_2819 的**植物分支**（295891-295948）。
+     *   295891 `if (var_704(玩家x, 玩家y, 6) != 0)`
+     *   295893 `cell_itemoncell` → `stat` = 该格物品数，只有 `stat == 0` 才继续
+     *   295896 `if (var_503(1) == 29)`（植物特性）且 `var_65(20) != 35`（不是自宅）
+     *     `id < 249`（刚种下 / 成长中）→「芽を摘み取った。」+ `var_704(..,6) = 0`
+     *     `id == 250`（枯萎）        →「枯れた草を摘み取った。」+ 清特性
+     *     `inv_getspace(0) == 0`     →「バックパックが一杯だ。」（不消耗回合并可重试）
+     *     `var_65(250+23)==1 且 inv_sum(0) > 20` → 同样判满（异常状态限制 20 件）
+     *     其余（249 成熟 / 253 施肥成熟）→ `gosub *label_3025`（选产物）+ `*label_3023`（再生）
+     *
+     * @returns {object|null} null = 脚下不是作物（调用方继续走普通拾取流程）
+     */
+    gatherAt(g, x, y) {
+      const p = g.player;
+      const px = x === undefined ? p.x : x;
+      const py = y === undefined ? p.y : y;
+      const f = this.plantAt(g, px, py);
+      if (!f) return null;
+      // 295892 / 295897：自宅地图（var_65(20) == 35）不走作物分支
+      if ((g.getV65(20) | 0) === 35) return null;
+      const id = f.id | 0;
+      if (id < ST.RIPE) {                                  // 247 / 248
+        g.log('你掐掉了幼苗。');                             // 295902
+        Elona.MapFeat.clear(g, px, py);                     // 295904
+        g.endTurn();
+        return { ok: true, action: 'nip', removed: true };
+      }
+      if (id === ST.WITHERED) {                             // 250
+        g.log('你掐掉了枯萎的植物。');                        // 295911
+        Elona.MapFeat.clear(g, px, py);                      // 295913
+        g.endTurn();
+        return { ok: true, action: 'nip-dead', removed: true };
+      }
+      if (this.invSpace(p, g) <= 0) {                        // 295916-295935
+        g.log('背包满了。');
+        return { ok: false, reason: 'inv-full' };
+      }
+      const r = this.harvest(g, px, py);                     // 295936 / 295943
+      if (r && r.ok) {
+        // 295944-295945：种类组 0（神器种）收后清 var_1231 —— 本项目无该变量
+        g.endTurn();
+      }
+      return r;
+    },
+
+    /** `inv_getspace(0)`：空背包格数（与 core/fishing.js 的实现一致） */
+    invSpace(c, g) {
+      if (Elona.Fishing && Elona.Fishing.invSpace) return Elona.Fishing.invSpace(c, g);
+      if (!c || !c.inv) return 0;
+      let used = 0;
+      for (const it of c.inv) { if (it && (it.f[0] | 0) > 0) used++; }
+      if (g && c === g.player && ((g.getV65(273) | 0) === 1) && used > 20) return 0;
+      return Math.max(0, 200 - used);
     },
 
     /**

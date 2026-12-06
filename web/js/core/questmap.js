@@ -760,7 +760,7 @@
       if (!it) continue;
       it.f[5] = o[1] | 0; it.f[6] = o[2] | 0;
       it.f[21] = o[3] | 0;
-      if ((o[3] | 0) >= 0) it.townOwned = true;
+      if ((o[3] | 0) > 0) it.townOwned = true;      // 227772：只有非 0 才是有主
       items.push(it);
     }
 

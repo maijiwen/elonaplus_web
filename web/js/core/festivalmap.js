@@ -303,7 +303,7 @@
       if ((it.f[0] | 0) <= 0) it.f[0] = 1;
       it.f[5] = x; it.f[6] = y; it.f[21] = owner;
       if (f25) it.f[25] = f25;
-      if (owner >= 0) it.townOwned = true;
+      if (owner > 0) it.townOwned = true;          // 227772：只有非 0 才是有主
       if (g.pushGroundItem(it, { warn: false })) {
         cell[4] = 1;
         n++;

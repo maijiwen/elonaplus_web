@@ -643,6 +643,9 @@
         const f = M.read(g, tx, ty);
         if (f.type === M.TYPE.POT) {
           M.clear(g, tx, ty);
+          // 342771-342772：`var_704(x,y,6) = 0` → `spillfrag var_451, var_1166, 2`
+          //   （陶壶碎片：中心格 + 2 格邻格，走 spillfrag 的十位抬升公式）
+          if (Elona.Blood && Elona.Blood.frag) Elona.Blood.frag(g, tx, ty, 2);
           if (g.addParticles) g.addParticles(tx, ty, 2);
           const it = (Elona.ItemDB && Elona.ItemDB.create) ? Elona.ItemDB.create(g, {}) : null;
           if (it) {
@@ -651,6 +654,10 @@
             if (g.refreshGroundCell) g.refreshGroundCell(tx, ty);
           }
           g.log('你打碎了壶。');
+          // 342783：`snd 45`（陶器碎裂）—— 攻击音 snd 73 由主循环统一播
+          if (Elona.Audio && typeof Elona.Audio.playIndex === 'function') {
+            try { Elona.Audio.playIndex(45); } catch (e) { /* 无声卡 */ }
+          }
           g.endTurn();
           return { ok: true, action: 'pot' };
         }
@@ -1432,6 +1439,13 @@
         else if (it._worldId) return false;
         return (it.f[5] | 0) === cx && (it.f[6] | 0) === cy;
       });
+      // 295891-295948（*label_2819）：脚下**没有物品**、但有植物特性时，
+      //   g 键不是「拾取」而是「掐芽 / 收获」。此前只在撞格子（走不进时）处理，
+      //   而默认图块集（map1）的作物格是可通行的，玩家站在上面按 g 没有任何反应。
+      if (here.length === 0 && !onWorld && Elona.Farm && Elona.Farm.gatherAt) {
+        const fr = Elona.Farm.gatherAt(g, cx, cy);
+        if (fr) return fr;
+      }
       // 0-Z36 / 296010-296020：格子上有**多件**物品时，源码先
       //   `var_486 = 3; snd 100; goto *label_2824` —— 打开「どのアイテムを拾う？」物品窗，
       //   玩家选中一件才走 *label_2978 拿走。此前本项目直接 pickupAt 全拿。
