@@ -3441,6 +3441,63 @@
         ctx.fillStyle = '#ffe9a8';
         ctx.fillText(txt, rx, ry - 1);
         ctx.restore();
+
+        // 0-ZAu：左下角据点说明 —— 源码 `txttargetnpc`（283121-283140）：
+        //   世界地图（var_126(6)==1）上光标格的特性为 type 15 时显示
+        //   `mapname(sub + arg3*100, 1)`，type 34 时显示 `txtbuilding(sub, arg3)`。
+        //   本项目把玩家地产也写进世界地图特性表，但槽位编码是 99xx，
+        //   因此先从 g.propertySites 里按坐标取出，直接给「这里有◯◯。」。
+        const descLines = [];
+        const lx = look.x | 0, ly = look.y | 0;
+        let prop = null;
+        for (const k of Object.keys(game.propertySites || {})) {
+          const ps = game.propertySites[k];
+          if (ps && ((ps.x | 0) === lx) && ((ps.y | 0) === ly)
+            && ((ps.world | 0) === (wid | 0) || (ps.world | 0) === 0)) { prop = ps; break; }
+        }
+        if (prop) {
+          const pname = prop.nameJp || prop.name || '建筑';
+          descLines.push(`这里有${pname}。`);
+        } else if (ST && ST.ready && ST.ready()) {
+          const feat = ST.worldFeatAt(game, wid, lx, ly);
+          const ftype = Math.floor(feat / 1000) % 100;
+          if (ftype === 15) {
+            // 源码 var_2180 是 site 的**槽位序号**；本项目 world_sites.json 以
+            //   地图 id 为键，必须先用 siteAtFeat 把槽位换成 site.id 再查 mapname。
+            const hit = ST.siteAtFeat(game, wid, lx, ly);
+            const d = hit ? ST.mapDesc(hit.id, game) : '';
+            if (d) descLines.push(d);
+          } else if (ftype === 34) {
+            const sub = Math.floor(feat / 100000) % 100;
+            const arg3 = Math.floor(feat / 10000000);
+            const d = ST.nameOf(sub + arg3 * 100, undefined, game);
+            if (d) descLines.push(`这里有${d}。`);
+          }
+        }
+        // 地面物品（源码 283118 的 txtitemoncell）
+        const onCell = (game.groundItems || []).filter((it) => it && (it.f[0] | 0) > 0
+          && (it.f[5] | 0) === lx && (it.f[6] | 0) === ly);
+        if (onCell.length && Elona.ItemDB && Elona.ItemDB.instanceName) {
+          descLines.push(`${Elona.ItemDB.instanceName(onCell[0])}散落在这里。`);
+        }
+        if (descLines.length) {
+          const baseY = UI_TOP - 52;          // var_217 - var_810 - 45
+          ctx.save();
+          ctx.font = FONT_UI(13);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          for (let i = 0; i < descLines.length; i++) {
+            const ty = baseY - (descLines.length - 1 - i) * 20;
+            if (ty < 0) continue;
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = 'rgba(0,0,0,.9)';
+            ctx.lineJoin = 'round';
+            ctx.strokeText(descLines[i], 100, ty);
+            ctx.fillStyle = '#fff';
+            ctx.fillText(descLines[i], 100, ty);
+          }
+          ctx.restore();
+        }
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
       }
