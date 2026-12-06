@@ -3322,6 +3322,8 @@
         }
       }
       // 城镇标记（世界坐标与地图格一一对应）
+      // 0-ZAs：按用户要求**不再在世界地图上画城镇名字**，只保留圆点/地标贴图；
+      //   城镇名仍在查看模式的光标说明与消息栏地图名中出现。
       const towns = (Elona.Towns && Elona.Towns.LIST) || [];
       const townName = (t) => ((Elona.Towns && Elona.Towns.labelOf) ? Elona.Towns.labelOf(t) : t.label);
       ctx.textAlign = 'center';
@@ -3331,8 +3333,6 @@
         if (vx < 0 || vy < 0 || vx >= this.viewW || vy >= this.viewH) continue;
         const x = vx * TILE + TILE / 2, y = vy * TILE + TILE / 2;
         const current = game.map && game.map.name === t.name;
-        // 已经有地标贴图的格（如 Vernis 的城镇图）不再叠圆点，只保留名字；
-        // 名字也挪到图块下方，免得压住建筑。
         const hasArt = siteCells.has(t.wx + ',' + t.wy);
         if (!hasArt) {
           ctx.fillStyle = current ? '#ffd700' : '#f0e0b0';
@@ -3343,16 +3343,6 @@
           ctx.strokeStyle = '#000';
           ctx.stroke();
         }
-        // 名字画在点/地标下方（有贴图时贴到图块下沿），黑底描边保证在任何地形上都清晰
-        ctx.font = FONT_UI(11);
-        const tx = x, ty = y + (hasArt ? 34 : 15);
-        const nm = townName(t);
-        ctx.fillStyle = 'rgba(0,0,0,.8)';
-        ctx.fillText(nm, tx + 1, ty + 1);
-        ctx.fillStyle = 'rgba(0,0,0,.8)';
-        ctx.fillText(nm, tx - 1, ty - 1);
-        ctx.fillStyle = current ? '#ffd700' : '#ffffff';
-        ctx.fillText(nm, tx, ty);
       }
       // 0-FA：站点 / 随机地城入口（*label_2469 的槽位 450..499 与 35 个固定站点）。
       //   贴图已在上面按 `var_132(15)` 铺好；这里只补「状态点 + 名字」，
