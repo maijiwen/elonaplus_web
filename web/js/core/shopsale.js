@@ -148,13 +148,13 @@
     return site.stock;
   }
 
-  /** 这一格地面能不能摆店里的商品（235300-235304：tile 特性 37 的格子算柜台） */
+  /** 这一格地面能不能摆店里的商品（235300-235304：var_593(0, tile)==37 的格子算样本柜台） */
   function onCounter(g, it) {
-    if (!g || !g.map || !Elona.MapFeat || !Elona.MapFeat.read) return false;
+    if (!g || !g.map || !g.map.cell || !g.map.attr) return false;
     const x = it.f[5] | 0, y = it.f[6] | 0;
     if (x < 0 || y < 0) return false;
-    const f = Elona.MapFeat.read(g, x, y);
-    return !!(f && (f.type | 0) === 37);
+    const cell = g.map.cell(x, y);
+    return !!(cell && (g.map.attr(cell[0] | 0, 0) | 0) === 37);
   }
 
   /** 能不能摆出来卖（235260-235312） */

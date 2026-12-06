@@ -5693,6 +5693,15 @@
       //   注意：必须在 onEnterFarmMap() 之前还原 site.stock / site.feats，
       //   否则堆肥箱里的物品和农田里的作物还没还原，compostTick / 成长刷新都看不到。
       if (site.player && Elona.Property) {
+        // 0-ZB2：恢复该地产自定义的图块组、门样式与装修铺砖（源码 var_132(4)/(18) 与 var_704）
+        if (site.tileset !== undefined) this.map.tileset = site.tileset | 0;
+        else if (site.fields && site.fields[4] !== undefined) this.map.tileset = site.fields[4] | 0;
+        if (site.fields && (site.fields[18] | 0) > 0 && this.map.header) {
+          this.map.header[12] = site.fields[18] | 0;
+        }
+        if (Elona.Home && Elona.Home.applyTiles) {
+          Elona.Home.applyTiles(this, 'site:' + (site.id | 0));
+        }
         // 0-EA：店内货物/金库的钱要留在原地（首次进图才摆家具）
         const init = Elona.Property.enterStock(this, site);
         // 238053-238100：var_126(18) = 该地产的陈列上限（店 10 / 田 80 / 仓库 200 …），
@@ -7909,6 +7918,17 @@
       c.inv[idx] = null;
       this.groundItems.push(it);
       this.refreshGroundCell(x, y);
+      // 342447-342451：自家店铺（type 102）扔在样本柜台（var_593(0, tile)==37）上时打 ibit(21)
+      if (Elona.Property && Elona.Property.currentSite) {
+        const ps = Elona.Property.currentSite(this);
+        if (ps && (ps.type | 0) === 102 && this.map && this.map.cell && this.map.attr) {
+          const cell = this.map.cell(x, y);
+          if (cell && (this.map.attr(cell[0] | 0, 0) | 0) === 37
+            && Elona.ItemDB && Elona.ItemDB.ibitmod) {
+            Elona.ItemDB.ibitmod(21, it, 1);
+          }
+        }
+      }
       if ((it.f[3] | 0) === 255) this.campfireFlag = true;   // 342482 / var_126(20)=1
       // 342452-342470：放在**自己信仰的神**的祭坛上的水 → 祝福的水
       if (Elona.Faith && Elona.Faith.blessWater(this, c, it)) {
@@ -9558,6 +9578,7 @@
         homeFloors: this.homeFloors || {},
         homeNpcs: this.homeNpcs || {},
         homeTiles: this.homeTiles || {},
+        partTimeUntil: this.partTimeUntil | 0,
         // 0-FY：var_500 已学配方 / var_498(2,id) 已读过的书
         knownRecipes: this.knownRecipes || {},
         readBooks: this.readBooks || {},
@@ -9870,6 +9891,7 @@
       this.homeFloors = data.homeFloors || {};
       this.homeNpcs = data.homeNpcs || {};
       this.homeTiles = data.homeTiles || {};
+      this.partTimeUntil = data.partTimeUntil | 0;
       // 0-FY：旧存档缺字段时按「还没学过配方 / 没读过书」处理
       this.knownRecipes = data.knownRecipes || {};
       this.readBooks = data.readBooks || {};

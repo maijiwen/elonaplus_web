@@ -809,14 +809,27 @@
 
   // ------------------------------------------------------ 其它告示板功能
 
-  /** 234726：var_126(2) 与 var_132(4, 7) 一起 0→1→2→3→0 */
+  /** 当前所在的玩家地产 site（店铺/农田等优先用 Property.currentSite，否则退回自宅 site 7） */
+  function targetSite(g) {
+    if (Elona.Property && Elona.Property.currentSite) {
+      const cur = Elona.Property.currentSite(g);
+      if (cur) return cur;
+    }
+    return ensureSite(g);
+  }
+
+  /** 234726：var_126(2) 与 var_132(4, 7/mapId) 一起 0→1→2→3→0 */
   function cycleTileset(g) {
     if (!g.map) return { ok: false };
     const cur = g.map.tileset | 0;
     const next = (cur + 1) % 4;
     g.map.tileset = next;
-    const s = ensureSite(g);
-    if (s) { s.tileset = next; s.fields[4] = next; }
+    const s = targetSite(g);
+    if (s) {
+      s.tileset = next;
+      if (!s.fields) s.fields = {};
+      s.fields[4] = next;
+    }
     return { ok: true, tileset: next, message: `图块组改成了 map${next}。（要重新进入地图才会完全生效。）` };
   }
 
@@ -827,20 +840,30 @@
     const i = DOOR_CYCLE.indexOf(cur);
     const next = DOOR_CYCLE[(i < 0 ? 0 : i + 1) % DOOR_CYCLE.length];
     g.map.header[12] = next;
-    const s = ensureSite(g);
-    if (s) s.fields[18] = next;
+    const s = targetSite(g);
+    if (s) {
+      if (!s.fields) s.fields = {};
+      s.fields[18] = next;
+    }
     const names = { 9: '和风门', 3: '普通的门', 8: '机械门', 14: '单开门' };
     return { ok: true, door: next, message: `以后生成的门是${names[next] || next}。（要重新进入地图才会完全生效。）` };
   }
 
   /** 234831：外装 1..33 → var_132(15) = 329 + n；0 = 回退到默认 */
   function setExterior(g, n) {
-    const s = ensureSite(g);
+    const s = targetSite(g);
     if (!s) return { ok: false };
+    if (!s.fields) s.fields = {};
+    // 234823-234825：首次自定义前把原外观存进 var_132(33)
+    const curChip = s.fields[15] | 0;
+    if (curChip < 330 || curChip > 362) {
+      if (curChip > 0) s.fields[33] = curChip;
+    }
     const v = n | 0;
     if (v === 0) {
       s.chipCustom = false;
-      s.fields[15] = def(g).chip;
+      const orig = (s.fields[33] | 0) || ((s.id | 0) === MAP_ID ? def(g).chip : curChip);
+      if (orig > 0) s.fields[15] = orig;
       return { ok: true, chip: s.fields[15], message: '恢复了原来的外观。' };
     }
     if (v < 1 || v > 33) return { ok: false, message: '请输入 1〜33（0 恢复默认）。' };
@@ -877,9 +900,12 @@
   function rememberTile(g, x, y, tile) {
     if (!g) return false;
     if (!g.homeTiles) g.homeTiles = {};
-    const file = (g.map && g.map.name) || mapFile(g);
-    if (!g.homeTiles[file]) g.homeTiles[file] = {};
-    g.homeTiles[file][`${x | 0},${y | 0}`] = tile | 0;
+    const cur = (Elona.Property && Elona.Property.currentSite) ? Elona.Property.currentSite(g) : null;
+    const key = (cur && (cur.type | 0) !== MAP_ID)
+      ? ('site:' + (cur.id | 0))
+      : ((g.map && g.map.name) || mapFile(g));
+    if (!g.homeTiles[key]) g.homeTiles[key] = {};
+    g.homeTiles[key][`${x | 0},${y | 0}`] = tile | 0;
     return true;
   }
 

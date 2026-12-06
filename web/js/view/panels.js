@@ -5960,9 +5960,12 @@
         { id: 'collect', label: '整理功能' },                                // 23 お片付け機能
         ...((mapId !== 7) ? [{ id: 'parttime', label: '招募打工者' }] : []),   // 15 バイトを募集する
       ];
+      const changeText = st.changeReady
+        ? '现在'
+        : ((g.dateText ? g.dateText(st.changeUntil) : ('绝对小时 ' + st.changeUntil)));
       const html = '<div class="ci-sec">◆ 收款机 / ' + esc(st.worker || '没有店番') + '</div>'
         + `<div class="pui-kv"><span>经营种类</span><b>${esc(st.genreName)}</b></div>`
-        + `<div class="pui-kv"><span>类型可更改</span><b>${st.changeReady ? '现在' : ('绝对小时 ' + st.changeUntil)}</b></div>`
+        + `<div class="pui-kv"><span>类型可更改</span><b>${esc(changeText)}</b></div>`
         + `<div class="pui-kv"><span>营业实绩 / 天赋</span><b>${st.sales} / ${st.feats}</b></div>`
         + `<div class="pui-kv"><span>已获天赋</span><b>${esc(st.ownedFeats.length ? st.ownedFeats.join('；') : '无')}</b></div>`
         + `<div class="pui-kv"><span>陈列上限</span><b>${st.capacity} 件</b></div>`
@@ -5971,6 +5974,29 @@
           + `<span class="pui-name">${esc(it.label)}</span></div>`).join('');
       this.rows = items;
       this.open('shop-register', '收款机', html, { hint: '字母键选择　Esc 关闭' });
+
+      const snd = (n) => { if (g && g.playSnd) { try { g.playSnd(n); } catch (_) { /* 无声卡 */ } } };
+
+      /** 通用二级字母菜单（源码 *label_2896，选完或 Esc 回到收款机主菜单） */
+      const openSubMenu = (subId, title, note, opts, onChoose) => {
+        const subRows = opts.map((o, idx) => ({ i: idx, value: o.value, label: o.label }));
+        this.rows = subRows;
+        this.open(subId, title, (note ? `<div class="pui-note">${esc(note)}</div>` : '')
+          + subRows.map((row) => `<div class="pui-row" data-i="${row.i}"><span class="pui-key">${'abcdefghijklmnop'[row.i] || '·'}</span>`
+            + `<span class="pui-name">${esc(row.label)}</span></div>`).join(''),
+          { hint: '字母键选择　Esc 返回' });
+        const finish = (row) => {
+          this.onClose = null;
+          onChoose(row ? row.value : 0);
+        };
+        this.onPick = (row) => finish(row);
+        this.onKeyFn = (e) => {
+          const k = 'abcdefghijklmnop'.indexOf(e.key);
+          if (k >= 0 && k < subRows.length) { finish(subRows[k]); return true; }
+          return false;
+        };
+        this.onClose = () => this.openShopRegister(g, id);
+      };
 
       /** 233416-233518：把累积旅经验分配给队伍成员 */
       const shareTravel = () => {
@@ -6000,18 +6026,23 @@
       /** 通用「选一名同伴」面板 */
       const pickAlly = (title, onPick) => {
         const members = (Elona.Party && Elona.Party.members) ? Elona.Party.members(g) : (g.party || []);
-        if (!members.length) { say('现在没有可选择的同伴。'); return; }
-        const rows = members.map((c, i) => ({ i, c }));
+        if (!members.length) { say('现在没有可选择的同伴。'); this.openShopRegister(g, id); return; }
+        const rows = members.map((c, idx) => ({
+          i: idx, c,
+          tag: ((c.get && (c.get(80) | 0) === id) ? ' [当前店主]' : ''),
+        }));
         this.rows = rows;
         this.open('shop-ally', title, `<div class="pui-note">${esc(title)}</div>`
-          + rows.map((r) => `<div class="pui-row" data-i="${r.i}"><span class="pui-name">${esc(r.c.name || '')}</span></div>`).join(''),
-          { hint: '字母键选择　Esc 关闭' });
-        this.onPick = (row) => { onPick(row && row.c); this.openShopRegister(g, id); };
+          + rows.map((r) => `<div class="pui-row" data-i="${r.i}"><span class="pui-key">${'abcdefghijklmnop'[r.i] || '·'}</span>`
+            + `<span class="pui-name">${esc((r.c.name || '') + r.tag)}</span></div>`).join(''),
+          { hint: '字母键选择　Esc 返回' });
+        this.onPick = (row) => { this.onClose = null; onPick(row && row.c); this.openShopRegister(g, id); };
         this.onKeyFn = (e) => {
-          const i = 'abcdefghijklmnop'.indexOf(e.key);
-          if (i >= 0 && i < rows.length) { onPick(rows[i].c); this.openShopRegister(g, id); return true; }
+          const k = 'abcdefghijklmnop'.indexOf(e.key);
+          if (k >= 0 && k < rows.length) { this.onClose = null; onPick(rows[k].c); this.openShopRegister(g, id); return true; }
           return false;
         };
+        this.onClose = () => this.openShopRegister(g, id);
       };
 
       const pick = (i) => {
@@ -6030,31 +6061,133 @@
             this.close();
             pickAlly('任命谁为店主？', (c) => {
               if (!c) return;
-              const rr = Elona.ShopSale.assign(g, c, mapId);
-              say(rr && rr.message);
+              snd(20);
+              if (c.get && (c.get(168) | 0) !== 0) {
+                snd(27);
+                say('需要先解散搭档。');
+                return;
+              }
+              if (c.get && (c.get(80) | 0) === id) {
+                if (Elona.Party && Elona.Party.freeAlly && Elona.Party.freeAlly(g) === 0) {
+                  snd(27);
+                  say('同伴已达最大数量，无法带走。');
+                  return;
+                }
+                const rr = Elona.ShopSale.unassign(g, c);
+                say((rr && rr.message) || `${c.name} 卸下了店主的职务。`);
+              } else {
+                const rr = Elona.ShopSale.assign(g, c, id);
+                say(rr && rr.message);
+              }
             });
             return;
           case 'extend': r = M.extend(g, id); break;
-          case 'type': r = M.changeType(g, id, (st.genre + 1) % M.GENRES.length); break;
-          case 'train': r = M.train(g, id); break;
-          case 'feat': {
-            const S = Elona.Status;
-            const next = worker && M.FEATS.find((f) => !(S && S.cbit && S.cbit(worker, f.cbit)));
-            r = next ? M.grantFeat(g, id, next.value) : { ok: false, reason: 'no-feat-left' };
-            break;
+          case 'type': {
+            // 234460-234513：先检查 360 小时冷却，再弹出 txtsetshop 8 二级菜单
+            if (!st.changeReady) {
+              snd(27);
+              const when = g.dateText ? g.dateText(st.changeUntil) : ('绝对小时 ' + st.changeUntil);
+              say(`下次可以更改类型是在 ${when}。`);
+              this.openShopRegister(g, id);
+              return;
+            }
+            this.close();
+            openSubMenu('shop-type', '店铺类型变更', '要改成哪种店铺？', [
+              { value: 0, label: '取消' },
+              { value: 1, label: '万事屋（默认）' },
+              { value: 2, label: '食品店（料理、食材专门）' },
+              { value: 3, label: '魔法店（杖、魔法书、卷轴专门）' },
+              { value: 4, label: '武具店（装备专门）' },
+              { value: 5, label: '旅馆（宝箱、药水专门）' },
+              { value: 6, label: '装饰家具店（装饰、家具、树木专门）' },
+              { value: 7, label: '废品店（残骸、道具、垃圾专门）' },
+            ], (v) => {
+              if (v > 0) {
+                const rr = M.changeType(g, id, v - 1);
+                if (rr && rr.ok) snd(58);
+                say(rr && rr.message);
+              }
+              this.openShopRegister(g, id);
+            });
+            return;
           }
-          case 'limit': r = M.setSalesLimit(g, id, (st.salesLimit + 1) % M.SALES_LIMITS.length); break;
+          case 'train': r = M.train(g, id); if (r && r.ok) { snd(12); snd(61); } else snd(27); break;
+          case 'feat': {
+            // 234545-234648：先检查营业实绩门槛（120 / 360）与上限（2 个），再弹 txtsetshopfeat 6 二级菜单
+            if (!worker) { snd(27); say('现在没有店番。'); this.openShopRegister(g, id); return; }
+            if (st.feats >= 2) {
+              snd(27);
+              say('已经不能再获得更多营业天赋了。');
+              this.openShopRegister(g, id);
+              return;
+            }
+            if (st.feats === 0 && st.sales < 120) {
+              snd(27);
+              say('至少需要 120 点营业实绩……');
+              this.openShopRegister(g, id);
+              return;
+            }
+            if (st.feats === 1 && st.sales < 360) {
+              snd(27);
+              say('至少需要 360 点营业实绩……');
+              this.openShopRegister(g, id);
+              return;
+            }
+            this.close();
+            openSubMenu('shop-feat', '获取营业天赋',
+              `${st.worker} 根据营业积累的经验可以习得天赋！那是……`, [
+                { value: 0, label: '取消' },
+                { value: 1, label: '气度 [魅力 / 客持金上升]' },
+                { value: 2, label: '审美眼 [以物易物汇率上升]' },
+                { value: 3, label: '独自采购 [独自赚取增加]' },
+                { value: 4, label: '提携力 [同行时买卖强化]' },
+                { value: 5, label: '营业微笑 [获得魅惑攻击]' },
+              ], (v) => {
+                if (v === 0) {
+                  say(`${st.worker} 扑了个空。`);
+                } else {
+                  const rr = M.grantFeat(g, id, v);
+                  if (rr && rr.ok) snd(64);
+                  else snd(27);
+                  say(rr && rr.message);
+                }
+                this.openShopRegister(g, id);
+              });
+            return;
+          }
+          case 'limit': {
+            // 234649-234666：弹出 txtsetshopkazu 4 二级菜单
+            this.close();
+            openSubMenu('shop-limit', '限制每日售出数', '要设定每日销售上限吗？', [
+              { value: 0, label: '取消' },
+              { value: 1, label: '无限制（默认）' },
+              { value: 2, label: '1 日 15 品限定贩卖（交涉经验 +）' },
+              { value: 3, label: '1 日 5 品限定贩卖（交涉经验 ++）' },
+            ], (v) => {
+              if (v > 0) {
+                const rr = M.setSalesLimit(g, id, v - 1);
+                if (rr && rr.ok) snd(58);
+                say(rr && rr.message);
+              }
+              this.openShopRegister(g, id);
+            });
+            return;
+          }
           case 'design':
             this.close();
             if (Elona.Home && Elona.Home.design) Elona.Home.design.start(g);
-            say('装修模式：方向键移动光标，回车＝铺砖，右键＝取砖，Esc＝结束。');
+            say('装修模式：方向键移动光标，回车＝铺砖，P＝取砖，T＝地砖表，Esc＝结束。');
             return;
           case 'door':
             r = (Elona.Home && Elona.Home.cycleDoor) ? Elona.Home.cycleDoor(g) : null;
+            if (r && r.ok) snd(58);
             break;
           case 'tileset':
             r = (Elona.Home && Elona.Home.cycleTileset) ? Elona.Home.cycleTileset(g) : null;
-            if (r && r.ok && Elona.reloadTilesetSheet && g.map) Elona.reloadTilesetSheet(g.map.tileset);
+            if (r && r.ok) {
+              snd(58);
+              if (Elona.reloadTilesetSheet && g.map) Elona.reloadTilesetSheet(g.map.tileset);
+            }
             break;
           case 'exterior':
             this.close();

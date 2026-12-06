@@ -329,9 +329,15 @@
         if (preserved(it)) continue;                     // 223850 ibit(19)
         // 223850-223855：店铺（mapType 102）的地面物品有店员看管 → 不腐烂。
         //   源码的 `cnt >= 5080`（地面槽）在本项目就是 scan(g.groundItems, true)。
-        if (ground && Elona.Ranch && Elona.Ranch.mapType && Elona.Ranch.mapType(g) === 102) {
+        const inShop = (Elona.Property && Elona.Property.currentSite && (() => {
+          const ps = Elona.Property.currentSite(g);
+          return !!(ps && (ps.type | 0) === 102);
+        })()) || (Elona.Ranch && Elona.Ranch.mapType && Elona.Ranch.mapType(g) === 102);
+        if (ground && inShop) {
           const wid = g.getV65 ? (g.getV65(20) | 0) : 0;
-          if (Elona.Ranch.getWorker(g, wid)) continue;
+          const hasWorker = (Elona.ShopSale && Elona.ShopSale.workerOf && Elona.ShopSale.workerOf(g, wid))
+            || (Elona.Ranch && Elona.Ranch.getWorker && Elona.Ranch.getWorker(g, wid));
+          if (hasWorker) continue;
         }
         // 223846-223920：晾晒石干制；非晴天时源码 continue（本次既不干制也不腐烂）
         if (ground && FL) {

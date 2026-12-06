@@ -797,7 +797,7 @@
     }
   }
 
-  // key_sCancel：只有「单独按下并松开 Shift」才当 Esc（Shift+',' 仍能输入 '<'）
+  // key_sCancel：按用户要求取消主界面单独按 Shift 打开游戏菜单（仅保留 Esc 键打开游戏菜单）
   let shiftPending = false;
   window.addEventListener('keyup', (e) => {
     if (e.key !== 'Shift') return;
@@ -810,7 +810,6 @@
       if (r.message) UI.pushMessage(r.message);
       return;
     }
-    if (Elona.Keys.shiftAsEsc) dispatchAction('esc');
   });
 
   /**
@@ -983,6 +982,11 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         D.cancel();
+        // 233398-233411：店铺装修结束重扫地面样本柜台（tile 37 → ibit 21）
+        if (Elona.Property && Elona.Property.currentSite && Elona.ShopManage && Elona.ShopManage.markSamples) {
+          const curSite = Elona.Property.currentSite(game);
+          if (curSite && (curSite.type | 0) === 102) Elona.ShopManage.markSamples(game);
+        }
         UI.pushMessage('结束了装修。');
         renderer.lastMove = performance.now();
         return;

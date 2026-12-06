@@ -98,11 +98,11 @@
 
   function train(g, siteId) {
     const w = workerOf(g, siteId);
-    if (!w) return fail('no-worker');
+    if (!w) return fail('no-worker', { message: '现在没有店番。' });
     const cost = trainingCost(g, w);
-    if (cost >= 1000000) return fail('no-negotiation');
+    if (cost >= 1000000) return fail('no-negotiation', { message: '没有交涉技能，无法训练。' });
     const found = findCoins(g.player, cost);
-    if (!found) return fail('no-coin', { cost });
+    if (!found) return fail('no-coin', { cost, message: `青铜币不够（需要 ${cost} 枚）…` });
     found.it.f[0] = (found.it.f[0] | 0) - cost;
     if ((found.it.f[0] | 0) <= 0) g.player.inv[found.index] = null;
     const S = Elona.Stats;
@@ -129,18 +129,18 @@
   function extend(g, siteId) {
     const site = siteOf(g, siteId);
     const f = fieldsOf(g, siteId);
-    if (!site || !f) return fail('not-shop');
+    if (!site || !f) return fail('not-shop', { message: '这里不是自家店铺。' });
     const cap = site.capacity | 0;
-    if (cap >= 400) return fail('max-capacity');
+    if (cap >= 400) return fail('max-capacity', { message: '店铺已经无法再扩张了。' });
     const cost = cap * 100 + 1000;
     if (!g || !g.player) return fail('no-player');
-    if ((g.player.get(30) | 0) < cost) return fail('no-money', { cost });
+    if ((g.player.get(30) | 0) < cost) return fail('no-money', { cost, message: `钱不够（需要 ${cost} GP）…` });
     g.player.set(30, (g.player.get(30) | 0) - cost);
     site.capacity = limit(cap + 10, 1, 400);
     if (g.map && g.map.header) g.map.header[18] = site.capacity | 0;
     return {
       ok: true, cost, capacity: site.capacity,
-      message: `店铺扩张完成。现在可以陈列 ${site.capacity} 件物品了。`,
+      message: `店铺扩张完成！现在可以陈列 ${site.capacity} 件物品了。`,
     };
   }
 
@@ -149,17 +149,20 @@
   // ------------------------------------------------------------------
   function changeType(g, siteId, genre) {
     const f = fieldsOf(g, siteId);
-    if (!f) return fail('not-shop');
+    if (!f) return fail('not-shop', { message: '这里不是自家店铺。' });
     const gv = genre | 0;
-    if (gv < 0 || gv >= GENRES.length) return fail('bad-genre');
+    if (gv < 0 || gv >= GENRES.length) return fail('bad-genre', { message: '无效的店铺类型。' });
     const now = nowHours(g);
     const until = f[39] | 0;
-    if (until > now) return fail('cooldown', { until, remaining: until - now });
+    if (until > now) {
+      const when = (g && g.dateText) ? g.dateText(until) : `${until - now} 小时后`;
+      return fail('cooldown', { until, remaining: until - now, message: `下次可以更改类型是在 ${when}。` });
+    }
     f[39] = now + 24 * 15;                       // 234481：360 小时
     f[13] = gv;                                 // 234482：选中项 - 1
     return {
       ok: true, genre: gv, name: GENRES[gv], until: f[39],
-      message: `店种类变更：${GENRES[gv]}。`,
+      message: `店铺类型变更：${GENRES[gv]}。`,
     };
   }
 
@@ -174,15 +177,19 @@
 
   function grantFeat(g, siteId, value) {
     const w = workerOf(g, siteId);
-    if (!w) return fail('no-worker');
+    if (!w) return fail('no-worker', { message: '现在没有店番。' });
     const feat = FEATS.find((x) => x.value === (value | 0));
-    if (!feat) return fail('bad-feat');
+    if (!feat) return fail('bad-feat', { message: '无效的营业天赋。' });
     const got = w.get(F_FEATS) | 0;
     const gate = featGate(w);
-    if (gate === null) return fail('max-feats', { got });
-    if ((w.get(F_SALES) | 0) < gate) return fail('low-sales', { need: gate, have: w.get(F_SALES) | 0 });
+    if (gate === null) return fail('max-feats', { got, message: '已经不能再获得更多营业天赋了。' });
+    if ((w.get(F_SALES) | 0) < gate) {
+      return fail('low-sales', { need: gate, have: w.get(F_SALES) | 0, message: `至少需要 ${gate} 点营业实绩……` });
+    }
     const S = Elona.Status;
-    if (S && S.cbit && S.cbit(w, feat.cbit)) return fail('owned', { cbit: feat.cbit });
+    if (S && S.cbit && S.cbit(w, feat.cbit)) {
+      return fail('owned', { cbit: feat.cbit, message: `${w.name || '店番'}已经拥有这个天赋了。` });
+    }
     if (S && S.cbitmod) S.cbitmod(w, feat.cbit, true);
     // 234634-234636：気品附带魅力 +30000 经验（约 30 级）
     if (feat.cbit === 1020 && Elona.Stats && Elona.Stats.skillMod) {
@@ -222,7 +229,7 @@
     return { ok: true, level: v, name: SALES_LIMITS[v], message: `日销售限制：${SALES_LIMITS[v]}。` };
   }
 
-  /** 233398-233411：tile 37 上的物品打 ibit(21)（非売品 / 样本用），离开柜台清掉 */
+  /** 233398-233411：tile 37（样本柜台，var_593(0, tile)==37）上的物品打 ibit(21)，离开柜台清掉 */
   function markSamples(g) {
     const items = (g && g.groundItems) || [];
     const I = Elona.ItemDB;
@@ -231,9 +238,9 @@
       if (!it || (it.f[0] | 0) <= 0) continue;
       const x = it.f[5] | 0, y = it.f[6] | 0;
       let sample = false;
-      if (x >= 0 && y >= 0 && Elona.MapFeat && Elona.MapFeat.read) {
-        const t = Elona.MapFeat.read(g, x, y);
-        sample = !!(t && (t.type | 0) === TILE_SAMPLE);
+      if (x >= 0 && y >= 0 && g && g.map && g.map.cell && g.map.attr) {
+        const cell = g.map.cell(x, y);
+        if (cell) sample = (g.map.attr(cell[0] | 0, 0) | 0) === TILE_SAMPLE;
       }
       if (I && I.ibitmod) I.ibitmod(IBIT_SAMPLE, it, sample ? 1 : 0);
       if (sample) on++; else off++;
