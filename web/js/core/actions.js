@@ -1059,6 +1059,12 @@
             if (Elona.Status.cureAnorexia) Elona.Status.cureAnorexia(g, c);
             c.set(93, 0);
           }
+          // 311877-311879：睡醒后「大妖精吐种子」的许可位 cbit 974 重新置位
+          //   （条件：`cbit(21)` 神仆 / 物种 354 / 物种 261 大妖精）。
+          if (Elona.Status.cbitmod
+            && (Elona.Status.cbit(c, 21) || (c.get(27) | 0) === 354 || (c.get(27) | 0) === 261)) {
+            Elona.Status.cbitmod(c, 974, 1);
+          }
         }
       }
       if (Elona.Companion && Elona.Companion.onWake) Elona.Companion.onWake(g);

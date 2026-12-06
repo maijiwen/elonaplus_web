@@ -155,6 +155,8 @@
       this.homeTiles = {};        // 装修过的格子（homeN → "x,y" → 图块号）
       // 0-FF：renew_major 间隔计时（key → 绝对小时数）
       this.farmRenew = {};
+      // 0-ZAl：renew_minor 的下次时刻（var_126(16)，`map:<id>` → 绝对小时数）
+      this.farmMinor = {};
       // 事件队列（evadd/evid/evfind）—— 每回合处理队尾一条（603050-603060）
       this.events = Elona.EventQueue ? new Elona.EventQueue() : null;
       // 表现层效果（mef type7 删除时的粒子动画等），仅用于渲染
@@ -425,13 +427,10 @@
         const inc = Elona.Economy.dailyIncome(this, { noGoods: true });
         if (inc && inc.gold > 0) this.log(`店铺今天的收入是 ${inc.gold} gold。`);
       }
-      // 跨日：栽培的成长（249264-249294，每株按天数推进 *label_3021）
-      if (Elona.Farm && this.player) {
-        const fg = Elona.Farm.tickDay(this, 1);
-        if (fg && fg.messages && fg.messages.length) {
-          for (const m of fg.messages.slice(0, 3)) this.log(m);
-        }
-      }
+      // 栽培的成长**不在这里**推进：源码在 `*label_2467`（renew）里按
+      //   `var_126(16)` 的 24 小时窗口算天数，而且只对**当前地图**结算
+      //   （249205-249294），所以作物是在「再次进入农田」时补长的，
+      //   离开期间不会在后台每天长一步（见 `Farm.refreshOnEnter`）。
       // 跨日：牧场的每日处理（249205-249226，地图类型 31 = 牧場）
       if (Elona.Ranch && this.player) {
         const rr = Elona.Ranch.tickDay(this);
@@ -861,6 +860,7 @@
       this.homeNpcs = {};
       this.homeTiles = {};
       this.farmRenew = {};
+      this.farmMinor = {};
       this.events = Elona.EventQueue ? new Elona.EventQueue() : null;
       this.effects = [];
       this.throwState = null;
@@ -5547,6 +5547,10 @@
       if (!F || !this.map || !this.player) return;
       if (F.mapType(this) !== 103) return;
       F.compostTick(this);
+      // 249205-249339：minor 更新 —— 作物按经过天数成长（农田 ×2）＋ 害獣啃食
+      //   与源码同序：堆肥箱（249018）→ 作物刷新（249205）→ 野兽灾害（249293）。
+      const gr = F.refreshOnEnter(this);
+      if (gr && gr.eaten > 0) this.log(`有 ${gr.eaten} 株作物被野兽啃掉了。`);
       // 0-FE/0-FF：野兽灾害属于 `renew_major`（*label_2467），农田的间隔是 120 小时
       //   （249265-249267 `var_126(3) = now + 120`），所以只在「距上次刷新满 5 天」时掷一次，
       //   否则反复进出农田就能刷神器之种。
@@ -6612,6 +6616,36 @@
       // 57000 类食物回复 SP（226112-226114）
       if (Elona.Status && Elona.Status.healsp) {
         Elona.Status.healsp(p, 5 + f26 * 3 + f20 * 3);
+      }
+
+      // 226113-226150：**大妖精（物种 261）吐种子**。
+      //   条件： eater 是物种 261、友好（`var_58(9) == 10`）、本次营养增量 ≥ 1000、
+      //   且 cbit 974（「睡醒后还没吐过」，311877 起床时置位）仍在。
+      //   产出：恒 417（蔬菜之种）；计数 `var_65(250+393)` ÷3 整除 → 554 否则 418；
+      //         ÷5 整除 → 419 否则 553。吐完清 cbit 974，必须再睡一觉才能吐第二次。
+      if ((p.get(27) | 0) === 261 && (p.get(9) | 0) === 10 && gain >= 1000
+        && Elona.Status && Elona.Status.cbit && Elona.Status.cbit(p, 974)) {
+        const cnv = (this.getV65(393) | 0) + 1;
+        this.setV65(393, cnv);
+        const spit = (iid, q) => {
+          let m = null;
+          try { m = Elona.ItemDB.createItem(iid, 1, this.rng); } catch (_) { m = null; }
+          if (!m) return;
+          m.f[4] = q | 0;                                  // itemcreate 的第 5 参数 = var_641
+          m.f[5] = p.x | 0; m.f[6] = p.y | 0;
+          if (this.pushGroundItem) {
+            if (this.pushGroundItem(m) && this.refreshGroundCell) this.refreshGroundCell(m.f[5], m.f[6]);
+          } else if (this.groundItems) {
+            this.groundItems.push(m);
+          }
+        };
+        spit(417, 2);                                       // 226125
+        spit(cnv % 3 === 0 ? 554 : 418, cnv % 3 === 0 ? 0 : 2);   // 226128-226135
+        spit(cnv % 5 === 0 ? 419 : 553, cnv % 5 === 0 ? 0 : 2);   // 226136-226143
+        if (Elona.Status.cbitmod) Elona.Status.cbitmod(p, 974, 0);
+        if (this.txtef) this.txtef(9);                       // 226145 txtef 9
+        const who2 = (typeof p.name === 'function') ? (p.name('zh') || p.name('en') || '妖精') : (p.name || '妖精');
+        this.log(`「唔噗」${who2}吐出了种子。`);
       }
 
       // 0-DH：分享用餐 —— 同伴也吃到同一份（营养减半的那一半、技能经验各一份）
@@ -8938,6 +8972,21 @@
 
     endTurn() {
       this.turn++;
+      // 605105-605124：`var_1231` 在回合末触发**自动保存**（名器收获等 281247/365185 会置位）。
+      //   源码条件：不是菜单中（var_32 == 0）、不是某些禁止地图（40）、没有特殊状态 23 == 5；
+      //   表现是 snd 44 + 「 *保存中* 」。网页版直接写快速存档（与 F1 同槽）。
+      if (this.autoSavePending) {
+        this.autoSavePending = false;
+        if ((this.getV65(23) | 0) !== 5 && (this.getV65(20) | 0) !== 40
+          && typeof Elona.saveGame === 'function') {
+          if (this.playSnd) { try { this.playSnd(44); } catch (_) { /* 无声卡 */ } }
+          this.log('*保存中*');
+          try {
+            const p = Elona.saveGame('quick');
+            if (p && p.catch) p.catch(() => { /* 保存失败不打断游戏 */ });
+          } catch (_) { /* 保存失败不打断游戏 */ }
+        }
+      }
       // 609737：难度（var_65(189)）取到达过的最高地图层数，只升不降（遭遇的危险度基准）
       if ((this.getV65(189) | 0) < (this.getV65(22) | 0)) {
         this.setV65(189, this.getV65(22) | 0);
@@ -9391,6 +9440,7 @@
         propertySites: this.propertySites,
         // 0-FF：renew_major 的间隔计时（农田野兽灾害 / 堆肥箱按 120 小时刷新）
         farmRenew: this.farmRenew || {},
+        farmMinor: this.farmMinor || {},
         // 0-FA：随机地城站点（槽位 450..499）与当前地城上下文
         randDungeon: Elona.RandDungeon ? Elona.RandDungeon.snapshot(this) : null,
         // D-015：已开启的封印门（键 `mapId:depth`），对应原版写回 mdata 的 231/11。
@@ -9696,6 +9746,7 @@
       if (Elona.FestivalMap) Elona.FestivalMap.restoreMeta(this);
       this.propertySites = data.propertySites || {};
       this.farmRenew = data.farmRenew || {};
+      this.farmMinor = data.farmMinor || {};
       // 0-FS：自宅的楼层状态（旧存档缺字段时按「还没进过家」处理）
       this.homeFloor = Math.max(1, data.homeFloor | 0 || 1);
       this.homeFloors = data.homeFloors || {};

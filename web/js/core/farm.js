@@ -58,10 +58,19 @@
     grownFull: '这个作物已经完全长成了。',   // 364509
     revived: '枯萎的植物恢复了生机。',       // 364519
     grew: '植物成长了。',                   // 364527
-    tend: ['你松了松土。', '你拔掉了杂草。', '你剪掉了多余的叶子。', '你盖上薄膜保温。', '你摘掉了侧芽。'],  // 364424-364461
-    tendMagic: '你注入了魔力。',
+    // 364398-364461：晴天（var_65(17) >= 3）与雨天（< 3）两套照料文案，
+    //   顺序与 txtsetplant / txtsetplantr 的 5 个选项一一对应。
+    tendDry: ['你放了防虫剂，免得生虫。', '你修补了伤口，免得生病。', '你立起支柱撑住了茎。',
+      '你松了松土，改善了透气性。', '你把土推到根部，改善了排水性。'],
+    tendRain: ['你拔掉了抢营养的杂草。', '你剪掉多余的叶子，让风更通畅。',
+      '你盖上薄膜保温。', '你摘掉侧芽，让营养集中。', '你让它吸收魔力，促进生长。'],
+    tendOptDry: ['放防虫剂', '修补伤口', '立支柱', '松土', '培土'],
+    tendOptRain: ['拔杂草', '剪去多余的叶子', '盖上薄膜', '摘掉侧芽', '吸收魔力'],
+    tendGrowOnly: '那是成长途中的作物才能使用。',   // 364354
+    tendTired: '想稍微休息一下…',                  // 364370
     noMore: '看起来不需要再照料了。',        // 364481
-    fertilized: '你施了肥。',               // 364325
+    fertilized: '作物迅速成长起来！',        // 364334
+    noFertilizeHere: '田以外不能施肥。',     // 364301
     noFertilize: '这里只能给成长中的作物施肥。',
     harvested: '你收获了',
     harvestFail: '收获失败了，植株枯萎了。',
@@ -210,7 +219,10 @@
     careCheck(g, c, st) {
       const R = (n) => g.rng.rnd(Math.max(1, n | 0));
       st.care = 4 + R(5);                                // 364977：care = 4 + rnd(5)
-      const grp = idiv(st.species | 0, 10);
+      // 365013-365033：`var_503(2) \ 10` —— HSP 的 `\` 是**取余**，
+      //   所以这里是「种类个位」（6 蔬菜 / 7 水果 / 8 草药 / 9 奇异 / 0 铭器 /
+      //   1 宝石 / 2 魔法木）。旧实现写成整除（恒为 3）→ 每种作物都按基础难度 10 判定。
+      const grp = (st.species | 0) % 10;
       let diff = 10;                                     // 365010 起：基础难度
       if (grp === 1) diff = 15;
       if (grp === 2) diff = 25;
@@ -229,10 +241,15 @@
     // ------------------------------------------------------------------
     // 每日成长（*label_3021，364958-364972）
     // ------------------------------------------------------------------
-    growTick(g, x, y) {
+    /**
+     * @param {boolean} [field] 显式的 `var_428`（刷新时口径是「畑 且 地图 103」；
+     *   播种/照料时只看图块）。省略时按图块判定。
+     */
+    growTick(g, x, y, field) {
       const f = this.plantAt(g, x, y);
       if (!f) return null;
-      const st = { id: f.id | 0, species: f.sub | 0, isField: this.isField(g, x, y), care: f.arg3 | 0 };
+      const isField = field === undefined ? this.isField(g, x, y) : !!field;
+      const st = { id: f.id | 0, species: f.sub | 0, isField, care: f.arg3 | 0 };
       if (st.id === ST.FERTILIZED) return { skipped: 'fertilized' };    // 364959-364961
       st.care -= 1;                                                     // 364962
       if (st.care % 50 === 0) {                                         // 364963 `var_503(3) \ 50 == 0`（`\` 为取余）
@@ -247,7 +264,86 @@
       return { id: st.id, care: st.care, withered: st.id === ST.WITHERED };
     },
 
-    /** 地图刷新：整张地图的植物按经过天数成长（249264-249294） */
+    /**
+     * 地图刷新时的作物更新 —— `*label_2467`（renew）的 249205-249294 段，
+     * 农田（`var_132(16) == 103`）专属行为有三处：
+     *   1. 只在 `now >= var_126(16)`（上次刷新 + 24 小时）时才跑；
+     *   2. 每株推进 `var_1823 = (now - 上次)/24 + 1` 步，**农田再 ×2**（249216）；
+     *   3. 刷新前先数一遍场上的害獣（物种 1133 +5 / 1134 +1 / 1136 +3，
+     *      跳过 cbit 985 与队伍槽 <16），每点吃掉一株作物（清特性 + snd 18）。
+     * 这些都只在**进入地图**时发生（源码在 `*label_2462` 的 map_init 之后
+     * `gosub *label_2467`），不是每天在后台长——所以离开农田期间作物不动，
+     * 回来一次按天数补上。
+     * @returns {{steps:number, grown:number, eaten:number, wait?:number}}
+     */
+    refreshOnEnter(g) {
+      if (!g || !g.map || !g.player) return { steps: 0, grown: 0, eaten: 0 };
+      const isFarm = this.mapType(g) === MAP_TYPE_FARM;
+      const W = g.map.width | 0, H = g.map.height | 0;
+      const plants = [];
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (this.plantAt(g, x, y)) plants.push([x, y]);
+        }
+      }
+      const now = this.absHour(g);
+      if (!g.farmMinor) g.farmMinor = {};
+      const key = 'map:' + (g.getV65(20) | 0);
+      const next = g.farmMinor[key] | 0;                       // var_126(16)
+      if (next && now < next) return { steps: 0, grown: 0, eaten: 0, wait: next - now };
+      // 249339 的 `var_126(16) = now + 24` 在刷新末尾**无条件**写，
+      //   即使场上没有作物也要记，否则「没作物时每次进出都算刷新」。
+      if (!plants.length) {
+        g.farmMinor[key] = now + 24;
+        return { steps: 0, grown: 0, eaten: 0 };
+      }
+      let steps = 1;                                           // 249209：首次进入按 1 步
+      if (next) steps = idiv(now - next, 24) + 1;               // 249212
+      if (next && isFarm) steps *= 2;                          // 249216
+
+      // 249241-249267：害獣啃食点数（只在农田累积）
+      let beasts = 0;
+      if (isFarm) {
+        const C = Elona.Status && Elona.Status.cbit;
+        for (const c of (g.charas || [])) {
+          if (!c || (c.get(0) | 0) !== 1) continue;
+          if (C && C(c, 985)) continue;
+          if ((c.index | 0) < 16) continue;
+          const sp = c.get(27) | 0;
+          if (sp === 1136) beasts += 3;
+          else if (sp === 1134) beasts += 1;
+          else if (sp === 1133) beasts += 5;
+        }
+      }
+
+      let grown = 0, eaten = 0;
+      const msgs = [];
+      for (const [x, y] of plants) {
+        if (beasts > 0) {                                     // 249268-249273
+          beasts--;
+          if (g.playSnd) { try { g.playSnd(18); } catch (e) { /* 无声卡 */ } }
+          Elona.MapFeat.clear(g, x, y);
+          eaten++;
+          msgs.push(`(${x},${y}) 的作物被野兽吃掉了。`);
+          continue;
+        }
+        for (let k = 0; k < steps; k++) {
+          const cur = this.plantAt(g, x, y);
+          if (!cur || (cur.id | 0) >= ST.RIPE) break;          // 249278-249280
+          const cell = g.map.cell(x, y);
+          const field = isFarm && !!cell && (g.map.attr(cell[0], 0) | 0) === 2;   // 249283-249287
+          const r = this.growTick(g, x, y, field);
+          if (r && !r.skipped) grown++;
+        }
+        const fin = this.plantAt(g, x, y);
+        if (fin && (fin.id | 0) === ST.WITHERED) msgs.push(`(${x},${y}) 的作物枯萎了。`);
+      }
+      g.farmMinor[key] = now + 24;                              // 249339：var_126(16) = now + 24
+      for (const m of msgs.slice(0, 4)) g.log(m);
+      return { steps, grown, eaten, messages: msgs };
+    },
+
+    /** 供测试/工具使用：直接推进 n 步（不经过刷新计时） */
     tickDay(g, days) {
       const n = Math.max(1, days | 0);
       const res = { grown: 0, withered: 0, messages: [] };
@@ -268,50 +364,64 @@
     },
 
     // ------------------------------------------------------------------
-    // 照料（364492-364490，5 种方式）
+    // 照料（效果 106，364336-364490）
     // ------------------------------------------------------------------
     /**
-     * @param {number} choice 1..5（松土/除草/剪叶/覆膜/摘芽）；>=6 时用魔力（txtsetplantr 分支）
+     * 作物管理套装（1174，效果 106）。
+     *   364342-364348  不是植物 → 「那必须在种下种子的地方使用。」
+     *   364350-364356  `var_503 != 248` → 「那是成长途中的作物才能使用。」（枯萎/种子期都不行）
+     *   364358-364364  `care <= 1` → 「看起来不需要再照料了。」（在扣 SP 之前）
+     *   364366-364372  SP < 0 → 「想稍微休息一下…」+ snd 27
+     *   364374-364378  天气：`var_65(17) < 3`（雨天）用 txtsetplantr 的 5 个选项，否则 txtsetplant
+     *   364396 `var_58(52) -= 10` + snd 55
+     *   364398-364470  5 种手法的消息（雨天/晴天两套文本）
+     *   364472-364487  care 上限 50 → 减半；`species <= 45` 时 `species += 手法*10` 并给 300 栽培经验
+     * @param {number} choice 1..5（对应菜单第几项）
+     * @param {boolean} [rain] 强制天气（测试用）；省略时读 `var_65(17) < 3`
      */
-    tend(g, x, y, choice) {
+    tend(g, x, y, choice, rain) {
       const p = g.player;
       const px = x === undefined ? p.x : x;
       const py = y === undefined ? p.y : y;
       const f = this.plantAt(g, px, py);
-      if (!f) { g.log(TEXT.noPlant); return { ok: false, reason: 'no-plant' }; }
+      if (!f) { g.log(TEXT.notPlantHere); return { ok: false, reason: 'no-plant' }; }
       const st = { id: f.id | 0, species: f.sub | 0, isField: this.isField(g, px, py), care: f.arg3 | 0 };
 
-      // 364505-364511：已成熟 → 拒绝
-      if (st.id === ST.RIPE) { g.log(TEXT.grownFull); return { ok: false, reason: 'ripe' }; }
-      // 364513-364521：枯萎 → 复活到「成长中」
-      if (st.id === ST.WITHERED) {
-        st.id = ST.GROWING;
-        this.careCheck(g, p, st);
-        Elona.MapFeat.write(g, px, py, st.id, TYPE_PLANT, st.species, st.care);
-        g.log(TEXT.revived);
-        return { ok: true, revived: true };
-      }
-      // 源码只排除「已成熟」（364505），247/248/253 都能照料
-      if (st.id !== ST.PLANTED && st.id !== ST.GROWING && st.id !== ST.FERTILIZED) {
-        g.log(TEXT.noPlant);
+      // 364350：只有「成长期（248）」能用作物管理
+      if ((st.id | 0) !== ST.GROWING) {
+        g.log(TEXT.tendGrowOnly);
         return { ok: false, reason: 'not-growing' };
       }
-      if ((p.get(52) | 0) < 0) { g.log('你太累了，动弹不得。'); return { ok: false, reason: 'tired' }; }
+      if ((st.care | 0) <= 1) { g.log(TEXT.noMore); return { ok: false, reason: 'care-low' }; }
+      if ((p.get(52) | 0) < 0) {
+        if (g.playSnd) { try { g.playSnd(27); } catch (e) { /* 无声卡 */ } }
+        g.log(TEXT.tendTired);
+        return { ok: false, reason: 'tired' };
+      }
 
       const ch = limit(choice | 0, 1, 5);
       if (Elona.Status && Elona.Status.dmgsp) Elona.Status.dmgsp(p, 10);   // 364396
-      g.log(ch <= 5 ? TEXT.tend[ch - 1] : TEXT.tendMagic);                 // 364398-364470
+      if (g.playSnd) { try { g.playSnd(55); } catch (e) { /* 无声卡 */ } }
+      const isRain = rain === undefined ? ((g.getV65(17) | 0) < 3) : !!rain;
+      const set = isRain ? TEXT.tendRain : TEXT.tendDry;
+      g.log(set[ch - 1]);                                                   // 364398-364470
 
       if ((st.care | 0) >= 50) st.care = 50;                              // 364472-364474
       st.care = idiv(st.care, 2);                                          // 364475
       if (st.care <= 1) { st.care = 1; g.log(TEXT.noMore); }               // 364476-364483
-      // 364484-364487：种类 < 45 时按照料方式升种 + 栽培经验
+      // 364484-364487：种类 < 45 时按照料方式升种 + 栽培经验（每株只第一次给经验）
       if ((st.species | 0) <= 45) {
         st.species = (st.species | 0) + ch * 10;
         if (Elona.Stats && Elona.Stats.skillExp) Elona.Stats.skillExp(p, SKILL, p, 300, 0, 0, g);
       }
       Elona.MapFeat.write(g, px, py, st.id, TYPE_PLANT, st.species, st.care);
-      return { ok: true, species: st.species, care: st.care };
+      return { ok: true, species: st.species, care: st.care, rain: isRain };
+    },
+
+    /** 作物管理菜单的 5 个选项（按天气切换文案，364374-364378 的 txtsetplant / txtsetplantr） */
+    tendOptions(g) {
+      const isRain = ((g && g.getV65 ? (g.getV65(17) | 0) : 0) < 3);
+      return (isRain ? TEXT.tendOptRain : TEXT.tendOptDry).slice();
     },
 
     // ------------------------------------------------------------------
@@ -321,12 +431,18 @@
       const p = g.player;
       const px = x === undefined ? p.x : x;
       const py = y === undefined ? p.y : y;
+      // 364296：源码判定的是**玩家脚下**那一格是不是畑（`var_58(1,0)`），不是目标格
+      if (!this.isField(g, p.x, p.y)) { g.log(TEXT.noFertilizeHere); return { ok: false, reason: 'not-field' }; }
       const f = this.plantAt(g, px, py);
-      if (!f) { g.log(TEXT.noPlant); return { ok: false, reason: 'no-plant' }; }
-      if (!this.isField(g, px, py)) { g.log('田以外不能施肥。'); return { ok: false, reason: 'not-field' }; }
-      if ((f.id | 0) !== ST.GROWING) { g.log(TEXT.noFertilize); return { ok: false, reason: 'not-growing' }; }
-      Elona.MapFeat.write(g, px, py, ST.FERTILIZED, TYPE_PLANT, f.sub | 0, f.arg3 | 0);   // 364324
-      g.log(TEXT.fertilized);
+      if (!f) { g.log(TEXT.notPlantHere); return { ok: false, reason: 'no-plant' }; }
+      // 364304：只有成长期（248）能施肥；349 的「已成熟」分支因前一条已排除而不可达
+      if ((f.id | 0) !== ST.GROWING) { g.log(TEXT.tendGrowOnly); return { ok: false, reason: 'not-growing' }; }
+      Elona.MapFeat.write(g, px, py, ST.FERTILIZED, TYPE_PLANT, f.sub | 0, f.arg3 | 0);   // 364331
+      g.log(TEXT.fertilized);                                                             // 364334
+      if (g.effects && typeof g.effects.push === 'function') {                             // 364335 animeload 8
+        const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        g.effects.push({ kind: 'anime', t: now, id: 8, x: px, y: py, dur: 50 * 12 });
+      }
       return { ok: true };
     },
 
@@ -386,33 +502,48 @@
      */
     compostTick(g) {
       if (!g || !g.map || this.mapType(g) !== MAP_TYPE_FARM) return { converted: 0 };
+      // 249021-249037 的 12 个可堆肥物品 id（与源码逐项一致）
       const TRASH = [43, 45, 51, 52, 220, 221, 222, 301, 330, 575, 704, 1115];
       const list = g.groundItems || [];
-      for (let i = 0; i < list.length; i++) {
-        const it = list[i];
-        if (!it || (it.f[0] | 0) <= 0) continue;
-        const x = it.f[5] | 0, y = it.f[6] | 0;
-        const cell = g.map.cell(x, y);
-        if (!cell) continue;
-        if ((g.map.attr(cell[0], 0) | 0) !== 11) continue;                 // 不是堆肥箱
-        const ok = (it.f[24] | 0) === 35 || TRASH.indexOf(it.id | 0) >= 0;
-        if (!ok) continue;
-        it.f[0] = (it.f[0] | 0) - 1;                                        // 249032
-        let fert = null;
-        try { fert = Elona.ItemDB.createItem(FERTILIZER, 1); } catch (_) { fert = null; }
-        if (fert) {
-          fert.f[5] = x; fert.f[6] = y;
-          list.push(fert);                                                  // 249034
+      const W = g.map.width | 0, H = g.map.height | 0;
+      let converted = 0;
+      const done = new Set();
+      // 源码按格子双层循环（`repeat var_126(1) / repeat var_126(0)`），
+      //   每个堆肥箱格各自 `break` 一次 —— 即「每个箱子每次刷新转化一个」。
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const cell = g.map.cell(x, y);
+          if (!cell) continue;
+          if ((g.map.attr(cell[0], 0) | 0) !== 11) continue;                 // 不是堆肥箱
+          const key = y * 1000 + x;
+          if (done.has(key)) continue;
+          for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            if (!it || (it.f[0] | 0) <= 0) continue;
+            if ((it.f[5] | 0) !== x || (it.f[6] | 0) !== y) continue;
+            const ok = (it.f[24] | 0) === 35 || TRASH.indexOf(it.id | 0) >= 0;
+            if (!ok) continue;
+            it.f[0] = (it.f[0] | 0) - 1;                                     // 249032
+            let fert = null;
+            try { fert = Elona.ItemDB.createItem(FERTILIZER, 1); } catch (_) { fert = null; }
+            if (fert) {
+              fert.f[5] = x; fert.f[6] = y;
+              if (g.pushGroundItem) g.pushGroundItem(fert);
+              else list.push(fert);                                          // 249034
+            }
+            if ((it.f[0] | 0) <= 0) {
+              const k = list.indexOf(it);
+              if (k >= 0) list.splice(k, 1);
+            }
+            if (g.refreshGroundCell) g.refreshGroundCell(x, y);
+            g.log('堆肥箱里积起了肥料。');
+            converted++;
+            done.add(key);
+            break;                                                           // 每个箱子只转化一个
+          }
         }
-        if (it.f[0] <= 0) {
-          const k = list.indexOf(it);
-          if (k >= 0) list.splice(k, 1);
-        }
-        if (g.refreshGroundCell) g.refreshGroundCell(x, y);
-        g.log(`堆肥箱里积起了肥料。`);
-        return { converted: 1, x, y };                                      // 只转化一个
       }
-      return { converted: 0 };
+      return { converted };
     },
 
     // ------------------------------------------------------------------
@@ -479,6 +610,7 @@
         if (seed) {
           seed.f[5] = last.x | 0;
           seed.f[6] = last.y | 0;
+          seed.f[17] = -1;                       // 610946 `var_99(17, var_579) = -1`（诅咒的铭器之种）
           if (g.groundItems) g.groundItems.push(seed);
           if (g.map && g.map.cell) {
             const cell = g.map.cell(seed.f[5], seed.f[6]);
@@ -550,7 +682,7 @@
 
       const R = (n) => g.rng.rnd(Math.max(1, n | 0));
       const species = f.sub | 0;
-      const grp = idiv(species, 10);
+      const grp = species % 10;                          // `var_503(2) \ 10` = 取余
       const field = this.isField(g, px, py);
 
       // 【注记】365009-365046 的难度判定属于**再生**（*label_3023），
@@ -601,7 +733,9 @@
       //   管理过（种类 > 45）→ +3；栽培等级 → +0..7；施过有机肥料（253）→ +5（合计上限 +15）
       let value = 0;
       if (it) {
-        if (quality) it.genFix = quality;
+        // 365175-365186 等：名器组（`sub % 10 == 0`）的产物 `var_641 = 4`（奇迹品质）。
+        //   品质写在 f[4]，`genFix` 只是给后续 `ItemDB.create` 的提示，不能替代实物字段。
+        if (quality) { it.f[4] = quality | 0; it.genFix = quality; }
         if ((species | 0) > 45) value += 3;
         value += limit(R(idiv(skill + 1, 20) + 2), 0, 7);
         if ((f.id | 0) === ST.FERTILIZED) value += 5;
@@ -619,6 +753,8 @@
 
       // 365009-365078：再生判定（*label_3023）—— 成功则原地重新种下新芽
       const rg = this.regrowCheck(g, px, py, { species, field });
+      // 365185 / 605105-605124：名器组收获写 `var_1231 = (地图 != 35)` → 回合末自动保存。
+      if (grp === 0 && (g.getV65(20) | 0) !== 35) g.autoSavePending = true;
       return { ok: true, items, value, regrown: !!rg.regrown, productId: prodId, category };
     },
 
@@ -691,7 +827,7 @@
       const R = (n) => g.rng.rnd(Math.max(1, n | 0));
       const p = g.player;
       const species = st.species | 0;
-      const grp = idiv(species, 10);
+      const grp = species % 10;                          // `var_503(2) \ 10` = 取余
       const field = st.field === undefined ? this.isField(g, x, y) : !!st.field;
       let diff = 15;                                     // 365010-365022
       if (grp === 1) diff = 25;

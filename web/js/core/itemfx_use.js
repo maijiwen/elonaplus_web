@@ -2000,13 +2000,20 @@
         g.log('埃赫卡特尔「叫我了？叫我了？」');
         break;
       case 50: {
+        // 358882-358916：`var_65(642)++`；恒掉 420；
+        //   计数 ÷3 整除 → 419（药草之种），否则 418（水果之种）；
+        //   计数 ÷5 整除 → 421（铭器之种），否则 417（蔬菜之种）。
+        //   之前把「否则」写成了「同时」，一次会多掉两颗种子。
+        if (g.txtef) g.txtef(5);                             // 358861 txtef 5
         g.log('库米罗妮「种…出来了…」');
         const n = (g.getV65(642) | 0) + 1;
         if (g.setV65) g.setV65(642, n);
+        if (g.playSnd) g.playSnd(68);                        // 358863 snd 68
         spawnAt(g, 420, p.x, p.y);
-        if (n % 3 === 0) { spawnAt(g, 419, p.x, p.y); spawnAt(g, 418, p.x, p.y); }
-        if (n % 5 === 0) { spawnAt(g, 421, p.x, p.y); spawnAt(g, 417, p.x, p.y); }
-        g.log('石像的裙子里滚出了什么东西。');
+        spawnAt(g, n % 3 === 0 ? 419 : 418, p.x, p.y);
+        spawnAt(g, n % 5 === 0 ? 421 : 417, p.x, p.y);
+        if (g.txtef) g.txtef(9);                             // 358913 txtef 9
+        g.log('像的裙子里滚出了什么东西。');
         break;
       }
       case 51:
@@ -2742,14 +2749,18 @@
 
   /** 106 栽培管理（364336-364491）：接 Farm.tend 的 5 种照料 */
   function eff106(g, st) {
-    return gaChoice(st, '要怎么照料作物？',
-      ['放防虫剂', '修补伤口', '立支柱', '松土', '培土'], 'main');
+    // 364374-364378：`var_65(17) < 3` → txtsetplantr，否则 txtsetplant。两套只是文案不同。
+    const F = Elona.Farm;
+    const opts = (F && F.tendOptions) ? F.tendOptions(g)
+      : ['放防虫剂', '修补伤口', '立支柱', '松土', '培土'];
+    return gaChoice(st, '要怎么照料作物？', opts, 'main');
   }
   function eff106res(g, st, v) {
     const ch = (v | 0) + 1;
     if (ch < 1 || ch > 5) { g.log('还是算了。'); return { end: 'none' }; }
     const p = g.player;
-    if (G(p, 52) < 0) { g.log('想稍微休息一下…'); return { end: 'turnWeight', tended: false }; }
+    // 364342-364372 的四个前置门槛都在 Farm.tend 里（含扣 SP 之前的 care<=1 判定），
+    //   这里不再重复，避免「先扣 SP 再报错」。
     const F = Elona.Farm;
     if (!F || !F.tend) { g.log('这里没有可以照料的作物。'); return { end: 'turnWeight', tended: false }; }
     const r = F.tend(g, p.x, p.y, ch);
