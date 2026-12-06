@@ -1407,10 +1407,16 @@
 
   /** 31 库米罗妮宝玉（364492-364534）—— 本体在 core/farm.js 的 reviveOrGrow */
   function eff31(g, st) {
+    // 364493-364494：`var_451 = var_58(1, var_243)` / `var_1166 = var_58(2, var_243)`
+    //   —— 作物格取「目标所在格」。默认目标是自己（noTarget），所以通常就是脚下；
+    //   若 UI 传了邻格目标，就按目标格结算（与原版选邻格的箭头一致）。
+    const t = st.target;
+    const px = (t && t.x !== undefined) ? (t.x | 0) : undefined;
+    const py = (t && t.y !== undefined) ? (t.y | 0) : undefined;
     if (Elona.Farm && Elona.Farm.reviveOrGrow) {
-      Elona.Farm.reviveOrGrow(g, undefined, undefined, st.it);
+      Elona.Farm.reviveOrGrow(g, px, py, st.it);
     } else {
-      g.log('脚下没有作物。');
+      g.log('那必须在种下种子的地方使用。');
     }
     // 源码三条出口都 `goto *label_3017`（消耗回合、不消耗物品）
     return { end: 'turnWeight' };

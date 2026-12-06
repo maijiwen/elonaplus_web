@@ -409,7 +409,7 @@
       case TYPE.SPRING: return '泉水。';
       case TYPE.REMAINS: return '残骸。';
       case TYPE.PLANT: return '生长着各种植物。';
-      case TYPE.SEED: return '种着种子。';
+      case TYPE.SEED: return (Elona.Farm && Elona.Farm.describePlant) ? Elona.Farm.describePlant(f) : '种着种子。';
       case TYPE.BUILDING: return '建筑物。';
       default: return null;
     }

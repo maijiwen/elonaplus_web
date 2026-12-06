@@ -306,6 +306,7 @@
         case T.SPRING: return '泉';
         case T.REMAINS: return '遗迹';
         case T.PLANT: return '植物';
+        case T.SEED: return (Elona.Farm && Elona.Farm.describePlant) ? Elona.Farm.describePlant(f) : '种着种子。';
         case T.MEDAL: return '小徽章';
         default: return '';
       }
@@ -1068,6 +1069,12 @@
       if (hasBedding) hours = 8;
       if (g.advanceHours) g.advanceHours(hours);
       else for (let i = 0; i < hours; i++) if (g.advanceClock) g.advanceClock();
+      // 312238-312242：醒了 —— `var_65(250+56) = 0`（不再处于睡梦中），
+      //   `var_65(250+376) = 当前绝对小时`（睡眠解锁时刻）。`ibit(7)` 物品的
+      //   `f[33]`（必须先睡一觉）就是拿它比较的（348781），所以「睡前用过的」
+      //   物品在这里解锁。
+      if ((g.getV65(306) | 0) === 100) g.setV65(306, 0);
+      if (g.nowHours && g.setV65) g.setV65(626, g.nowHours() | 0);
       if (p) { p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0); }
       // 311947-311949：醒来后的饱腹 / 水分消耗
       if (p) {
@@ -1144,6 +1151,9 @@
         return { ok: false, reason: 'busy' };
       }
       g.log('你钻进了被窝，沉沉地睡去。');
+      // 248082：进入睡梦时 `var_65(250+56) = 100`，醒来由 312240 清 0。
+      //   `ibit(7)` 物品在睡梦中使用会把冷却强制推满（348767-348774）。
+      g.setV65(306, 100);
       return this.finishSleep(g, idx);
     },
 

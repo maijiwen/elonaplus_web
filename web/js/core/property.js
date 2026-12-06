@@ -437,6 +437,20 @@
       kept.push(it.toJSON());
     }
     site.stock = kept;
+    // 保存地图特性格（cell[6]，含农田种下的作物、门、家具等）
+    if (g.map && Array.isArray(g.map.cells)) {
+      const feats = [];
+      const H = g.map.height | 0, W = g.map.width | 0;
+      for (let y = 0; y < H; y++) {
+        const row = g.map.cells[y];
+        if (!row) continue;
+        for (let x = 0; x < W; x++) {
+          const c = row[x];
+          if (c && (c[6] | 0) !== 0) feats.push([x, y, c[6] | 0]);
+        }
+      }
+      site.feats = feats;
+    }
     return kept.length;
   }
 
@@ -446,6 +460,23 @@
    */
   function enterStock(g, site) {
     if (!site) return { ok: false, reason: 'not-estate', capacity: 0, items: 0, restored: false };
+    // 若有持久化的地图特性（cell[6]，含农田作物），先还原
+    if (Array.isArray(site.feats) && g && g.map && Array.isArray(g.map.cells)) {
+      const H = g.map.height | 0, W = g.map.width | 0;
+      for (let y = 0; y < H; y++) {
+        const row = g.map.cells[y];
+        if (!row) continue;
+        for (let x = 0; x < W; x++) {
+          if (row[x]) row[x][6] = 0;
+        }
+      }
+      for (const f of site.feats) {
+        if (!f) continue;
+        const x = f[0] | 0, y = f[1] | 0, v = f[2] | 0;
+        const c = g.map.cell ? g.map.cell(x, y) : null;
+        if (c) c[6] = v;
+      }
+    }
     if (Array.isArray(site.stock) && Elona.Item && Elona.Item.fromJSON) {
       g.groundItems = site.stock.map((o) => Elona.Item.fromJSON(o)).filter(Boolean);
       if (g.refreshGroundCell) {

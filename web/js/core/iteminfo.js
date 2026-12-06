@@ -309,6 +309,20 @@
       }
       if (ibit(it, 16)) out.lines.push({ icon: 7, text: '它只能在展示厅里使用' });
       if (ibit(it, 17)) out.lines.push({ icon: 7, text: '它是充满心意的手工制品' });
+      // 31254-31260：`ibit(7)` 物品在名字后追加「(Next: Nh.)」/「(Need Sleep)」。
+      //   网页版放在知识窗里更清晰（列表名会被商店/掉落消息复用，不宜污染）。
+      if (ibit(it, 7) && g && g.nowHours) {
+        const now = g.nowHours() | 0;
+        const until = it.f[9] | 0;
+        const sleepAt = it.f[33] | 0;
+        const sleepMark = (g.getV65 ? (g.getV65(626) | 0) : 0);
+        if (until > now) {
+          out.lines.push({ icon: 7, text: `下次可以使用是在 ${g.dateText ? g.dateText(until) : (until - now) + ' 小时后'}（还剩 ${until - now} 小时）` });
+        }
+        if (sleepAt > 1 && sleepAt >= sleepMark) {
+          out.lines.push({ icon: 7, text: '那件物品要睡醒之后才能使用' });
+        }
+      }
 
       const dx = it.f[10] | 0, dy = it.f[11] | 0;
       if (dx) {

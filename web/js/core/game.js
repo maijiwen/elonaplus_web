@@ -552,6 +552,62 @@
       return `${this.getV65(13) | 0}:${String(this.getV65(14) | 0).padStart(2, '0')}`;
     }
 
+    /**
+     * 绝对小时 → 源码 `cnvdate(h, 1)` 的中文写法（8664-8696 的口径：
+     *   `\` 取余、`/` 整除，且 0 月/0 日分别折算成 12 月 / 30 日）。
+     * 物品冷却提示「そのアイテムが次に使用できるのは〜だ。」用得到。
+     */
+    dateText(hours) {
+      let T = hours | 0;
+      const hour = ((T % 24) + 24) % 24;
+      let day = Math.floor(T / 24) % 30;
+      if (day === 0) { day = 30; T -= 24 * 30; }
+      let month = Math.floor(Math.floor(T / 24) / 30) % 12;
+      if (month === 0) { month = 12; T -= 24 * 30 * 12; }
+      const year = Math.floor(Math.floor(Math.floor(T / 24) / 30) / 12);
+      return `${year}年${month}月${day}日${hour}时`;
+    }
+
+    /**
+     * 348766-348798 → 349962 之前的 `ibit(7)` 冷却闸门。
+     * 返回 null = 放行；返回 {ok:false,...} = 本次使用被拒绝。
+     *
+     * 与源码同序：先（睡眠中则）重置 → 判「还没到时间」→ 判「必须先睡一觉」
+     * → `item_separate` 拆堆 → 写入本次的 `f[9]`（`f[27] >= 24` 时同时写 `f[33]`）。
+     * 冷却在**效果结算之前**写入，所以「脚下没有作物」这类失败也会上冷却（与源码一致）。
+     */
+    itemCooldownGate(idx, it, opts) {
+      const now = this.nowHours();
+      const dur = it.f[27] | 0;
+      // 31248-31260 的睡眠重置：`var_65(250+56) == 100` 表示睡梦中
+      if ((this.getV65(306) | 0) === 100) {
+        it.f[9] = now + dur;
+        if (dur >= 24) it.f[33] = now;
+      }
+      if (now < (it.f[9] | 0)) {
+        this.log(`那件物品下次可以使用是在${this.dateText(it.f[9] | 0)}。`);
+        return {
+          ok: false, effect: 0, reason: 'cooldown',
+          until: it.f[9] | 0, hoursLeft: (it.f[9] | 0) - now,
+        };
+      }
+      // 348781-348787：`var_99(33) > 1 && var_99(33) >= var_65(250+376)` → 睡醒后才能用
+      //   （626 在起床时被推到当前时刻，于是「在睡前用过」的物品会一直卡到下一次睡眠）
+      if ((it.f[33] | 0) > 1 && (it.f[33] | 0) >= (this.getV65(626) | 0)) {
+        this.log('那件物品要睡醒之后才能使用。');
+        return { ok: false, effect: 0, reason: 'need-sleep', until: it.f[33] | 0 };
+      }
+      // 348786 `item_separate`：堆叠物品先拆出 1 个，冷却写在拆出的那一件上
+      if ((it.f[0] | 0) > 1 && !(opts && opts.onGround)
+        && Elona.ItemDB.separate && this.player) {
+        const ni = Elona.ItemDB.separate(this.player, idx);
+        if (ni >= 0 && this.player.inv[ni]) it = this.player.inv[ni];
+      }
+      it.f[9] = now + dur;
+      if (dur >= 24) it.f[33] = now;
+      return null;
+    }
+
     // ---------- 消息 ----------
     log(text) {
       // 0-Z32：严格按源码 8100 的 txt_conv —— 每条玩家回合的第一条消息前
@@ -2091,10 +2147,16 @@
           this.enterWorldMap();
           return true;
         }
-        // 0-FZ / 343336-343419：自宅（var_65(20)==7，含初始洞窟）也是「var_65(22)==1 的
-        //   非野外地图」，原版同样弹「离开「<地图名>」？」→ 回世界地图。
-        //   二层以上（var_65(22)>1）不触发，要走楼梯。
+        // 0-FZ / 343336-343419：自宅（var_65(20)==7，含初始洞窟）与玩家自建地产
+        //   （农田/牧场/店/博物馆/仓库/收容所等）同样是「var_65(22)==1 的非野外地图」，
+        //   走到地图边缘继续前进 → 回到世界地图（对应原版离开地图）。
         if (Elona.Home && Elona.Home.inHome(this) && (this.getV65(22) | 0) <= 1) {
+          this.endTurn();
+          this.enterWorldMap();
+          return true;
+        }
+        if (Elona.Property && Elona.Property.currentSite && Elona.Property.currentSite(this)
+            && (this.getV65(22) | 0) <= 1) {
           this.endTurn();
           this.enterWorldMap();
           return true;
@@ -2291,20 +2353,32 @@
         if ((it.f[5] | 0) !== (p.x | 0) || (it.f[6] | 0) !== (p.y | 0)) continue;
         items.push(it);
       }
-      if (!items.length) return null;
-      const nm = (it) => (Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id));
-      let text;
-      if ((p.get(253) | 0) !== 0) {
-        // 343835-343837：失明时只能说「地面に何かがあるようだ」
-        text = '地面上好像有什么东西。';
-      } else if (items.length > 3) {
-        // 283003-283005「ここには N 種類のアイテムがある。」
-        text = `这里有 ${items.length} 种物品。`;
-      } else {
-        // 282101-282105「〈name〉が落ちている / がある。」
-        text = `${items.slice(0, 3).map(nm).join('、')}在这里。`;
+      let text = null;
+      if (items.length) {
+        const nm = (it) => (Elona.ItemDB ? Elona.ItemDB.name(it) : ('item ' + it.id));
+        if ((p.get(253) | 0) !== 0) {
+          // 343835-343837：失明时只能说「地面に何かがあるようだ」
+          text = '地面上好像有什么东西。';
+        } else if (items.length > 3) {
+          // 283003-283005「ここには N 種類のアイテムがある。」
+          text = `这里有 ${items.length} 种物品。`;
+        } else {
+          // 282101-282105「〈name〉が落ちている / がある。」
+          text = `${items.slice(0, 3).map(nm).join('、')}在这里。`;
+        }
+        this.log(text);
       }
-      this.log(text);
+      // 344180-344235（*label_2992）：脚下若有栽培作物（type 29），播报当前阶段描述
+      if (Elona.MapFeat && Elona.Farm && Elona.Farm.describePlant) {
+        const f = Elona.MapFeat.read(this, p.x | 0, p.y | 0);
+        if (f && (f.type | 0) === Elona.Farm.TYPE_PLANT) {
+          const ptext = Elona.Farm.describePlant(f);
+          if (ptext) {
+            this.log(ptext);
+            if (!text) text = ptext;
+          }
+        }
+      }
       return text;
     }
 
@@ -4448,11 +4522,19 @@
       const town = Elona.Towns && this.map ? Elona.Towns.byName(this.map.name) : null;
       // 0-FS：自宅也能出门（原版从家里上楼 = var_126(6)==5 → var_65(20)=var_65(850)）
       const home = (Elona.Home && Elona.Home.inHome(this)) ? Elona.Home.site(this) : null;
-      if (!town && !home) return false;
+      // 玩家自建地产（农田/牧场/店/博物馆/仓库/收容所等）也可从边缘回到世界地图
+      const propSite = (!town && !home && Elona.Property && Elona.Property.currentSite)
+        ? Elona.Property.currentSite(this) : null;
+      if (!town && !home && !propSite) return false;
+      if (propSite && Elona.Property && Elona.Property.stashStock) {
+        Elona.Property.stashStock(this);
+      }
       this.stashPersistMapLive();
       this.cleanupMapTempCharas();
       // A49：世界地图按 var_65(850) 切换（4 北ティリス / 44 南 / 70 ロスト / 91 エーテル）
-      const wid = (home ? (home.world | 0) : 0) || (this.getV65(850) | 0) || 4;
+      const wid = (home ? (home.world | 0) : 0)
+        || (propSite ? (propSite.world | 0) : 0)
+        || (this.getV65(850) | 0) || 4;
       if (Elona.WorldMap) await Elona.WorldMap.load(wid);
       // 0-FA：*label_2469 / *label_2470 —— 进入大地图时补足 / 刷新随机地城入口
       if (Elona.Sites) {
@@ -4475,6 +4557,16 @@
         this.setV65(5, this.worldMap.x);       // 602322-602323：var_65(5)/(6) = 世界地图坐标
         this.setV65(6, this.worldMap.y);
         this.log('你走出了家门，来到了世界地图。');
+        return true;
+      }
+      if (propSite) {
+        this.setV65(850, (propSite.world | 0) || 4);
+        this.worldMap = { x: propSite.x | 0, y: propSite.y | 0 };
+        this.setV65(5, this.worldMap.x);
+        this.setV65(6, this.worldMap.y);
+        this.pendingSite = 0;
+        const sname = propSite.name || '建筑';
+        this.log(`你离开了${sname}，来到了世界地图。`);
         return true;
       }
       this.worldMap = { x: town.wx, y: town.wy };
@@ -5593,9 +5685,9 @@
       this.restoreParty();            // 0-DG：同伴随行
       // 245601-245609：道场（地图 67）生成师范；寄放者显隐已由 restoreParty 处理
       if (!restoredPersist && Elona.School) Elona.School.onMapEnter(this);
-      this.onEnterFarmMap();           // 0-FE：农田刷新（堆肥箱 / 野兽灾害）
-      this.checkStoryEvents();         // 0-DG：进图剧情
       // 0-DB：建筑内部布置（家具 / 容量）与访客生成（238053-238145 / 236834-236875）
+      //   注意：必须在 onEnterFarmMap() 之前还原 site.stock / site.feats，
+      //   否则堆肥箱里的物品和农田里的作物还没还原，compostTick / 成长刷新都看不到。
       if (site.player && Elona.Property) {
         // 0-EA：店内货物/金库的钱要留在原地（首次进图才摆家具）
         const init = Elona.Property.enterStock(this, site);
@@ -5614,6 +5706,8 @@
           if (total > 0) this.log(`${siteLabel} 里有 ${total} 位客人。`);
         }
       }
+      this.onEnterFarmMap();           // 0-FE：农田刷新（堆肥箱 / 野兽灾害）
+      this.checkStoryEvents();         // 0-DG：进图剧情
       this.log(`你进入了${siteLabel}。`);
       if (this.onMapChange) this.onMapChange(this.map);
       return true;
@@ -5844,6 +5938,21 @@
       if (Elona.ItemDB && (Elona.ItemDB.ref(it.id, 5) | 0) === 52000
         && (it.id | 0) !== 1120 && (it.id | 0) !== 587) {
         return this.pourOnSelf(idx);
+      }
+      // 348766-348798：`ibit(7)` 物品的**通用冷却**（宝玉 / 神像 / 各种一次性神器）。
+      //   源码在效果本体（`var_1302` 分派）之前无条件执行，所以「用失败」也照样进入冷却。
+      //   三个字段的分工：
+      //     f[9]  下次可以使用的**绝对时刻**（小时）
+      //     f[27] 冷却**时长**（创建时写死，如 682 的 72 小时 / 686 的 720 小时）
+      //     f[33] 「必须先睡一觉」的判定时刻（冷却 ≥ 24 小时才写）
+      //   睡眠中（`var_65(250+56) == 100`）会强制把冷却推到满，于是睡醒即解锁
+      //   （312240-312242：起床时清 306、把 626 推到当前时刻）。
+      //   排除 1097：源码里存款箱走 `var_486 = 24` 的窗口，根本不进 `*label_3016`，
+      //   若在这里上冷却，银行会被 2400 小时的冷却锁死。
+      if (Elona.ItemDB && Elona.ItemDB.ibit && Elona.ItemDB.ibit(7, it)
+        && (it.id | 0) !== 1097) {
+        const cg = this.itemCooldownGate(idx, it, opts);
+        if (cg) return cg;
       }
       // 物品使用效果（*label_3016，349962-364788）：按 var_99(19) 分派。
       // 目前覆盖「坐具」(44)、「人偶/小魔像」(61)、「书架」(74)、「烟」(90)、「调味料」(93)；

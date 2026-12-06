@@ -54,8 +54,10 @@
     occupied: '这里已经有什么东西了。',     // 364922-364928
     planted: '你种下了',                   // 364945
     noPlant: '这里没有作物。',              // 364501
+    notPlantHere: '那必须在种下种子的地方使用。',   // 364497（`var_503(1) != 29`）
     grownFull: '这个作物已经完全长成了。',   // 364509
     revived: '枯萎的植物恢复了生机。',       // 364519
+    grew: '植物成长了。',                   // 364527
     tend: ['你松了松土。', '你拔掉了杂草。', '你剪掉了多余的叶子。', '你盖上薄膜保温。', '你摘掉了侧芽。'],  // 364424-364461
     tendMagic: '你注入了魔力。',
     noMore: '看起来不需要再照料了。',        // 364481
@@ -130,6 +132,29 @@
       if (id === ST.WITHERED) return '已枯萎';
       if (id === ST.FERTILIZED) return '已成熟（施过肥）';
       return '未知';
+    },
+
+    /**
+     * 作物阶段描述 —— 源码 `*label_2992`（344180-344235）。
+     * 按 `var_503(2) \ 10`（即 `sub % 10`，种类个位）区分 7 类，
+     * 再按 `var_503`（247..253）输出对应的阶段句子。
+     * @param {{id:number, sub:number}} f
+     * @returns {string}
+     */
+    describePlant(f) {
+      if (!f) return '';
+      const MOD_NAMES = {
+        6: '蔬菜', 7: '水果', 8: '草药', 9: '奇异植物',
+        0: '神器', 1: '宝石', 2: '魔法之木',
+      };
+      const sub = (f.sub | 0);
+      const kind = MOD_NAMES[sub % 10] || '植物';
+      const id = f.id | 0;
+      if (id === ST.PLANTED) return `种着${kind}的种子。`;
+      if (id === ST.GROWING) return `${kind}正在成长。`;
+      if (id === ST.RIPE || id === ST.FERTILIZED) return `${kind}结出了果实。`;
+      if (id === ST.WITHERED) return `${kind}已经枯萎了…`;
+      return `种着${kind}。`;
     },
 
     // ------------------------------------------------------------------
@@ -310,10 +335,13 @@
     // ------------------------------------------------------------------
     /**
      * 站在作物上使用「クミロミの活性化の宝玉」（682，效果 31）：
+     *   没有植物（`var_503(1) != 29`）→ 拒绝（364495-364503）
      *   成熟（249 / 253）→ 拒绝（364505-364511）
      *   枯萎（250）→ 复苏到成长期 248（364513-364521）
      *   其余 → 成长一级（247→248→249，364523）
-     * 使用后 72 小时内不能再用的冷却写在宝玉的 `f[27]`（小时时间戳）。
+     * 冷却不在这里处理：`ibit(7)` 的通用冷却闸门在 `Game.itemCooldownGate`
+     *   （348766-348798，`f[9]` 绝对时刻 / `f[27]` 时长 / `f[33]` 睡眠前置），
+     *   且源码把它排在效果本体**之前**，所以用失败也会上冷却。
      * @returns {{ok:boolean, id?:number, reason?:string}}
      */
     reviveOrGrow(g, x, y, item) {
@@ -321,31 +349,28 @@
       const px = x === undefined ? p.x : x;
       const py = y === undefined ? p.y : y;
       const f = this.plantAt(g, px, py);
-      if (!f) { g.log('脚下没有作物。'); return { ok: false, reason: 'no-plant' }; }
+      if (!f) { g.log(TEXT.notPlantHere); return { ok: false, reason: 'no-plant' }; }
       const id = f.id | 0;
       if (id === ST.RIPE || id === ST.FERTILIZED) {
-        g.log('这个作物已经完全长成了。');           // 364509
+        g.log(TEXT.grownFull);                        // 364509
         return { ok: false, reason: 'ripe' };
-      }
-      const now = g.nowHours ? (g.nowHours() | 0) : 0;
-      if (item) {
-        const until = item.f[27] | 0;
-        if (until > now) {
-          g.log(`宝玉还需要 ${until - now} 小时才能再次使用。`);
-          return { ok: false, reason: 'cooldown' };
-        }
-        item.f[27] = now + 72;
       }
       const st = { id, species: f.sub | 0, isField: this.isField(g, px, py), care: f.arg3 | 0 };
       if (id === ST.WITHERED) {                       // 364513-364519
         st.id = ST.GROWING;
         this.careCheck(g, p, st);
-        g.log('枯萎的植物恢复了生机。');
+        g.log(TEXT.revived);
       } else {
         st.id = id + 1;                               // 364523-364527
-        g.log('植物成长了。');
+        g.log(TEXT.grew);
       }
       Elona.MapFeat.write(g, px, py, st.id, TYPE_PLANT, st.species, st.care);
+      // 364529 `animeload 8, 0` —— 在玩家所在格播第 8 号动画
+      if (g.effects && typeof g.effects.push === 'function') {
+        const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        g.effects.push({ kind: 'anime', t: now, id: 8, x: px, y: py, dur: 50 * 12 });
+      }
+      void item;
       return { ok: true, id: st.id };
     },
 
