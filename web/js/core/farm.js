@@ -700,6 +700,7 @@
       let prodId = 0;
       let category = 0;
       let quality = 0;
+      let rareHit = false;
       if (gd) {
         // 覆盖表：`var_503(2) == X + 组基` → X = 种类 - 组基（作物管理的 5 种手法 = +10..+50）
         const over = Object.assign({}, gd.over || {}, (sd && sd.over) || {});
@@ -709,7 +710,7 @@
           const list = tbl.lists[sd.list];
           prodId = list[R(list.length)];
         }
-        if (sd && sd.rare && R(sd.rare.chance) === 0) prodId = sd.rare.id;
+        if (sd && sd.rare && R(sd.rare.chance) === 0) { prodId = sd.rare.id; rareHit = true; }
         if (sd && sd.category) category = sd.category;
         if (gd.category) category = gd.category;
         if (gd.quality) quality = gd.quality;
@@ -731,14 +732,21 @@
 
       // 365498-365510：**作物加值**（写 f[20]，不是数量）
       //   管理过（种类 > 45）→ +3；栽培等级 → +0..7；施过有机肥料（253）→ +5（合计上限 +15）
+      // 365498 `if (var_2601 != 0)`：只有 蔬菜(6)/水果(7)/迷物(9) 的**普通产物**才有加值；
+      //   迷物的第 5 手法（随机食物）与稀有产物（以太抗体药 559）在源码里把 var_2601 归 0。
+      const noValue = (grp !== 6 && grp !== 7 && grp !== 9)
+        || (grp === 9 && (species - base) === 50) || rareHit;
       let value = 0;
       if (it) {
         // 365175-365186 等：名器组（`sub % 10 == 0`）的产物 `var_641 = 4`（奇迹品质）。
         //   品质写在 f[4]，`genFix` 只是给后续 `ItemDB.create` 的提示，不能替代实物字段。
         if (quality) { it.f[4] = quality | 0; it.genFix = quality; }
-        if ((species | 0) > 45) value += 3;
-        value += limit(R(idiv(skill + 1, 20) + 2), 0, 7);
-        if ((f.id | 0) === ST.FERTILIZED) value += 5;
+        if (noValue) value = 0;
+        else {
+          if ((species | 0) > 45) value += 3;
+          value += limit(R(idiv(skill + 1, 20) + 2), 0, 7);
+          if ((f.id | 0) === ST.FERTILIZED) value += 5;
+        }
         it.f[20] = (it.f[20] | 0) + value;
         if (Elona.ItemDB && Elona.ItemDB.stack) {
           p.inv.push(it);
