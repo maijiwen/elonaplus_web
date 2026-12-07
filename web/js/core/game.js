@@ -1260,7 +1260,7 @@
       if (id === 10) {
         if ((this.getV65(691) | 0) === 11) list.push([1145, 19, 13, { role: 3 }]);
         drops.push([24, 17, 7, { 25: 24 }]);
-        for (let i = 0; i < 3; i++) monsters.push([10, 2]);
+        for (let i = 0; i < 3; i++) monsters.push(0);
       }
       // 238216-238262：众神休战地 20（shrine_1）—— 祈祷次数达标后出现的 1056 与神像 1249，
       //   8 座祭坛 171（var_99(25)=神格 1..8、var_99(21)=1），var_126(10)=10 → 5 只随机怪物。
@@ -1274,7 +1274,7 @@
           [20, 8, 3], [23, 8, 7], [20, 13, 6], [23, 13, 8],
         ];
         for (const [ax, ay, godId] of altars) drops.push([171, ax, ay, { 25: godId, 21: 1 }]);
-        for (let i = 0; i < 5; i++) monsters.push([10, 2]);
+        for (let i = 0; i < 5; i++) monsters.push(0);
       }
       // 238817-238841：三座混沌之城 22（兽）/ 23（机甲）/ 24（奇形）共用 god，
       //   各在图心 (12,14) 放一尊神像（175 / 177 / 178，无 role）。
@@ -1329,6 +1329,138 @@
         for (const [sx, sy] of [[3, 15], [5, 15], [12, 15], [17, 18]]) {
           list.push([901, sx, sy, { role: 4 }]);
         }
+      }
+      // 238481-238545：烟与烟斗亭 46（inn1，南提里斯）—— 旅店老板 1@(19,10) role=1005 rank=8（sninn）、
+      //   351@(26,16)、352@(4,3)；35 ×5 酒客与 271/269/272/274、239 ×4、326 都是无职能客人（role 0）；
+      //   9/159/36/8/185 ×2 随机站位（159/36 带 var_58(9)=var_58(69)=-1）。
+      if (id === 46) {
+        list.push([1, 19, 10, { role: 1005, rank: 8 }]);
+        list.push([351, 26, 16, { role: 3 }]);
+        for (const [cx, cy] of [[25, 15], [25, 17], [27, 18], [27, 16], [26, 17]]) {
+          list.push([35, cx, cy, { role: 0 }]);
+        }
+        list.push([352, 4, 3, { role: 3 }]);
+        list.push([271, 4, 2, { role: 0 }]);
+        list.push([269, 3, 3, { role: 0 }]);
+        list.push([272, 4, 4, { role: 0 }]);
+        list.push([274, 5, 4, { role: 0 }]);
+        for (const [ex, ey] of [[24, 3], [26, 4], [25, 5], [25, 9]]) list.push([239, ex, ey, { role: 0 }]);
+        list.push([326, 12, 9, { role: 0 }]);
+        for (let i = 0; i < 2; i++) {
+          list.push([9, -3, 0, { role: 0 }]);
+          list.push([159, -3, 0, { role: 0, rel: -1 }]);
+          list.push([36, -3, 0, { role: 0, rel: -1 }]);
+          list.push([8, -3, 0, { role: 0 }]);
+          list.push([185, -3, 0, { role: 0 }]);
+        }
+      }
+      // 241867-241976：乌尔姆·雷宗 71（1iseki，北提里斯外传遗迹）—— 主角 612@(40,14)，
+      //   主线进度 v65(252)>=368 时出现 606@(24,4)，526@(28,20)，
+      //   v65(569)>=1 时 868/34/33，v65(617)>=1 时 790；另有 74(role=12 治疗师)、
+      //   武具店 1(1001,12)、杂货店 1(1006,10)、鉴定 41(5)、调酒 70(9)、训练师 40(7)、
+      //   魔法店 41(1004,21)、260/261 ×3（role=3, ai=2, 关系 -1），最后 15 只随机怪物。
+      if (id === 71) {
+        list.push([612, 40, 14, { role: 3 }]);
+        if ((this.getV65(252) | 0) >= 368) list.push([606, 24, 4, { role: 3 }]);
+        list.push([526, 28, 20, { role: 3 }]);
+        if ((this.getV65(569) | 0) >= 1) {
+          list.push([868, 30, 6, { role: 3 }]);
+          list.push([34, 22, 28, { role: 3 }]);
+          list.push([33, 32, 1, { role: 3 }]);
+        }
+        if ((this.getV65(617) | 0) >= 1) list.push([790, 32, 2, { role: 3 }]);
+        for (let i = 0; i < 2; i++) {
+          list.push([159, -3, 0, { role: 4 }]);
+          list.push([160, -3, 0, { role: 4 }]);
+          list.push([161, -3, 0, { role: 4 }]);
+        }
+        list.push([74, 10, 23, { role: 12 }]);
+        list.push([1, 34, 22, { role: 1001, rank: 12 }]);
+        list.push([1, 42, 24, { role: 1006, rank: 10 }]);
+        list.push([41, 14, 25, { role: 5 }]);
+        list.push([70, 51, 8, { role: 9 }]);
+        list.push([40, 10, 26, { role: 7 }]);
+        list.push([41, 35, 26, { role: 1004, rank: 21 }]);
+        for (let i = 0; i < 3; i++) {
+          list.push([260, -3, 0, { role: 3, ai: 2, rel: -1 }]);
+          list.push([261, -3, 0, { role: 3, ai: 2, rel: -1 }]);
+        }
+        for (let i = 0; i < 15; i++) monsters.push(0);
+      }
+      // 241845-241862：众神旧战场 86（shrine_2，world 70）—— var_126(10)=20 → 10 只随机怪物，
+      //   另有 687@(16,15)、688@(17,15)、857@(18,28) 三名固定居民。
+      if (id === 86) {
+        for (let i = 0; i < 10; i++) monsters.push(0);
+        list.push([687, 16, 15, { role: 3 }]);
+        list.push([688, 17, 15, { role: 3 }]);
+        list.push([857, 18, 28, { role: 3 }]);
+      }
+      // 241480-241551：扎伊尔 92（zaile，world 91）—— 946/947/948/951 居民、949 旅店(1005,5)、
+      //   952 ×2 role=4，以及 4 名「商人 950」按 var_58(7) 换贴图开不同店：
+      //   小吃摊(1005,5, 图1057) / 室内用品(1012,10, 图1027) / 杂货(1009,30, 图1057) /
+      //   面包房(1003,5, 图1026)。var_58(8)=性别、var_58(188)=语气、var_58(13)/18=店内配置。
+      if (id === 92) {
+        list.push([946, 49, 60, { role: 3 }]);
+        list.push([947, 95, 7, { role: 3 }]);
+        list.push([948, 38, 31, { role: 3 }]);
+        list.push([949, 8, 31, { role: 1005, rank: 5 }]);
+        list.push([951, 25, 31, { role: 3 }]);
+        list.push([952, 63, 48, { role: 4 }]);
+        list.push([952, 69, 48, { role: 4 }]);
+        list.push([950, 37, 50, { role: 1005, rank: 5, sprite: 1057, sex: 0, tone: 1, f18: 0 }]);
+        list.push([950, 17, 27, { role: 1012, rank: 10, sprite: 1027, sex: 1, tone: 2, f18: 0, f13: 18 }]);
+        list.push([950, 18, 42, { role: 1009, rank: 30, sprite: 1057, sex: 0, tone: 1, f18: 1 }]);
+        list.push([950, 59, 35, { role: 1003, rank: 5, sprite: 1026, sex: 1, tone: 2, f18: 2, f13: 6 }]);
+      }
+      // 241378-241479：塞比 94（sebi，world 91）—— 13 名 960（图 1090 的 9 名 + 图 1091 的 4 名，
+      //   var_58(8)=性别、var_58(188)=语气随组切换），另有 12 只 Species 961 的随机怪物。
+      if (id === 94) {
+        const sebi = [
+          [3, 13, 1090, 0, 0], [5, 11, 1090, 0, 0], [3, 9, 1090, 0, 0],
+          [5, 9, 1090, 0, 0], [7, 9, 1090, 0, 0], [9, 9, 1090, 0, 0],
+          [11, 9, 1090, 0, 0], [9, 11, 1090, 0, 0], [11, 11, 1090, 0, 0],
+          [3, 11, 1091, 1, 1], [5, 13, 1091, 1, 1], [7, 13, 1091, 1, 1],
+          [7, 11, 1091, 1, 1],
+        ];
+        for (const [sx, sy, sprite, sex, tone] of sebi) {
+          list.push([960, sx, sy, { role: 3, sprite, sex, tone }]);
+        }
+        for (let i = 0; i < 12; i++) monsters.push(961);
+      }
+      // 241676-241844：拉斯基利斯谷·南 95（ras_south）—— 982/981/980 三名头目，
+      //   955 ×8 与 954 ×8（ai=2）、956 ×7、957 ×7、958 ×8、959 ×8 全部是固定居民。
+      if (id === 95) {
+        list.push([982, 45, 25, { role: 3 }]);
+        list.push([981, 73, 11, { role: 3 }]);
+        list.push([980, 64, 38, { role: 3 }]);
+        for (const [px, py] of [[1, 9], [4, 11], [1, 15], [4, 17], [3, 29], [7, 25], [2, 37], [9, 33]]) {
+          list.push([955, px, py, { role: 3, ai: 2 }]);
+        }
+        for (const [px, py] of [[12, 17], [17, 22], [18, 11], [25, 17], [29, 3], [23, 5], [4, 3], [11, 7]]) {
+          list.push([954, px, py, { role: 3, ai: 2 }]);
+        }
+        for (const [px, py] of [[6, 49], [12, 57], [68, 7], [50, 22], [30, 30], [69, 58], [30, 64]]) {
+          list.push([956, px, py, { role: 3 }]);
+        }
+        for (const [px, py] of [[72, 16], [53, 56], [48, 11], [34, 55], [32, 40], [73, 41], [63, 58]]) {
+          list.push([957, px, py, { role: 3 }]);
+        }
+        for (const [px, py] of [[64, 26], [10, 68], [24, 34], [46, 61], [48, 49], [64, 50], [50, 34], [21, 44]]) {
+          list.push([958, px, py, { role: 3 }]);
+        }
+        for (const [px, py] of [[76, 28], [56, 40], [7, 49], [75, 65], [40, 7], [56, 41], [38, 48], [75, 17]]) {
+          list.push([959, px, py, { role: 3 }]);
+        }
+      }
+      // 241552-241675：拉斯基利斯谷·西 96（ras0）—— `var_65(22)==1` 的主图有
+      //   993@(36,24)、992@(16,11)、991@(23,25)、990@(25,25) 四名居民。
+      //   （2..9 的 ras02..ras09 是从谷内楼梯进入的子图，本端楼梯换子图尚未接线，
+      //     所以这里只处理主图；fileOf 已能解析这些子图文件。）
+      if (id === 96) {
+        list.push([993, 36, 24, { role: 3 }]);
+        list.push([992, 16, 11, { role: 3 }]);
+        list.push([991, 23, 25, { role: 3 }]);
+        list.push([990, 25, 25, { role: 3 }]);
       }
       // 0-Z71：米拉尔与加洛克工房 —— 209（伝説の職人ミラル）开奖章兑换店，等级 100。
       if (id === 34) {
@@ -1387,7 +1519,13 @@
         //   不能用 `|| 3` 兜底，否则神像会变成普通居民。
         c.set(150, (opts && opts.role !== undefined) ? (opts.role | 0) : 3);
         if (opts && opts.rank) c.set(151, opts.rank | 0);
-        c.set(202, 3);
+        // var_58(7)：贴图（扎伊尔的 950 系商人、塞比的 960 都靠它换外形）
+        if (opts && opts.sprite) c.set(7, opts.sprite | 0);
+        if (opts && opts.sex !== undefined) c.set(8, opts.sex | 0);      // var_58(8)
+        if (opts && opts.tone !== undefined) c.set(188, opts.tone | 0);  // var_58(188) 语气
+        if (opts && opts.f13 !== undefined) c.set(13, opts.f13 | 0);     // var_58(13)
+        if (opts && opts.f18 !== undefined) c.set(18, opts.f18 | 0);     // var_58(18)
+        c.set(202, (opts && opts.ai !== undefined) ? (opts.ai | 0) : 3);
         this.charas[slot] = c;
         used.add(`${x},${y}`);
         spawned++;
@@ -1414,22 +1552,29 @@
           if (this.refreshGroundCell) this.refreshGroundCell(ix, iy);
         } catch (_) { /* noop */ }
       }
-      // `gosub *label_2457` + `characreate -1, 0, -3, 0`：按等级掷出的随机怪物
-      //   （species 0 → CharaFactory 自行抽取；var641 = calcfixlv 的固定品质档）。
-      for (const [lv, fix] of monsters) {
-        const spot = randSpot();
-        if (!spot) continue;
-        let slot = -1;
-        for (let i = 57; i <= 131; i++) {
-          const old = this.charas[i];
-          if (!old || (old.get(0) | 0) !== 1) { slot = i; break; }
+      // `gosub *label_2457` + `characreate -1, <var_60>, -3, 0`：按等级掷出的怪物。
+      //   species 0 → CharaFactory 自行抽取；species != 0 → 用固定物种（塞比的 var_60=961）。
+      //   等级/品质取 *label_2457 的兜底分支（236832）：
+      //   `flt calcobjlv(var_58(38,0)), calcfixlv(2)` —— 以**玩家等级**为基准。
+      if (monsters.length) {
+        const plv = (this.player && this.player.get) ? (this.player.get(38) | 0) : 1;
+        const mlv = (Elona.ItemDB && Elona.ItemDB.calcObjLv) ? Elona.ItemDB.calcObjLv(plv, this) : Math.max(1, plv);
+        const mfix = (Elona.ItemDB && Elona.ItemDB.calcFixLv) ? Elona.ItemDB.calcFixLv(2, this) : 2;
+        for (const sp of monsters) {
+          const spot = randSpot();
+          if (!spot) continue;
+          let slot = -1;
+          for (let i = 57; i <= 131; i++) {
+            const old = this.charas[i];
+            if (!old || (old.get(0) | 0) !== 1) { slot = i; break; }
+          }
+          if (slot < 0) break;
+          const m = Elona.CharaFactory.create(this, sp | 0, mlv, spot[0], spot[1], { index: slot, var641: mfix });
+          if (!m) continue;
+          this.charas[slot] = m;
+          used.add(`${spot[0]},${spot[1]}`);
+          spawned++;
         }
-        if (slot < 0) break;
-        const m = Elona.CharaFactory.create(this, 0, lv | 0, spot[0], spot[1], { index: slot, var641: fix | 0 });
-        if (!m) continue;
-        this.charas[slot] = m;
-        used.add(`${spot[0]},${spot[1]}`);
-        spawned++;
       }
       if (spawned) this.syncCharaCells();
       return spawned;

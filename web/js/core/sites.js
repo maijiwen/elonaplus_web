@@ -368,6 +368,16 @@
       // 238204-238215：牢狱 41 / 66 → jail1（map_init 里没有任何 characreate，
       //   但缺映射时会退回 vernis；本项目尚未实装入狱流程，先补上以免将来进错图）
       if ((mapId | 0) === 41 || (mapId | 0) === 66) return 'jail1';
+      // 0-Z★：南提里斯与其它世界的固定图（同样不在 mapfile() 分支里，缺映射 → vernis）
+      if ((mapId | 0) === 46) return 'inn1';              // 238481-238482 烟与烟斗亭
+      if ((mapId | 0) === 86) return 'shrine_2';          // 241845-241846 众神旧战场
+      if ((mapId | 0) === 94) return 'sebi';              // 241378-241379 塞比
+      if ((mapId | 0) === 95) return 'ras_south';         // 241676-241677 拉斯基利斯谷·南
+      // 241552-241675：拉斯基利斯谷·西 —— `var_65(22)` 1 → ras0，2..9 → ras02..ras09
+      if ((mapId | 0) === 96) {
+        const lv = level | 0;
+        return (lv >= 2 && lv <= 9) ? ('ras0' + lv) : 'ras0';
+      }
       // 238382-238386：冒险研讨班 —— `var_65(22) == 1` 是大厅（semi1），
       //   2..5 才是教室（semi2）。mapFile 表把 default 写成 semi2，导致从大地图
       //   直入研讨班时会进成教室，这里按 var_65(22) 取值显式纠正。
