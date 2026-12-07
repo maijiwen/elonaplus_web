@@ -73,9 +73,10 @@
    * 在里面丢掉的东西离开再回来仍在原地。表里 52 张静态图只有 2 号（野外）是 0。
    */
   const PERSIST_MAP_IDS = new Set([
-    4, 5, 7, 11, 12, 14, 15, 32, 33, 36, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
-    54, 55, 56, 57, 58, 59, 60, 61, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-    80, 81, 82, 83, 85, 86, 88, 89, 90, 91, 92, 94, 95, 96,
+    4, 5, 7, 10, 11, 12, 14, 15, 20, 22, 23, 24, 29, 32, 33, 36, 43, 44, 45, 46,
+    47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 70, 71, 72, 73,
+    74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
+    93, 94, 95, 96,
   ]);
 
   // 八方向偏移（与原版小键盘方向一致：1..9，5 为等待）
@@ -1249,6 +1250,86 @@
           list.push([77, 3 + i * 6, 9, { role: 14 }]);
         }
       }
+      // 0-Z★：北提里斯（world 4）一批 kind 6/2 的 map_initcustom 固定图 —— 它们不走
+      //   城镇表（populateTown），NPC 与地面物品全靠 map_init 里的 characreate /
+      //   itemcreate 生成。此前 spawnMapInitNpcs 完全没有这些分支，进图后空无一人。
+      const drops = [];      // `itemcreate -1, id, x, y` + 随后的 var_99(...) 覆写
+      const monsters = [];   // `gosub *label_2457` + `characreate -1, 0, -3, 0`
+      // 238186-238203：墓地 10（grave_1）—— 时钟塔任务（var_65(691)==11）时的 1145，
+      //   墓碑上的书 24，以及 var_126(10)=7 → 7/2=3 只随机怪物。
+      if (id === 10) {
+        if ((this.getV65(691) | 0) === 11) list.push([1145, 19, 13, { role: 3 }]);
+        drops.push([24, 17, 7, { 25: 24 }]);
+        for (let i = 0; i < 3; i++) monsters.push([10, 2]);
+      }
+      // 238216-238262：众神休战地 20（shrine_1）—— 祈祷次数达标后出现的 1056 与神像 1249，
+      //   8 座祭坛 171（var_99(25)=神格 1..8、var_99(21)=1），var_126(10)=10 → 5 只随机怪物。
+      if (id === 20) {
+        if ((this.getV65(691) | 0) >= 1) {
+          list.push([1056, 16, 4, { role: 3 }]);
+          drops.push([1249, 25, 16, null]);
+        }
+        const altars = [
+          [10, 8, 1], [13, 8, 2], [10, 13, 5], [13, 13, 4],
+          [20, 8, 3], [23, 8, 7], [20, 13, 6], [23, 13, 8],
+        ];
+        for (const [ax, ay, godId] of altars) drops.push([171, ax, ay, { 25: godId, 21: 1 }]);
+        for (let i = 0; i < 5; i++) monsters.push([10, 2]);
+      }
+      // 238817-238841：三座混沌之城 22（兽）/ 23（机甲）/ 24（奇形）共用 god，
+      //   各在图心 (12,14) 放一尊神像（175 / 177 / 178，无 role）。
+      if (id === 22 || id === 23 || id === 24) {
+        const godSpecies = id === 22 ? 175 : (id === 23 ? 177 : 178);
+        list.push([godSpecies, 12, 14, { role: 0 }]);
+      }
+      // 238587-238606：妹妹馆 29（sister）—— 妹妹 249 开「妹妹的店」(role=1019)，
+      //   绘本 668 ×4（var_1627==0 时放置），211 ×6、246 ×8 随机站位。
+      if (id === 29) {
+        drops.push([668, 12, 8, { 26: 4 }]);
+        list.push([249, 12, 6, { role: 1019 }]);
+        for (let i = 0; i < 6; i++) list.push([211, -3, 0, { role: 3 }]);
+        for (let i = 0; i < 8; i++) list.push([246, -3, 0, { role: 3 }]);
+      }
+      // 238347-238442：提里斯关所（43 北 / 45 南）→ station-nt1
+      //   杂货店 1@(7,23) role=1006 rank=10（sngeneral）、旅店 1@(16,19) role=1005 rank=8（sninn）、
+      //   调酒师 70@(17,13) role=9、门卫 353@(7,3) role=23、吟游诗人 77 ×2、
+      //   9/159/160/161 ×2（var_58(9)=var_58(69)=-1）。
+      if (id === 43 || id === 45) {
+        if (id === 45 && (this.getV65(576) | 0) >= 1) list.push([893, 9, 10, { role: 3 }]);
+        if (id === 43 && (this.getV65(541) | 0) >= 2) list.push([686, 15, 22, { role: 3 }]);
+        if (id === 43 && (this.getV65(252) | 0) >= 505) list.push([805, 16, 22, { role: 3 }]);
+        list.push([1, 7, 23, { role: 1006, rank: 10 }]);
+        list.push([1, 16, 19, { role: 1005, rank: 8 }]);
+        list.push([70, 17, 13, { role: 9 }]);
+        list.push([353, 7, 3, { role: 23 }]);
+        for (let i = 0; i < 2; i++) {
+          list.push([9, -3, 0, { role: 3 }]);
+          list.push([159, -3, 0, { role: 3, rel: -1 }]);
+          list.push([160, -3, 0, { role: 3, rel: -1 }]);
+          list.push([161, -3, 0, { role: 3, rel: -1 }]);
+        }
+        list.push([77, 5, 7, { role: 14 }]);
+        list.push([77, 8, 7, { role: 14 }]);
+      }
+      // 238565-238574：魔女居所 84（shoten）—— 魔女 207 @(10,6)
+      if (id === 84) list.push([207, 10, 6, { role: 3 }]);
+      // 238576-238585：恶魔岬 93（proud）—— 953 @(4,6)
+      if (id === 93) list.push([953, 4, 6, { role: 3 }]);
+      // 238382-238405：冒险研讨班 87 的大厅 semi1 —— 训练师 40@(4,7) role=7、
+      //   900@(10,10) role=3、626 ×3 role=4（var_58(9)=var_58(69)=-1）、
+      //   901 ×4 role=4，另有钱 24 ×25 @(13,15)。
+      //   （教室 semi2 是 var_65(22) 2..5 的分支，属另行进入的子图，这里只处理大厅。）
+      if (id === 87) {
+        drops.push([24, 13, 15, { 25: 25 }]);
+        list.push([900, 10, 10, { role: 3 }]);
+        list.push([40, 4, 7, { role: 7 }]);
+        for (const [bx, by] of [[3, 7], [7, 5], [6, 9]]) {
+          list.push([626, bx, by, { role: 4, rel: -1 }]);
+        }
+        for (const [sx, sy] of [[3, 15], [5, 15], [12, 15], [17, 18]]) {
+          list.push([901, sx, sy, { role: 4 }]);
+        }
+      }
       // 0-Z71：米拉尔与加洛克工房 —— 209（伝説の職人ミラル）开奖章兑换店，等级 100。
       if (id === 34) {
         list.push([208, 17, 11, { role: 3 }]);
@@ -1266,7 +1347,8 @@
       //   travelToTown → populateTown，不会走本函数；它的 652/651/650/653 等
       //   剧情 NPC 已由 tools/extract_town_npcs.py 提取到 town_npcs.json 的
       //   `5cave` 条目（条件 v520 <= 7 由 TownNpc.passes 求值）。放这里是死代码。
-      if (!list.length) return 0;
+      // 只有随机物品/随机怪物、没有固定 NPC 的地图（如墓地 10）也要走完全流程
+      if (!list.length && !drops.length && !monsters.length) return 0;
       const used = new Set();
       for (const c of this.charas) {
         if (c && (c.get(0) | 0) === 1) used.add(`${c.x},${c.y}`);
@@ -1299,13 +1381,54 @@
         if (slot < 0) break;
         const c = Elona.CharaFactory.create(this, sp, 1, x, y, { index: slot });
         if (!c) continue;
-        c.set(9, 0);        // 中立
-        c.set(69, 0);
-        c.set(150, (opts && opts.role) || 3);   // var_58(150)=3：固定居民
+        c.set(9, (opts && opts.rel !== undefined) ? (opts.rel | 0) : 0);   // 中立 / -1（var_58(9)）
+        c.set(69, (opts && opts.rel !== undefined) ? (opts.rel | 0) : 0);  // var_58(69)
+        // var_58(150)：role 0 是「无职能」的神像（混沌之城的 175/177/178），
+        //   不能用 `|| 3` 兜底，否则神像会变成普通居民。
+        c.set(150, (opts && opts.role !== undefined) ? (opts.role | 0) : 3);
         if (opts && opts.rank) c.set(151, opts.rank | 0);
         c.set(202, 3);
         this.charas[slot] = c;
         used.add(`${x},${y}`);
+        spawned++;
+      }
+      // itemcreate：地面物品（幂等 —— 该格已有物品就不再放，避免重复进入时增殖）
+      for (const [itemId, ix, iy, fields] of drops) {
+        if (!Elona.ItemDB || !Elona.ItemDB.createItem || !Array.isArray(this.groundItems)) break;
+        const cell = (this.map && this.map.cell) ? this.map.cell(ix, iy) : null;
+        if (cell && (cell[4] | 0) !== 0) continue;
+        if (this.groundItems.some((it) => it && (it.id | 0) === (itemId | 0)
+          && (it.f[5] | 0) === (ix | 0) && (it.f[6] | 0) === (iy | 0))) continue;
+        try {
+          const it = Elona.ItemDB.createItem(itemId, 1, this.rng);
+          if (!it) continue;
+          it.f[5] = ix; it.f[6] = iy;
+          if ((it.f[0] | 0) <= 0) it.f[0] = itemId | 0;
+          if (fields) for (const k of Object.keys(fields)) it.f[k | 0] = fields[k] | 0;
+          if (this.pushGroundItem) {
+            if (!this.pushGroundItem(it, { warn: false })) continue;
+          } else {
+            this.groundItems.push(it);
+          }
+          if (cell) cell[4] = 1;
+          if (this.refreshGroundCell) this.refreshGroundCell(ix, iy);
+        } catch (_) { /* noop */ }
+      }
+      // `gosub *label_2457` + `characreate -1, 0, -3, 0`：按等级掷出的随机怪物
+      //   （species 0 → CharaFactory 自行抽取；var641 = calcfixlv 的固定品质档）。
+      for (const [lv, fix] of monsters) {
+        const spot = randSpot();
+        if (!spot) continue;
+        let slot = -1;
+        for (let i = 57; i <= 131; i++) {
+          const old = this.charas[i];
+          if (!old || (old.get(0) | 0) !== 1) { slot = i; break; }
+        }
+        if (slot < 0) break;
+        const m = Elona.CharaFactory.create(this, 0, lv | 0, spot[0], spot[1], { index: slot, var641: fix | 0 });
+        if (!m) continue;
+        this.charas[slot] = m;
+        used.add(`${spot[0]},${spot[1]}`);
         spawned++;
       }
       if (spawned) this.syncCharaCells();
@@ -3594,6 +3717,9 @@
         } catch (e) { /* 分文件读取失败时回退到正常建图 */ }
       }
       if (!live || !live.map) return false;
+      // 地图文件必须与当前载入的一致 —— 否则会把旧快照的格子套到新地图上
+      //   （例如 45 号关所此前 fileOf() 落到 vernis，会话里可能残留 vernis 快照）。
+      if (this.map && live.map.name && this.map.name && live.map.name !== this.map.name) return false;
       // 源码 237912：var_126(19) != var_65(184) 时触发 map_init_mapUpdate 重建 NPC
       if ((live.renewGen | 0) !== (this.getV65(184) | 0)) {
         delete this.dungeonFloorLive[key];

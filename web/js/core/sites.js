@@ -351,6 +351,30 @@
       if ((mapId | 0) === 49) return ((level | 0) === 114) ? 'chaos' : 'Rehmido_1';
       if ((mapId | 0) === 65) return 'yamaniwa';
       if ((mapId | 0) === 92) return 'zaile';
+      // 0-Z★：北提里斯（world 4）的一批 map_initcustom 固定图 —— 它们的 site 类型
+      //   在 mapfile() 里没有分支（world_sites 的 mapFile 表也查不到），此前 fileOf()
+      //   会退回 site.mapFile='vernis'，玩家从大地图进这些地点会直接落到韦尔尼斯。
+      //   逐个按 start.hsp 的 `map_initcustom "…"` 补上：
+      if ((mapId | 0) === 10) return 'grave_1';            // 238186-238187 ルミエスト墓所
+      if ((mapId | 0) === 20) return 'shrine_1';           // 238216-238217 众神休战地
+      if ((mapId | 0) === 22 || (mapId | 0) === 23 || (mapId | 0) === 24) {
+        return 'god';                                      // 238817-238833 三座混沌之城
+      }
+      if ((mapId | 0) === 29) return 'sister';             // 238587-238588 妹妹馆
+      // 238347-238349：提里斯关所 43（北）/ 45（南）共用 station-nt1
+      if ((mapId | 0) === 43 || (mapId | 0) === 45) return 'station-nt1';
+      if ((mapId | 0) === 84) return 'shoten';             // 238565-238566 魔女居所
+      if ((mapId | 0) === 93) return 'proud';              // 238576-238577 恶魔岬
+      // 238204-238215：牢狱 41 / 66 → jail1（map_init 里没有任何 characreate，
+      //   但缺映射时会退回 vernis；本项目尚未实装入狱流程，先补上以免将来进错图）
+      if ((mapId | 0) === 41 || (mapId | 0) === 66) return 'jail1';
+      // 238382-238386：冒险研讨班 —— `var_65(22) == 1` 是大厅（semi1），
+      //   2..5 才是教室（semi2）。mapFile 表把 default 写成 semi2，导致从大地图
+      //   直入研讨班时会进成教室，这里按 var_65(22) 取值显式纠正。
+      if ((mapId | 0) === 87) {
+        const lv = level | 0;
+        return (lv >= 2 && lv <= 5) ? 'semi2' : 'semi1';
+      }
       const t = table();
       const type = this.rawType(mapId);
       const mf = t && t.mapFile;
