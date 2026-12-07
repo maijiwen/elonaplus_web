@@ -189,7 +189,9 @@
     if ((c.get(F.SATIETY) | 0) <= 0 && (c.get(F.VOMIT) | 0) > 0) {
       const per = c.skill ? (c.skill(13) | 0) : 0;
       const cnt = Math.min(30, Math.max(1, c.get(F.VOMIT) | 0));
-      const dmg = Math.trunc(per / 10) * cnt + 10;
+      // 201729-201731：Purge（肃清）模式下 NPC 呕吐直接即死（999999），玩家除外。
+      const purge = !isPlayer && g && g.getV65 && (g.getV65(250 + 23) | 0) === 5;
+      const dmg = purge ? 999999 : (Math.trunc(per / 10) * cnt + 10);
       out.damage = dmg;
       if (Elona.Status && Elona.Status.dmghp) Elona.Status.dmghp(g, c, dmg, -3);
       else c.hp = Math.max(0, (c.hp | 0) - dmg);
