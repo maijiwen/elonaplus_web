@@ -202,7 +202,7 @@
     open(kind, title, html, opts) {
       // 0-DG：同一时间只允许一个窗口 —— 关掉物品窗口（Canvas）与 NPC/商店/委托板
       if (Elona.UI) {
-        if (Elona.UI.invOpen) Elona.UI.closeInventory();
+        if (Elona.UI.invOpen && !(opts && opts.keepInv)) Elona.UI.closeInventory();
         for (const id of ['npc', 'shop', 'quest']) {
           // 0-Z21：训练师的技能列表是 NPC 对话的**子窗口**，原版叠在对话上，
           //   关掉后要回到原对话，所以保留 npc 容器不隐藏。
@@ -410,6 +410,7 @@
       this.open('confirm', o.title || '确认', html, {
         cls: 'confirm',
         bare: true,
+        keepInv: !!o.keepInv,
         hint: '',
         onPick: (row) => {
           this.onClose = null;
@@ -424,9 +425,83 @@
         if (e.key === 'n' || e.key === 'N') {
           this.onClose = null; this.close(); finish(false); return true;
         }
-        return false;
+        if (e.key === '5') {
+          this.confirm(); return true;
+        }
+        if (e.key === 'ArrowUp' || e.key === '8' || e.key === 'ArrowDown' || e.key === '2'
+          || e.key === 'Enter' || e.key === ' ') {
+          return false;
+        }
+        return !!o.keepInv;
       };
       this.onClose = () => finish(false);
+    },
+
+    /**
+     * 数字计数器弹窗（原版 `*label_2892` 的 `var_428(4) != 0` 分支，304919-304986）。
+     *   ←/4 减 1（小于 min 回绕到 max），→/6 加 1（大于 max 回绕到 min），
+     *   ↓/2 设为 min，↑/8 设为 max，Enter/空格/5 确定，Esc 取消。
+     * @param {string} title
+     * @param {number} min
+     * @param {number} max
+     * @param {number} init
+     * @param {function(number|null)} onDone 确定 → 整数；取消 → null
+     * @param {object} [opts] { keepInv?: boolean }
+     */
+    openNumberInput(title, min, max, init, onDone, opts) {
+      const o = opts || {};
+      const lo = Math.max(1, min | 0);
+      const hi = Math.max(lo, max | 0);
+      let val = Math.max(lo, Math.min(hi, (init !== undefined ? init : hi) | 0));
+      this.rows = [];
+      const html = `<div class="pui-note">${esc(title || '数量？')}</div>`
+        + '<div class="pui-num-row">'
+        + '<button type="button" class="pui-num-btn" data-d="-1" title="减少 (←)">◀</button>'
+        + `<span class="pui-num-val" id="pui-num-val">${val}(${hi})</span>`
+        + '<button type="button" class="pui-num-btn" data-d="1" title="增加 (→)">▶</button>'
+        + '</div>'
+        + '<div class="pui-dim pui-num-hint">←/→ 调整 · ↑最大 / ↓最小 · Enter 确定</div>';
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; if (onDone) onDone(v); };
+      this.open('numinput', '数量', html, {
+        cls: 'numinput',
+        bare: true,
+        keepInv: !!o.keepInv,
+        hint: '',
+      });
+      const valEl = document.getElementById('pui-num-val');
+      const sync = () => {
+        if (valEl) valEl.textContent = `${val}(${hi})`;
+      };
+      const step = (d) => {
+        val += d;
+        if (val < lo) val = hi;
+        if (val > hi) val = lo;
+        sync();
+      };
+      const body = this.root && this.root.querySelector('#pui-body');
+      if (body) {
+        body.onclick = (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('.pui-num-btn') : null;
+          if (!btn) return;
+          ev.stopPropagation();
+          step(parseInt(btn.getAttribute('data-d'), 10) || 0);
+        };
+      }
+      this.onKeyFn = (e) => {
+        if (e.key === 'ArrowLeft' || e.key === '4') { step(-1); return true; }
+        if (e.key === 'ArrowRight' || e.key === '6') { step(1); return true; }
+        if (e.key === 'ArrowDown' || e.key === '2') { val = lo; sync(); return true; }
+        if (e.key === 'ArrowUp' || e.key === '8') { val = hi; sync(); return true; }
+        if (e.key === 'Enter' || e.key === ' ' || e.key === '5') {
+          this.onClose = null;
+          this.close();
+          finish(val);
+          return true;
+        }
+        return true;
+      };
+      this.onClose = () => finish(null);
     },
 
     /**

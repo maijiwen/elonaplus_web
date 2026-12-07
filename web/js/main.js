@@ -1205,7 +1205,8 @@
       if (e.key === 'x' || e.key === 'X') { UI.toggleShopInfo(game); return; }
       if (e.key === 'r' || e.key === 'R') { UI.shopRefresh(game); return; }
       if (e.key === 'Enter' || e.key === ' ' || e.key === '5') {
-        UI.shopAct(game, UI.shopMode === 'buy' ? 'buy' : 'sell', 1);
+        if (UI.shopPrompt) UI.shopPrompt(game);
+        else UI.shopAct(game, UI.shopMode === 'buy' ? 'buy' : 'sell', 1);
         return;
       }
       return;

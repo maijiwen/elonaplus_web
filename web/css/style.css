@@ -617,6 +617,47 @@ table tr.pui-row:hover > td, table tr.pui-opt:hover > td { background: rgba(120,
   transform: translateY(-50%); font-size: 10px; line-height: 1; color: #22406b;
 }
 
+/* ---------- 数字计数器弹窗（对齐原版 *label_2892 数量输入） ---------- */
+.pui-box.numinput {
+  width: auto; min-width: 220px; max-width: 340px;
+  padding: 8px 12px 10px;
+  background-color: #efe6cf;
+  border: 1px solid #5b4a2e;
+  outline: 1px solid #2a2013;
+  box-shadow: 0 0 0 2px #cdbf9d, 0 0 0 3px #6b5a3a, 0 6px 18px rgba(0, 0, 0, 0.55);
+  border-radius: 2px;
+}
+.pui-box.numinput .pui-body { padding: 0; overflow: visible; }
+.pui-box.numinput .pui-note {
+  color: #2b1d0d; font-size: 13px; line-height: 1.4;
+  margin: 0 0 8px; padding-bottom: 5px;
+  border-bottom: 1px dotted rgba(90, 70, 40, 0.55);
+  text-align: center;
+}
+.pui-num-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 4px 2px;
+}
+.pui-num-btn {
+  width: 26px; height: 24px; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; color: #1b3f63;
+  background: linear-gradient(#f2ecda, #cfc2a2);
+  border: 1px solid #7a6743; border-radius: 2px;
+  box-shadow: inset 0 1px 0 #fff9e8, 0 1px 0 #6b5a3a;
+}
+.pui-num-btn:hover { background: linear-gradient(#fbf7ea, #ddd1b2); }
+.pui-num-val {
+  flex: 1; text-align: center;
+  font-family: "MS Gothic", "Courier New", monospace;
+  font-size: 16px; font-weight: bold; color: #1a1106;
+  background: #fbf7ea; border: 1px solid #7a6743; border-radius: 2px;
+  padding: 2px 10px; min-width: 84px;
+}
+.pui-num-hint {
+  margin-top: 6px; font-size: 11px; text-align: center; color: #6a573a;
+}
+
 /* ---------- 0-Z9y：事件窗（ペットとの再会 / 隠れていたもの，*label_2619） ----------
  * 源码 278856-279020：窗宽 = 图片宽(360)+36，窗内自上而下是
  *   《 标题 》 / 360×239 的 bg_re13.bmp / 说明文字 / a..d 键帽选项（选中项右侧 ◆）。

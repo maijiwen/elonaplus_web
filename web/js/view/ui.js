@@ -953,7 +953,7 @@
       if (!row) return;
       if (this.invMode === 'shop') {
         this._syncShopCursor();
-        this.shopAct(game, this.shopMode === 'buy' ? 'buy' : 'sell', 1);
+        this.shopPrompt(game);
         return;
       }
       // 0-Z76：本函数里多处要用面板层（活武器升级 / 宝物地图 …），
@@ -1669,6 +1669,59 @@
       this.shopPage = 0;
       this.shopCursor = 0;
       this.renderShop(game);
+    },
+
+    /**
+     * 商店选中商品后的交互流程（对齐原版 `start.hsp:297611-297695`）：
+     *   · 堆叠数量 == 1 → 直接弹出 y/n 确认弹窗；
+     *   · 堆叠数量 > 1  → 先弹出数字计数器弹窗（←/→ 调整数量），确定后再弹 y/n 确认弹窗；
+     *   · 确认弹窗选「是」后，才执行 `shopAct` 完成交易。
+     */
+    shopPrompt(game) {
+      this._syncShopCursor();
+      const s = game && game.shopSession;
+      if (!s || this.shopSel < 0) { this.pushMessage('请先选择一件物品。'); return; }
+      const kind = this.shopMode === 'buy' ? 'buy' : 'sell';
+      const src = kind === 'buy' ? (s.keeper && s.keeper.inv) : (game.player && game.player.inv);
+      const it = src && src[this.shopSel];
+      if (!it || (it.f[0] | 0) <= 0) { this.pushMessage('物品不存在。'); return; }
+      const maxCount = Math.max(1, it.f[0] | 0);
+      const medalShop = (s.role | 0) === 1016;
+      const itemName = Elona.ItemDB ? Elona.ItemDB.name(it, 'zh', 1) : ('物品 ' + it.id);
+      const P = Elona.Panels;
+
+      const askConfirm = (qty) => {
+        const q = Math.max(1, Math.min(maxCount, qty | 0));
+        if (!P || !P.openConfirm) {
+          this.shopAct(game, kind, q);
+          return;
+        }
+        let promptMsg;
+        if (medalShop && kind === 'buy') {
+          const unit = Elona.Shop && Elona.Shop.exchangePrice ? Elona.Shop.exchangePrice(it) : 1;
+          promptMsg = `确定要用 ${unit * q} 枚小奖章兑换 ${itemName} ×${q} 吗？`;
+        } else {
+          const unit = Elona.Shop && Elona.Shop.unitPrice
+            ? Elona.Shop.unitPrice(game, it, kind === 'buy' ? 0 : 1)
+            : 0;
+          const verb = kind === 'buy' ? '购买' : '出售';
+          promptMsg = `确定要以 ${unit * q} gp ${verb} ${itemName} ×${q} 吗？`;
+        }
+        P.openConfirm(promptMsg, (yes) => {
+          if (yes) this.shopAct(game, kind, q);
+        }, { keepInv: true });
+      };
+
+      if (maxCount > 1 && P && P.openNumberInput) {
+        const title = kind === 'buy'
+          ? `要购买几个 ${itemName}？(1～${maxCount})`
+          : `要出售几个 ${itemName}？(1～${maxCount})`;
+        P.openNumberInput(title, 1, maxCount, maxCount, (qty) => {
+          if (qty && qty >= 1) askConfirm(qty);
+        }, { keepInv: true });
+      } else {
+        askConfirm(1);
+      }
     },
 
     shopAct(game, kind, count) {
