@@ -615,8 +615,10 @@
     const story = V65(250 + 2);
     if (story >= 875 && story < 900) put(T.ash, rgb(120, 120, 120));
     if (story >= 900 && story < 1000) put(T.overGods, rgb(160, 160, 0));
-    if (G(428) !== 0) put(T.crest, rgb(0, 0, 200));
-    if (cb(1036)) put(T.advCast, rgb(220, 0, 0));
+    // 203727-203741：var_306 "Adv-Cast"(高度詠唱) 由 var_58(428) 判定、蓝色；
+    //   var_307 "D-Crest"(刻死紋) 由 cbit(1036) 判定、红色。两者不可互换。
+    if (G(428) !== 0) put(T.advCast, rgb(0, 0, 200));
+    if (cb(1036)) put(T.crest, rgb(220, 0, 0));
     if (G(175) !== 0) put(T.wince, rgb(160, 0, 0));
     if (G(176) !== 0) put(T.chills, rgb(0, 0, 160));
     if (G(268) !== 0) put(BIND_TEXT[G(268) >= 20 ? 1 : 0], rgb(0, 150, 0));

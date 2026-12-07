@@ -8932,16 +8932,9 @@
         out.timer98 = true;
       }
 
-      // 604886-604892：超重压伤。原版伤害用 var_58(43/44)/var_58(51) 的比值，
-      // 本项目用当前 HP 作近似（不臆造原版字段语义）。
-      if ((pc.get(45) | 0) >= 3 && this.rng && this.rng.rnd(20) === 0) {
-        const hpmax = Math.max(1, pc.get(51) | 0);
-        const hp = Math.max(1, pc.hp | 0);
-        const dmg = Math.max(1, Math.floor(hpmax * (hp * 10 / hpmax + 10) / 200) + 1);
-        if (Elona.Battle && Elona.Battle.applyDamage) Elona.Battle.applyDamage(pc, dmg, this, null, -6, 0);
-        else pc.hp = Math.max(0, (pc.hp | 0) - dmg);
-        out.crush = dmg;
-      }
+      // 604886-604907 的超重压伤由 Travel.cargoHurt 在 endTurn 中统一结算
+      //   （见本文件 9116 行）。这里曾有一份独立的重复判定，导致触发概率翻倍
+      //   且伤害公式误用「当前 HP」替代负重 var_58(43)，已移除。
 
       // 604898-604990：限时召唤/追踪计时器
       const t801 = this.getV65(801) | 0;
