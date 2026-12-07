@@ -833,6 +833,7 @@
     return {
       hit: true,
       dmg: applied,
+      rawDmg: dmgR.dmg,        // 源码 var_1397 / var_1588：抗性及扣血前的原始伤害
       killed: def.hp <= 0,
       kill,
       critical,
@@ -1405,7 +1406,7 @@
    *   346085-346099  雾中幻影（mef type 2）→ 1/4 概率攻击落空
    *   346101-346112  疲劳（SP<50）→ 1/2 概率攻击失败
    *   346122-346818  命中/伤害/扣血 + 伤害后技能经验
-   *   346831-347114  装备「追撃」附魔（65 近接 / 66 射击）的追加伤害
+   *   346831-347114  装备「追撃」附魔（66 近接補助 / 65 連動射撃）的追加伤害
    *   347115-347121  buff 68 的追加伤害
    *   347122-347136  buff 36（格闘）的爆炸伤害
    *   347242-347259  feat 227 触手追击
@@ -1498,9 +1499,11 @@
       res.extra = [];
       if (!res.hit) return res;
       const dmg = res.dmg;
+      // 346831 用的是 var_1397 = calcattackdmg 的原始值，不是扣血/抗性后的实际伤害。
+      const rawForPursuit = (res.rawDmg !== undefined) ? res.rawDmg : dmg;
 
       // ---- 346831-347114：装备「追撃」附魔 ----
-      if (att.get(405) === 0 && att.get(406) !== 0 && def.get(0) === 1 && dmg > 0) {
+      if (att.get(405) === 0 && att.get(406) !== 0 && def.get(0) === 1 && rawForPursuit > 0) {
         const dw = dist(att.x, att.y, def.x, def.y);
         for (let t = 0; t < 3; t++) {
           let idx = -1;
@@ -1525,16 +1528,19 @@
           if (!mode) continue;
           att.set(405, mode);
           if (pow > 2000) pow = 2000;
+          // 源码 347066-347108：mode 1 = 近接補助(附魔66) → 削装备技能 var_58(179)、
+          //   伤害 /130 + rnd(戦術152*3+1)；mode 2 = 連動射撃(附魔65) → 削回避技能
+          //   var_58(148)、伤害 /140 + rnd(射撃189*3+1)。两者不可互换。
           if (mode === 1) {
-            if (def.get(179) < 2) def.set(179, 2);
-            const d = idiv(dmg, 30) * idiv(rng.rnd(20) + pow + 800, 140)
-              + rng.rnd(att.skill(189) * 3 + 1);                      // 347108
-            res.extra.push({ kind: 'pursuit-ranged', dmg: applyDamage(def, d, g, att, g.var87 | 0, 1000) });
-          } else {
-            if (def.get(148) < 2) def.set(148, 2);
-            const d = idiv(dmg, 30) * idiv(rng.rnd(20) + pow + 800, 130)
-              + rng.rnd(att.skill(152) * 3 + 1);                      // 347086
+            if (def.get(179) < 2) def.set(179, 2);                    // 347073-347074
+            const d = idiv(rawForPursuit, 30) * idiv(rng.rnd(20) + pow + 800, 130)
+              + rng.rnd(att.skill(152) * 3 + 1);                      // 347086 戦術
             res.extra.push({ kind: 'pursuit-melee', dmg: applyDamage(def, d, g, att, g.var87 | 0, 1000) });
+          } else {
+            if (def.get(148) < 2) def.set(148, 2);                    // 347095-347096
+            const d = idiv(rawForPursuit, 30) * idiv(rng.rnd(20) + pow + 800, 140)
+              + rng.rnd(att.skill(189) * 3 + 1);                      // 347108 射撃
+            res.extra.push({ kind: 'pursuit-ranged', dmg: applyDamage(def, d, g, att, g.var87 | 0, 1000) });
           }
           break;
         }
