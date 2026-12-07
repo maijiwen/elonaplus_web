@@ -785,6 +785,14 @@
         const equippedTop = this.invMode === 'bag' || this.invMode === 'identify'
           || cmdId === 1 || cmdId === 13;
         this.sortItemRows(rows, { equippedTop });
+        // 商店：shopRows 保存「显示对象 → 库存下标」的映射，必须跟着 rows 一起排序，
+        //   否则光标选中第 sel 行显示的是 A 商品，buy()/sell() 却按未排序的第 sel 项
+        //   取下标买到 B 商品（表现为「价格 432gp 却提示金币不足」）。
+        if (this.invMode === 'shop' && this.shopRows && this.shopRows.length) {
+          const idxByItem = new Map();
+          for (const e of this.shopRows) idxByItem.set(e.it, e.idx);
+          this.shopRows = rows.map((it) => ({ it, idx: idxByItem.has(it) ? idxByItem.get(it) : -1 }));
+        }
       }
       this._invRows = rows;
       return rows;
