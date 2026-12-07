@@ -79,6 +79,16 @@
     93, 94, 95, 96,
   ]);
 
+  /**
+   * 0-Z★：**同一 site 内换子图**的地图（源码 237258-237279：
+   *   `var_503(2) != 0` 时 `var_65(22) = var_503(2)` 后重跑 map_init）。
+   *   · 87 冒险研讨班：sub 1 大厅 semi1，2..5 教室 semi2
+   *   · 96 拉斯基利斯谷·西：sub 1 ras0，2..9 ras02..ras09
+   * 这些图的楼梯 feat 带 sub（`cell_featset x, y, 233, 11, <目标 sub>`），
+   * 走楼梯时不换 var_65(20)，只换 var_65(22)。
+   */
+  const SITE_SUBMAP_IDS = new Set([87, 96]);
+
   // 八方向偏移（与原版小键盘方向一致：1..9，5 为等待）
   const DIRS = {
     1: [-1, 1], 2: [0, 1], 3: [1, 1],
@@ -1320,14 +1330,28 @@
       //   901 ×4 role=4，另有钱 24 ×25 @(13,15)。
       //   （教室 semi2 是 var_65(22) 2..5 的分支，属另行进入的子图，这里只处理大厅。）
       if (id === 87) {
-        drops.push([24, 13, 15, { 25: 25 }]);
-        list.push([900, 10, 10, { role: 3 }]);
-        list.push([40, 4, 7, { role: 7 }]);
-        for (const [bx, by] of [[3, 7], [7, 5], [6, 9]]) {
-          list.push([626, bx, by, { role: 4, rel: -1 }]);
-        }
-        for (const [sx, sy] of [[3, 15], [5, 15], [12, 15], [17, 18]]) {
-          list.push([901, sx, sy, { role: 4 }]);
+        const sub = this.getV65(22) | 0;
+        if (sub <= 1) {
+          // 大厅 semi1
+          drops.push([24, 13, 15, { 25: 25 }]);
+          list.push([900, 10, 10, { role: 3 }]);
+          list.push([40, 4, 7, { role: 7 }]);
+          for (const [bx, by] of [[3, 7], [7, 5], [6, 9]]) {
+            list.push([626, bx, by, { role: 4, rel: -1 }]);
+          }
+          for (const [sx, sy] of [[3, 15], [5, 15], [12, 15], [17, 18]]) {
+            list.push([901, sx, sy, { role: 4 }]);
+          }
+        } else {
+          // 239427-239500：教室 semi2（`var_65(22)` 2..5）——
+          //   讲师按子图取 896/897/898/899 @(7,3)，另有 902@(15,1) 与 901 ×10 学生。
+          const teacher = 894 + sub;          // sub2 → 896 … sub5 → 899
+          list.push([teacher, 7, 3, { role: 3 }]);
+          list.push([902, 15, 1, { role: 3 }]);
+          for (const [sx, sy] of [[2, 6], [2, 8], [2, 10], [2, 12], [5, 8],
+            [5, 10], [5, 12], [8, 10], [8, 12], [11, 8]]) {
+            list.push([901, sx, sy, { role: 0 }]);
+          }
         }
       }
       // 238481-238545：烟与烟斗亭 46（inn1，南提里斯）—— 旅店老板 1@(19,10) role=1005 rank=8（sninn）、
@@ -1452,15 +1476,55 @@
           list.push([959, px, py, { role: 3 }]);
         }
       }
-      // 241552-241675：拉斯基利斯谷·西 96（ras0）—— `var_65(22)==1` 的主图有
-      //   993@(36,24)、992@(16,11)、991@(23,25)、990@(25,25) 四名居民。
-      //   （2..9 的 ras02..ras09 是从谷内楼梯进入的子图，本端楼梯换子图尚未接线，
-      //     所以这里只处理主图；fileOf 已能解析这些子图文件。）
+      // 241552-241675：拉斯基利斯谷·西 96（ras0 + ras02..ras09）——
+      //   每张子图都有自己的楼梯（`cell_featset x, y, 233, 11, 目标sub>` 下行 /
+      //   `…, 233, 10, 目标sub` 上行）与少量居民：
+      //     sub1 ras0（本节）：993/992/991/990；下行 (42,27)→2
+      //     sub2 ras02：无 NPC；下行 (83,12)→3、上行 (1,7)→1
+      //     sub3 ras03：994×3；下行 (25,1)→4、上行 (1,26)→2
+      //     sub4 ras04：994×3 + 995@(14,29) + 246(白猫)@(15,30)；下行 (45,25)→5、上行 (26,53)→3
+      //     sub5 ras05：1001@(15,3) + 994@(28,46)/(21,45)；下行 (27,31)→6、上行 (1,43)→4
+      //     sub6 ras06：无 NPC；下行 (45,20)→7、上行 (1,19)→5
+      //     sub7 ras07：无 NPC；下行 (1,1)→8、上行 (1,27)→6
+      //     sub8 ras08：无 NPC；下行 (28,1)→9、上行 (8,24)→7
+      //     sub9 ras09：1014@(8,10)；上行 (26,23)→8
       if (id === 96) {
-        list.push([993, 36, 24, { role: 3 }]);
-        list.push([992, 16, 11, { role: 3 }]);
-        list.push([991, 23, 25, { role: 3 }]);
-        list.push([990, 25, 25, { role: 3 }]);
+        const sub = this.getV65(22) | 0;
+        const R = Elona.MapFeat;
+        // [x, y, type(10 上 / 11 下), 目标 sub]
+        const stairs = {
+          1: [[42, 27, 11, 2]],
+          2: [[83, 12, 11, 3], [1, 7, 10, 1]],
+          3: [[25, 1, 11, 4], [1, 26, 10, 2]],
+          4: [[45, 25, 11, 5], [26, 53, 10, 3]],
+          5: [[27, 31, 11, 6], [1, 43, 10, 4]],
+          6: [[45, 20, 11, 7], [1, 19, 10, 5]],
+          7: [[1, 1, 11, 8], [1, 27, 10, 6]],
+          8: [[28, 1, 11, 9], [8, 24, 10, 7]],
+          9: [[26, 23, 10, 8]],
+        };
+        if (R && R.write && stairs[sub]) {
+          for (const [sx, sy, st, to] of stairs[sub]) {
+            R.write(this, sx, sy, 233, st, to, 0);
+          }
+        }
+        if (sub === 1) {
+          list.push([993, 36, 24, { role: 3 }]);
+          list.push([992, 16, 11, { role: 3 }]);
+          list.push([991, 23, 25, { role: 3 }]);
+          list.push([990, 25, 25, { role: 3 }]);
+        } else if (sub === 3) {
+          for (const [nx, ny] of [[6, 32], [32, 9], [28, 11]]) list.push([994, nx, ny, { role: 3 }]);
+        } else if (sub === 4) {
+          for (const [nx, ny] of [[37, 10], [29, 8], [36, 33]]) list.push([994, nx, ny, { role: 3 }]);
+          list.push([995, 14, 29, { role: 3 }]);
+          list.push([246, 15, 30, { role: 3 }]);
+        } else if (sub === 5) {
+          list.push([1001, 15, 3, { role: 3 }]);
+          for (const [nx, ny] of [[28, 46], [21, 45]]) list.push([994, nx, ny, { role: 3 }]);
+        } else if (sub === 9) {
+          list.push([1014, 8, 10, { role: 3 }]);
+        }
       }
       // 0-Z71：米拉尔与加洛克工房 —— 209（伝説の職人ミラル）开奖章兑换店，等级 100。
       if (id === 34) {
@@ -2444,6 +2508,17 @@
           this.enterWorldMap();
           return true;
         }
+        // 0-Z★：固定 site（使馆 / 关所 / 谷地 / 研讨班…）走出地图边缘 = 离开，
+        //   源码 237455-237465 `var_65(20) = var_65(850)` 回所属世界区域。
+        //   此前这类图走到边缘只提示「那里无法通行」，玩家进得去出不来。
+        if (this.pendingSite && this.pendingSite === (this.getV65(20) | 0)
+            && !this.questMap && (this.dungeonDepth | 0) === 0
+            && (this.getV65(22) | 0) <= 1) {
+          this.endTurn();
+          const pr = this.leaveFixedSite();
+          if (pr && pr.catch) pr.catch((e) => this.log(`离开失败：${e.message}`));
+          return true;
+        }
         this.log('那里无法通行。');
         return false;
       }
@@ -2865,6 +2940,28 @@
       }
       // 344604-344613：地图 74 的魂之限同伴离队（剧情变量缺失时内部跳过）
       if (Elona.StoryMap && Elona.StoryMap.stairLeaveAlly) Elona.StoryMap.stairLeaveAlly(this);
+      // 0-Z★：**同一 site 内换子图**的楼梯（87 研讨班 / 96 拉斯基利斯谷）。
+      //   237258-237279：`var_503(2) != 0` → `var_65(22) = var_503(2)` 后重跑 map_init，
+      //   不换 var_65(20)；`var_503(2) == 0` 时按方向 ±1（源码 `var_65(22)++/--`）。
+      //   sub 1 再往上 = 离开该 site 回世界地图。
+      {
+        const siteId = this.getV65(20) | 0;
+        const curSub = this.getV65(22) | 0;
+        if (SITE_SUBMAP_IDS.has(siteId) && (this.dungeonDepth | 0) === 0 && !this.questMap) {
+          const target = sub > 0 ? sub : (up ? curSub - 1 : curSub + 1);
+          if (target >= 1) {
+            const pr = this.enterSiteSubMap(siteId, target);
+            if (pr && pr.catch) pr.catch((e) => this.log(`进入子区域失败：${e.message}`));
+            return { ok: true, up, floor: target, map: 'siteSub', pending: pr };
+          }
+          if (up) {
+            this.log('你离开了这里。');
+            const pr = this.leaveFixedSite();
+            if (pr && pr.catch) pr.catch((e) => this.log(`离开失败：${e.message}`));
+            return { ok: true, up, floor: 0, map: 'world', reason: 'exit', pending: pr };
+          }
+        }
+      }
       if (up) {
         // 0-FA：入口层（var_132(17)）的上行楼梯直接回地面，而不是退到更浅的地下层
         if ((this.dungeonDepth | 0) <= Math.max(1, this.dungeonMinDepth | 0)) {
@@ -5712,6 +5809,85 @@
       this.questMap = null;
     }
 
+    /**
+     * 0-Z★：进入**同一个 site 的子图**（87 研讨班教室 / 96 拉斯基利斯谷各段）。
+     *   源码 237258-237279 只改 `var_65(22)`，随后重跑 map_init 载入同一 site 的
+     *   另一张 map_initcustom 文件（mapfile() 按 var_65(22) 决定文件名）。
+     *   这里 loadMap 新文件后把 (var_65(20), var_65(22)) 覆写回去 —— 子图没有
+     *   静态 id 注册（map_ids.json 只有 ras0/semi1），loadMap 自己的推断会写错。
+     */
+    async enterSiteSubMap(siteId, sub) {
+      if (this.transitioning) return false;
+      const S = Elona.Sites;
+      const sid = siteId | 0, s = sub | 0;
+      if (!S || s < 1) return false;
+      const file = S.fileOf(sid, s);
+      if (!file) return false;
+      await S.mapNames();
+      if (!S.hasMapSync(file)) {
+        this.log(`这个区域（${file}）尚未提取，无法进入。`);
+        return false;
+      }
+      this.transitioning = true;
+      try {
+        if (!this.tileAttrs) this.tileAttrs = (await Elona.Data.tileAttributes()).tilesets;
+        await this.stashPersistMapLive();
+        this.worldMap = null;
+        await this.loadMap(file);
+        this.setV65(20, sid);
+        this.setV65(22, s);
+        this.pendingSite = sid;
+        this.dungeonDepth = 0;
+        // 换子图 = 全新场景（原版 map_init 会重建 NPC 与地形）
+        this.resetCharasForMap();
+        const restored = PERSIST_MAP_IDS.has(sid)
+          ? await this.restorePersistMapLive(sid, s)
+          : false;
+        if (!restored) {
+          this.mef = new Elona.Mef();
+          this.spawnMapInitNpcs(sid);
+        }
+        this.syncCharaCells();
+        this.restoreParty();
+      } finally {
+        this.transitioning = false;
+      }
+      return true;
+    }
+
+    /**
+     * 0-Z★：固定 site 的上行楼梯走出地图 —— 回到世界地图的原入口格。
+     *   原版 237429-237435：离开时 `var_65(20) = var_65(850)`（回到所属世界区域）。
+     */
+    async leaveFixedSite() {
+      if (this.transitioning) return false;
+      this.transitioning = true;
+      try {
+        await this.stashPersistMapLive();
+        const ret = this.siteReturn || null;
+        const wid = (ret && ret.worldId) || (this.getV65(850) | 0) || 4;
+        this.siteReturn = null;
+        this.pendingSite = 0;
+        this.setV65(20, 0);
+        this.setV65(22, 0);
+        this.dungeonDepth = 0;
+        if (Elona.WorldMap && typeof Elona.WorldMap.load === 'function') await Elona.WorldMap.load(wid);
+        if (Elona.Sites) { await Elona.Sites.load(); Elona.Sites.bindGame(this); }
+        if (Elona.RandDungeon) Elona.RandDungeon.onEnterWorld(this, wid);
+        if (Elona.Sites && Elona.Sites.buildWorldFeats) Elona.Sites.buildWorldFeats(this, wid);
+        this.setV65(850, wid);
+        const wx = ret ? (ret.x | 0) : (this.getV65(5) | 0);
+        const wy = ret ? (ret.y | 0) : (this.getV65(6) | 0);
+        this.worldMap = { x: wx, y: wy };
+        this.setV65(5, wx);
+        this.setV65(6, wy);
+        if (this.onMapChange) this.onMapChange(this.map);
+      } finally {
+        this.transitioning = false;
+      }
+      return true;
+    }
+
     /** 0-FC：从野外地图返回世界地图（走到地图边缘继续前进时调用，原版 343336-343419） */
     async leaveWilderness() {
       const trip = this.wildTrip;
@@ -5855,6 +6031,15 @@
       const siteLabel = nameZh || nameEn;
       const wasWorldMap = !!this.worldMap;
       if (!wasWorldMap) this.stashPersistMapLive();
+      // 0-Z★：记下从世界地图进来的入口格 —— 固定 site 的上行楼梯（leaveFixedSite）
+      //   要按 237429-237435 `var_65(20) = var_65(850)` 回到这里。
+      if (wasWorldMap) {
+        this.siteReturn = {
+          worldId: this.getV65(850) | 0,
+          x: this.worldMap.x | 0,
+          y: this.worldMap.y | 0,
+        };
+      }
       this.worldMap = null;
 
       if (kind === 3) {
@@ -5940,9 +6125,13 @@
       // 玩家建筑（0-CY）：地图取自建筑对应的固定地图 id（var_132(15)）
       // 0-DB：原版按 **site 类型**（var_132(16)）决定 map_initcustom 的文件名（238053-238145），
       // 之前误用 Sites.fileOf(151) → 落到 _default('vernis')，导致「进自己的博物馆却进了 Vernis」。
+      // 0-Z★：同一 site 有多张子图时（87 / 96），从世界地图进来一律是主图 sub 1 ——
+      //   此时 var_65(22) 还是上一个地图残留的值（城镇支线可能留下 3、4），
+      //   直接用会把玩家丢进 ras03 / 教室。源码进 site 时 `var_65(22) = 1`。
+      const entrySub = SITE_SUBMAP_IDS.has(site.id | 0) ? 1 : this.getV65(22);
       const file = (site.player && site.map)
         ? ((S && S.estateFile(site.type)) || (S ? S.fileOf(site.map) : 'vernis'))
-        : (S ? S.fileOf(site.id, this.getV65(22)) : 'vernis');
+        : (S ? S.fileOf(site.id, entrySub) : 'vernis');
       await S.mapNames();
       if (!S.hasMapSync(file)) {
         this.log(`${siteLabel} 的地图（${file}）尚未提取，无法进入。`);
