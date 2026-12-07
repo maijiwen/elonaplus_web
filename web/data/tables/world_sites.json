@@ -2420,7 +2420,7 @@
    "cond": null,
    "mapFile": "palmia",
    "mapFileLevels": {},
-   "nameJp": "帕尔米亚",
+   "nameJp": "帕罗米亚",
    "nameEn": "Palmia",
    "fieldNames": {
     "0": "kind",
@@ -4201,7 +4201,7 @@
    "cond": null,
    "mapFile": "office_1",
    "mapFileLevels": {},
-   "nameJp": "帕尔米亚大使馆",
+   "nameJp": "帕罗米亚大使馆",
    "nameEn": "the Embassy",
    "fieldNames": {
     "0": "kind",
@@ -4873,7 +4873,7 @@
    "srcLine": 12126
   },
   "15": {
-   "jp": "帕尔米亚",
+   "jp": "帕罗米亚",
    "en": "Palmia",
    "srcLine": 12129
   },
@@ -5003,7 +5003,7 @@
    "srcLine": 12204
   },
   "32": {
-   "jp": "帕尔米亚大使馆",
+   "jp": "帕罗米亚大使馆",
    "en": "the Embassy",
    "srcLine": 12207
   },
