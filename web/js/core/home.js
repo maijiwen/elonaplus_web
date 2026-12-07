@@ -450,11 +450,15 @@
   }
 
   /**
-   * 0-Z★：把地面物品与居民全部堆到地图中心一格 —— 238868-238880 的搬家收尾。
+   * 0-Z★：搬家后把地面物品堆到地图中心一格 —— 238868-238880 的搬家收尾。
    *   源码在 rank != 0 的自宅 map_init 里读旧家的 inv_7_101.s2，然后：
-   *     `var_99(5, cnt) = var_126(0)/2 ; var_99(6, cnt) = var_126(1)/2`
+   *     `var_99(5, cnt) = var_126(0)/2 ; var_99(6, cnt) = var_126(1)/2`（物品，可叠格）
    *     `var_58(1/2/171/172, cnt) = var_126(0)/2, var_126(1)/2`（槽 57..244）
-   *   即所有行李与住户都落在新家正中央，由玩家自己再摆放。
+   *
+   * 物品按源码全部落在中心格（地面物品本来就允许同格堆叠）；居民则**不能**同格：
+   *   原版角色之间可以重迭站立，但本项目的网格/渲染是一格一人，堆在一起会导致
+   *   只看得见一个人、其余被覆盖且互相遮挡寻路。所以居民改为从中心格开始按
+   *   由近及远的顺序各占一个空格（BFS 顺序，保证「都在屋子中央附近」的观感）。
    */
   function collapseToCenter(g) {
     if (!g || !g.map) return 0;
@@ -472,18 +476,65 @@
       if (g.refreshGroundCell) g.refreshGroundCell(spot.x, spot.y);
       n++;
     }
-    // 居民 / 使用人（槽 57..244）：位置与「原位置」都改到中心
-    for (let i = 57; i < 245; i++) {
+    // 居民 / 使用人（槽 57..244）：先收集，再各自占一个空格
+    const movers = [];
+    const taken = new Set();
+    for (let i = 0; i < 245; i++) {
       const c = g.charas[i];
       if (!c || typeof c.get !== 'function') continue;
       const st = c.get(0) | 0;
       if (st !== 1 && st !== 2) continue;
-      if (c.__ally || c.__pet || c.__necro) continue;
-      c.x = spot.x; c.y = spot.y;
-      c.set(171, spot.x);
-      c.set(172, spot.y);
+      const isResident = i >= 57 && !c.__ally && !c.__pet && !c.__necro;
+      if (isResident) movers.push(c);
+      else if (st === 1) taken.add(`${c.x | 0},${c.y | 0}`);   // 宠物/玩家占位要避开
+    }
+    const spots = freeSpotsAround(g, spot, movers.length, taken);
+    for (let k = 0; k < movers.length; k++) {
+      const c = movers[k];
+      const p = spots[k] || spot;                // 极端情况下（屋子塞满）才叠在中心
+      c.x = p.x; c.y = p.y;
+      c.set(171, p.x);
+      c.set(172, p.y);
+      taken.add(`${p.x},${p.y}`);
     }
     return n;
+  }
+
+  /**
+   * 从中心格由近及远取 `want` 个可通行空格（不含 `taken` 里已占的坐标）。
+   * 按环形半径逐圈扫描，同圈内按曼哈顿距离排序，保证聚在中心附近。
+   */
+  function freeSpotsAround(g, center, want, taken) {
+    const out = [];
+    if (!g || !g.map || want <= 0) return out;
+    const W = g.map.width | 0, H = g.map.height | 0;
+    const blocked = taken || new Set();
+    const ok = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return false;
+      if (blocked.has(`${x},${y}`)) return false;
+      if (g.map.walkable && !g.map.walkable(x, y)) return false;
+      return true;
+    };
+    const maxR = Math.max(W, H);
+    for (let r = 0; r <= maxR && out.length < want; r++) {
+      const ring = [];
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) + Math.abs(dy) !== r) continue;    // 只取本圈
+          const x = center.x + dx, y = center.y + dy;
+          if (!ok(x, y)) continue;
+          ring.push({ x, y, d: dx * dx + dy * dy });
+        }
+      }
+      ring.sort((a, b) => (a.d - b.d) || (a.y - b.y) || (a.x - b.x));
+      for (const p of ring) {
+        if (out.length >= want) break;
+        if (blocked.has(`${p.x},${p.y}`)) continue;
+        blocked.add(`${p.x},${p.y}`);
+        out.push({ x: p.x, y: p.y });
+      }
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ NPC

@@ -1020,6 +1020,73 @@
     return null;
   }
 
+  /**
+   * 593953-594057（*label_4309 下半段）：同伴在城镇（var_126(6) == 3）、
+   *   `var_58(202) != 11`（不是「原地待机」指令）时，每回合 1/20 概率自行去训练所：
+   *   ① 背包里有「宠物训练券」(1300) 且 `var_99(26) >= var_58(38)`（券的等级上限够用）
+   *      → 消耗 1 张，潜力提升；
+   *   ② 否则按身价算训练费 `var_2780`（最低 500、且不低于身价一半），
+   *      同伴自己带的钱（var_58(30)）够付 → 扣钱，潜力提升。
+   *   潜力提升量：属性 10..17 各 +15；已习得技能（sorg != 0）100..112 / 150..191 /
+   *   300..302 各 +20；最后 `gosub *label_2174` 重算派生值。
+   */
+  function allyTownTrainIdle(g, c) {
+    if (!c || (c.index | 0) <= 0 || (c.index | 0) >= 16) return null;
+    const mt = (g.map && g.map.header) ? (g.map.header[6] | 0) : 0;
+    if (mt !== 3) return null;
+    if ((c.get(202) | 0) === 11) return null;               // 593953
+    const R = (n) => (g.rng ? g.rng.rnd(n) : 0);
+    if (R(20) !== 0) return null;                           // 593954
+    const S = Elona.Stats;
+    if (!S || !S.modGrowth) return null;
+    const inv = c.inv || [];
+    const lv = c.get(38) | 0;
+    // 593955-593967：找一张等级够用的训练券
+    let ticket = -1;
+    for (let i = 0; i < inv.length; i++) {
+      const it = inv[i];
+      if (!it || (it.f[0] | 0) <= 0) continue;
+      if ((it.f[3] | 0) !== 1300) continue;
+      if ((it.f[26] | 0) >= lv) { ticket = i; break; }
+    }
+    // 594006-594016：身价与训练费
+    let base = (c.get(198) | 0) * 8 + (c.get(199) | 0) * 10 + (c.get(160) | 0) * 8;
+    if (base > 20000) base = 20000;
+    let cost = base - (c.skill ? (c.skill(17) | 0) : 0) * 5;
+    if (cost < 0) cost = 500;
+    if (cost < idiv(base * 50, 100)) cost = idiv(base * 50, 100);
+    if (ticket < 0) {
+      if ((c.get(30) | 0) < cost) return null;              // 594018：钱不够则什么都不做
+      c.set(30, (c.get(30) | 0) - cost);
+    }
+    // 594027-594054（花钱）与 593977-594004（训练券）：同一段潜力成长
+    const grow = () => {
+      for (let sk = 10; sk <= 17; sk++) S.modGrowth(c, sk, c.index, 15, g);
+      const ranges = [[100, 112], [150, 191], [300, 302]];
+      for (const [a, b] of ranges) {
+        for (let sk = a; sk <= b; sk++) {
+          if (S.sorg && (S.sorg(c, sk) | 0) === 0) continue;
+          S.modGrowth(c, sk, c.index, 20, g);
+        }
+      }
+      if (Elona.CharaFactory && Elona.CharaFactory.refresh) {
+        try { Elona.CharaFactory.refresh(g, c); } catch (e) { /* 派生值重算可失败 */ }
+      }
+    };
+    if (g.playSnd) { try { g.playSnd(61); } catch (e) { /* 无声卡 */ } }
+    if (g.txtef) g.txtef(9);
+    if (ticket >= 0) {
+      const it = inv[ticket];
+      it.f[0] = (it.f[0] | 0) - 1;                          // 593969：只减计数，保留条目
+      if (g.log) g.log(`${c.name} 用训练券去了训练所，潜力提升了！`);
+      grow();
+      return { trained: true, ticket: true, cost: 0 };
+    }
+    if (g.log) g.log(`${c.name} 花 ${cost}gp 去了训练所，潜力提升了！`);
+    grow();
+    return { trained: true, ticket: false, cost };
+  }
+
   /** 593455-593690 专属闲时行为的源码顺序汇合。 */
   function specialIdle(g, c) {
     return allyEatIdle(g, c)
@@ -1418,7 +1485,10 @@
       // 此时才由調教鞭写入的 f[202] 决定同伴是跟随、待机、游走还是发动本职动作。
       // 0-Z9：先按源码顺序走 *label_4306 入口（跟随/80%跳过）与 *label_4307/4308
       // 专属闲时（醉猫 / 夜间入睡），最后才落到 202 指令消费。
-      if ((c.index | 0) > 0 && (c.index | 0) < 16) allyTownSellIdle(g, c);
+      if ((c.index | 0) > 0 && (c.index | 0) < 16) {
+        allyTownSellIdle(g, c);                    // 593870-593951
+        allyTownTrainIdle(g, c);                   // 593953-594057
+      }
       const gate = idleGate(g, c);
       if (gate) {
         if (gate.blocked) return { acted: false, mercy, mounted, idleBlocked: true };
@@ -1853,7 +1923,8 @@
     isHostile, hostileTowards, stepToward, stepAway, randomStep, combatMove,
     detectPlayer, isAllyUnit, allyAcquireTarget,
     preferredDistance, combatStatusSkip, idleModeBlocked, idleGate, drunkCatIdle,
-    nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, allyTownSellIdle, specialIdle,
+    nightSleepIdle, pocketSupplyIdle, snowPlayIdle, allyEatIdle, allyTownSellIdle,
+    allyTownTrainIdle, specialIdle,
     DIRS8, DIR,
   };
 })(window);

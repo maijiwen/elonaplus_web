@@ -522,9 +522,11 @@
    *     时 * 3 < 等级 * 2                 → 1/4 生成
    *     时 < 等级                        → 1/10 生成
    *
-   * 访客的物种选择（源码 `*label_2457`，236391-236833 的 440 行分派）在本项目用
-   * 「城镇市民池 + 低等级」近似（源码对玩家建筑最终落到
-   * `flt calcobjlv(var_58(38,0)), calcfixlv(2)`，等级约 1..3）。
+   * 访客的物种选择（源码 `*label_2457` 236759-236772）：
+   *   `flt calcobjlv(100), calcfixlv(2)`，并用物种过滤 `var_637 = 7`（失落的伊尔瓦
+   *   另有 2/3 概率改 10）。即访客只会是「市井之人」那 23 种（店主/市民/长老/训练师/
+   *   魔法师/情报商/水手/竞技场主人/治疗师/战士/电子巨蛋居民/店员/大富豪/贵族之子/
+   *   观光客/修女/温泉迷/吟游诗人/渔夫），**不会**刷出野兽或怪物。
    *
    * @returns {{spawned:number, level:number}}
    */
@@ -554,7 +556,11 @@
     return out;
   }
 
-  /** 城镇市民物种池（与 populateTown 使用的同一组），作为访客的近似物种 */
+  /**
+   * 0-Z9z：**已废弃**，仅供旧调用方/调试兼容。访客实际物种改由
+   * `CharaFactory.pick(level, { t637: 7 })` 决定（源码 var_637 过滤），
+   * 这里保留一份「市井之人」的示意清单。
+   */
   const VISITOR_FOLK = [16, 39, 440, 441, 495, 69, 70, 74, 269, 326];
 
   /**
@@ -669,19 +675,26 @@
         break;
       }
       if (!pos) continue;
-      // A283（0-Z56 按源码修正）：label_2458 的 `gosub *label_2457` →
-      //   `flt calcobjlv(var_58(38,0)), calcfixlv(2)` + `characreate -1, var_60, -2, 0`。
-      //   自建建筑的 var_65(20) 通常不匹配 label_2457 的具体城镇分支，落到通用兜底
-      //   236832：`flt calcobjlv(玩家等级), calcfixlv(2)` —— 按玩家等级加权选怪（非固定物种池）。
-      //   CharaFactory.create(speciesId=0) 内部即调 pick(level)（= flt），var641 传 calcfixlv(2)。
-      const playerLevel = (p && p.get) ? (p.get(38) | 0) : 1;
+      // 236759-236772（*label_2457）：博物馆/商店地图的随机 NPC **不是怪物**，而是
+      //   `flt calcobjlv(100), calcfixlv(2)` + 物种过滤 `var_637`：
+      //     默认 `var_637 = 7`（店主/市民/长老/训练师/魔法师/情报商/水手/演员/治疗师/
+      //     战士/电子巨蛋居民/店员/大富豪/贵族之子/观光客/修女/温泉迷/吟游诗人/渔夫 —— 共 23 种「市井之人」）；
+      //     `var_65(850) == 70`（失落的伊尔瓦）时 2/3 概率改成 `var_637 = 10`
+      //     （乌鸦商人/学者/丘陵人/丘陵人之子/店主/丘陵人学者 6 种）。
+      //   注意 `if (rnd(1)) var_637 = 5 else var_637 = 7`：HSP 的 rnd(1) 恒为 0，
+      //   所以默认必定走 else → 7。
+      //   以前这里直接按玩家等级走通用兜底（var_637 = 0），于是所有怪物都可能被当成
+      //   「访客」刷进店里，与源码不符。
+      const world = (g.getV65 ? (g.getV65(850) | 0) : 0);
+      let t637 = 7;
+      if (world === 70 && (g.rng.rnd(3) | 0) !== 0) t637 = 10;
       const lv = (Elona.ItemDB && Elona.ItemDB.calcObjLv)
-        ? Elona.ItemDB.calcObjLv(playerLevel, g) : Math.max(1, playerLevel);
+        ? Elona.ItemDB.calcObjLv(100, g) : 100;
       const fix = (Elona.ItemDB && Elona.ItemDB.calcFixLv)
         ? Elona.ItemDB.calcFixLv(2, g) : 2;
       let c = null;
       try {
-        c = Elona.CharaFactory.create(g, 0, lv, pos.x, pos.y, { var641: fix });
+        c = Elona.CharaFactory.create(g, 0, lv, pos.x, pos.y, { var641: fix, t637 });
       } catch (_) { c = null; }
       // 选怪失败（pick 无候选）时，源码 characreate 用 56 号临时槽收尾且不留角色；
       // 项目 create 会返回 null，此处跳过即可（等价）。
