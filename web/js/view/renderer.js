@@ -3279,9 +3279,12 @@
         ctx.arc(px, py, TILE * 0.42, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,248,200,.22)';
         ctx.fill();
+        const pccReady = !!(Elona.PCC && Elona.PCC.ready && Elona.PCC.ready(game.player, game));
+        if (!pccReady && Elona.PCC && Elona.PCC.preload) {
+          Elona.PCC.preload(game.player, game).catch(() => { });
+        }
         const hasSprite = !!(this.sheets.character
-          && (this.charaSpriteIndex(game.player) >= 0
-            || (Elona.PCC && Elona.PCC.ready && Elona.PCC.ready(game.player, game))));
+          && (this.charaSpriteIndex(game.player) >= 0 || pccReady));
         if (hasSprite) {
           this.drawPlayer(game, pvx, pvy);
         } else {

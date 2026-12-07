@@ -153,10 +153,45 @@
     return true;
   }
 
+  /**
+   * 23812-23858：世界地图 / 海图上的载具外观（只对玩家生效）。
+   *   · 世界地图（g.worldMap && mapId !== 47）且 陆上载具 > 0 → pcc_world_<part>.bmp
+   *   · 海图（mapId === 47 && !g.worldMap && !g.shipTrip）且 海上载具 > 0 → pcc_worldship_<part>.bmp
+   *   只在世界地图/海图生效，进入城镇/迷宫等普通地图后自动恢复角色立绘。
+   */
+  function worldVehicleLayer(g, c) {
+    if (!g || !c || (c.index | 0) !== 0 || !g.getV65) return null;
+    const mapId = g.getV65(20) | 0;
+    if (g.worldMap && mapId !== 47) {
+      const lv = g.getV65(667) | 0; // var_65(250 + 417)
+      if (lv > 0) {
+        const v418 = (g.getV65(668) | 0) || lv;
+        const part = v418 % 1000;
+        const palIdx = Math.floor(v418 / 1000);
+        if (part > 0 && partExists('world', part)) return { name: 'world', part, palIdx };
+      }
+    } else if (!g.worldMap && mapId === 47 && !g.shipTrip) {
+      const sv = g.getV65(694) | 0; // var_65(250 + 444)
+      if (sv > 0) {
+        const v445 = (g.getV65(695) | 0) || sv;
+        const part = v445 % 1000;
+        const palIdx = Math.floor(v445 / 1000);
+        if (part > 0 && partExists('worldship', part)) return { name: 'worldship', part, palIdx };
+      }
+    }
+    return null;
+  }
+
   /** 预加载某角色的全部部件图片 */
   async function preload(c, g) {
     ensure(c);
     await loadPalette();
+    const wv = worldVehicleLayer(g, c);
+    if (wv) {
+      const path = BASE + 'pcc_' + wv.name + '_' + wv.part + '.bmp';
+      await loadImage(path).catch(() => { FAILED[path] = true; return null; });
+      return;
+    }
     const riding = isRiding(g, c);
     const jobs = [];
     for (const [name, idx, when] of LAYERS) {
@@ -213,6 +248,8 @@
   }
 
   function pccKey(c, g) {
+    const wv = worldVehicleLayer(g, c);
+    if (wv) return `WV:${wv.name}_${wv.part}_${wv.palIdx}`;
     return (c.pcc || []).join(',') + '|' + (c.get(8) | 0) + '|' + (isRiding(g, c) ? 'R' : '');
   }
 
@@ -226,6 +263,17 @@
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
+    const wv = worldVehicleLayer(gg, c);
+    if (wv) {
+      const path = BASE + 'pcc_' + wv.name + '_' + wv.part + '.bmp';
+      if (FAILED[path] || !IMG[path]) return null;
+      const im = tinted(wv.name, wv.part, wv.palIdx);
+      if (!im) return null;
+      g.drawImage(im, 0, 0);
+      c.__pccCache = { key, canvas: cv };
+      c.__pccFrames = null;
+      return cv;
+    }
     let any = false;
     for (const [name, idx, when] of LAYERS) {
       if (when === 'riding' && !riding) continue;
@@ -297,6 +345,12 @@
   /** 是否全部图片已就绪（用于 renderer 决定是否回退） */
   function ready(c, gg) {
     ensure(c);
+    const wv = worldVehicleLayer(gg, c);
+    if (wv) {
+      const path = BASE + 'pcc_' + wv.name + '_' + wv.part + '.bmp';
+      if (FAILED[path]) return false;
+      return !!IMG[path] && !!PALETTE;
+    }
     const riding = isRiding(gg, c);
     for (const [name, idx, when] of LAYERS) {
       if (when === 'riding' && !riding) continue;

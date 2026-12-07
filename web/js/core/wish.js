@@ -591,7 +591,7 @@
         out.messages.push('あ、それ在庫切れ。');
         out.items.push({ id: 244, count: 3 });
         return out;
-      } else if (cur.id === 1189 || cur.id === 1190) {
+      } else if (cur.id === 1190) {
         spawnGround(g, 1187, 1);
         out.messages.push('あ、それ在庫切れ。');
         out.items.push({ id: 1187, count: 1 });
