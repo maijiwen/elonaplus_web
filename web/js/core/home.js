@@ -211,6 +211,9 @@
     const newRank = (id === DEED_NEW)
       ? limit(((item.f && item.f[25]) | 0), 0, MAX_RANK)
       : oldRank;
+    // 搬家前的旧据点位置（旧世界 + 旧格），用于刷新世界地图、抹掉旧入口
+    const oldSite = site(g);
+    const oldPos = oldSite ? { x: oldSite.x | 0, y: oldSite.y | 0, world: oldSite.world | 0 } : null;
     placeSite(g, x, y, world);
     if (id === DEED_NEW) {
       setRank(g, newRank);
@@ -221,6 +224,30 @@
     //   （250652 的静态放置条件 var_65(24)==0 & var_65(250+259)==0 从此不再成立）
     if (id === DEED_MOVE && rank(g) === 0) g.setV65(259, 1);
     else if (rank(g) !== 0) g.setV65(259, 1);
+    // 249758：世界地图的入口数特性（`cell_featset … 15, cnt\100, cnt/100`）必须重建 ——
+    //   否则旧格子上仍留着 type 15 的入口，玩家在新家之外还能从旧位置进屋。
+    if (Elona.Sites && Elona.Sites.buildWorldFeats) {
+      Elona.Sites.buildWorldFeats(g, world);
+      if (oldPos && oldPos.world && oldPos.world !== world) {
+        Elona.Sites.buildWorldFeats(g, oldPos.world);
+      }
+      // 旧格子在同一个世界且**确实换了位置**：重建整张 bag 已经把旧格挤掉了；
+      //   这里再清一次，防止别处缓存的 feat 残留（渲染/进入都读 g.worldFeats）。
+      if (oldPos && oldPos.world === world && g.worldFeats && g.worldFeats[world]
+        && (oldPos.x !== (x | 0) || oldPos.y !== (y | 0))) {
+        delete g.worldFeats[world][oldPos.x + ',' + oldPos.y];
+        delete g.worldFeats[world]['m' + oldPos.x + ',' + oldPos.y];
+      }
+    }
+    // 232777-232800：搬家/升级后第一次进屋时，旧家的地面物品与居民会被
+    //   全部堆到新家一层的中心格（源码读 inv_7_101.s2 后统一写 var_99(5/6)=中心）。
+    //   只有「等级变了」或「位置变了」才需要 —— 原地重读同一张权利书不折腾行李。
+    {
+      const rankChanged = (id === DEED_NEW && newRank !== oldRank);
+      const posChanged = !oldPos
+        || oldPos.x !== (x | 0) || oldPos.y !== (y | 0) || oldPos.world !== world;
+      g.homeCollapse = (rank(g) >= 1) && (rankChanged || posChanged);
+    }
     // 232918：消耗一本
     item.f[0] = (item.f[0] | 0) - 1;
     if (g.refreshGroundCell) g.refreshGroundCell(item.f[5] | 0, item.f[6] | 0);
@@ -257,8 +284,9 @@
       g.setV65(22, target);
       g.setV65(850, 4);
       g.map.header[6] = 5;                   // var_126(6) = 5（屋内，家具/告示板判定用）
-      g.map.header[18] = def(g).cap;         // 道具上限
-      g.map.header[12] = g.map.header[12] || 3;
+      g.map.header[18] = def(g).cap;         // 道具上限（*label_2432 的 var_126(18)）
+      // 238845：`var_126(12) = 3`；`*label_2432` 里 rank 4（セレブ邸）再改成 8。
+      g.map.header[12] = (rank(g) === 4) ? 8 : (g.map.header[12] || 3);
       g.setV65(76, def(g).value);            // 家の基本価値（*label_2432）
       // var_132(4, 7) = 图块组（234726 的タイルグループ変更会改它）
       const s = site(g);
@@ -279,6 +307,19 @@
       const npcBack = firstVisit ? 0 : restoreNpcs(g, target);
       if (firstVisit && !npcBack) seedNpcs(g);
       if (firstVisit) stashNpcs(g);
+      // 0-Z★：搬家/升级后的第一次进屋 —— 旧家的物品与居民全部堆到一层中心格
+      //   （源码 238868-238880：读 inv_7_101 后 `var_99(5/6) = var_126(0)/2`，
+      //    并把 57..244 的 `var_58(1/2)` 与 `var_58(171/172)` 一齐写成中心）。
+      if (g.homeCollapse && target === 1) {
+        const n = collapseToCenter(g);
+        g.homeCollapse = false;
+        if (n > 0) g.log('搬家的行李都堆在了屋子中央。');
+      }
+      // 238892-238925：等级 5 以上（小城 / 宫殿）且家里没有任何有职能的住户时，
+      //   自动配置 7 名店员/服务 NPC。
+      if (target === 1 && rank(g) >= 5 && !hasStaff(g)) {
+        if (seedShopNpcs(g) > 0) g.log('宅邸里已经安排好了店员。');
+      }
       g.dungeonDepth = 0;
       g.questMap = null;
       g.worldMap = null;
@@ -382,6 +423,15 @@
       return { restored: false, count: kept.length };
     }
     g.groundItems = list.map((o) => (Elona.Item && Elona.Item.fromJSON) ? Elona.Item.fromJSON(o) : o).filter(Boolean);
+    // 换了家地图（等级变化）后旧坐标可能越界 —— 先夹回地图内，免得物品落到画布外
+    let cx = 0, cy = 0;
+    if (g.map) { cx = idiv(g.map.width, 2); cy = idiv(g.map.height, 2); }
+    for (const it of g.groundItems) {
+      const ix = it.f[5] | 0, iy = it.f[6] | 0;
+      if (!g.map || ix < 0 || iy < 0 || ix >= g.map.width || iy >= g.map.height) {
+        it.f[5] = cx; it.f[6] = cy;
+      }
+    }
     // 重建「格子上有物品」标记
     if (g.map) {
       for (let y = 0; y < g.map.height; y++) {
@@ -397,6 +447,43 @@
   /** 本层地面物品（不含背包） */
   function floorItems(g) {
     return (g && g.groundItems) || [];
+  }
+
+  /**
+   * 0-Z★：把地面物品与居民全部堆到地图中心一格 —— 238868-238880 的搬家收尾。
+   *   源码在 rank != 0 的自宅 map_init 里读旧家的 inv_7_101.s2，然后：
+   *     `var_99(5, cnt) = var_126(0)/2 ; var_99(6, cnt) = var_126(1)/2`
+   *     `var_58(1/2/171/172, cnt) = var_126(0)/2, var_126(1)/2`（槽 57..244）
+   *   即所有行李与住户都落在新家正中央，由玩家自己再摆放。
+   */
+  function collapseToCenter(g) {
+    if (!g || !g.map) return 0;
+    const cx = idiv(g.map.width, 2), cy = idiv(g.map.height, 2);
+    let spot = g.map.walkable(cx, cy) ? { x: cx, y: cy } : nearWalkable(g, cx, cy);
+    if (!spot) spot = { x: g.player.x | 0, y: g.player.y | 0 };
+    // 先清空全图的「有物品」标记，再按新坐标重建
+    for (let y = 0; y < g.map.height; y++) {
+      for (let x = 0; x < g.map.width; x++) g.map.cells[y][x][4] = 0;
+    }
+    let n = 0;
+    for (const it of (g.groundItems || [])) {
+      if (!it || (it.f[0] | 0) <= 0) continue;
+      it.f[5] = spot.x; it.f[6] = spot.y;
+      if (g.refreshGroundCell) g.refreshGroundCell(spot.x, spot.y);
+      n++;
+    }
+    // 居民 / 使用人（槽 57..244）：位置与「原位置」都改到中心
+    for (let i = 57; i < 245; i++) {
+      const c = g.charas[i];
+      if (!c || typeof c.get !== 'function') continue;
+      const st = c.get(0) | 0;
+      if (st !== 1 && st !== 2) continue;
+      if (c.__ally || c.__pet || c.__necro) continue;
+      c.x = spot.x; c.y = spot.y;
+      c.set(171, spot.x);
+      c.set(172, spot.y);
+    }
+    return n;
   }
 
   // ------------------------------------------------------------------ NPC
@@ -587,7 +674,57 @@
     return true;
   }
 
-  // ------------------------------------------------------------------ 价值
+  /** 家里是否有「有职能」的住户（var_58(150) != 0，238892 的计数条件） */
+  function hasStaff(g) {
+    for (let i = 57; i < 245; i++) {
+      const c = g.charas[i];
+      if (!c || typeof c.get !== 'function') continue;
+      const st = c.get(0) | 0;
+      if (st !== 1 && st !== 2) continue;
+      if ((c.get(150) | 0) !== 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 238892-238925：等级 5 以上的宅邸自动配备的店员 ——
+   *   杂货店 1@(31,20) role=1006 rank=10 / 武具店 1@(9,20) role=1001 rank=12 /
+   *   万事屋 1@(4,20) role=1008 rank=10 / 鉴定 41@(4,11) role=5 /
+   *   调酒 70@(30,11) role=9 / 治疗 74@(30,4) role=12 / 魔法店 41@(4,4) role=1004 rank=11。
+   */
+  function seedShopNpcs(g) {
+    if (!Elona.CharaFactory || !Elona.CharaFactory.create) return 0;
+    const list = [
+      [1, 31, 20, 1006, 10], [1, 9, 20, 1001, 12], [1, 4, 20, 1008, 10],
+      [41, 4, 11, 5, 0], [70, 30, 11, 9, 0], [74, 30, 4, 12, 0], [41, 4, 4, 1004, 11],
+    ];
+    let slot = 57;
+    let n = 0;
+    for (const [cid, wx, wy, role, rankv] of list) {
+      while (slot < 245 && g.charas[slot]) slot++;
+      if (slot >= 245) break;
+      const p = (g.map && g.map.walkable(wx, wy))
+        ? { x: wx, y: wy }
+        : nearWalkable(g, wx, wy);
+      if (!p) continue;
+      let c = null;
+      try {
+        c = Elona.CharaFactory.create(g, cid, Math.max(1, g.player.level | 0), p.x, p.y, { index: slot });
+      } catch (e) { c = null; }
+      if (!c) continue;
+      c.set(0, 1);
+      c.set(9, 0);
+      c.set(69, 0);
+      c.set(150, role);
+      if (rankv) c.set(151, rankv);
+      g.charas[slot] = c;
+      slot++;
+      n++;
+    }
+    return n;
+  }
+
+  // ---------------------------------------------------------------- 价值
 
   /**
    * 家の価値 —— *label_2451 / *label_2452（235860-235940）。
@@ -985,7 +1122,7 @@
     site, ensureSite, placeSite,
     isDeed, build,
     enter, enterFromWorld, leaveHome, nearWalkable,
-    seedItems, seedNpcs,
+    seedItems, seedNpcs, collapseToCenter, hasStaff, seedShopNpcs,
     stashFloor, restoreFloor, floorItems,
     rememberTile, applyTiles,
     stashNpcs, restoreNpcs,
