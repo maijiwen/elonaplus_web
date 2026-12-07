@@ -1236,6 +1236,13 @@
   function npcTurn(g, c) {
     if (!c || c.get(0) !== 1 || c.index === 0) return { acted: false };
 
+    // 604432（*label_4356）：睡眠 / 麻痹 / 窒息 / 気絶 / 行動不能 / buff57 时跳过行动。
+    //   原版这段在所有角色的 *label_4302 之前执行，故放在本函数最前面。
+    if (Elona.Status && Elona.Status.actionBlocked) {
+      const b = Elona.Status.actionBlocked(g, c);
+      if (b.blocked) return { acted: false, blocked: b.reason };
+    }
+
     // 0-Z9p：物种 701 沉睡的巨人（592374-592385）—— 纯副作用，不结束回合。
     //   源码位置在 592386 的主线 BOSS 分支之前，故调用顺序保持一致。
     const giantR = sleepingGiantAiPre(g, c);

@@ -1043,10 +1043,33 @@
     return out;
   }
 
+  /**
+   * 行动阻断（start.hsp 604432，*label_4356 内）：
+   *   if ( 窒息263>=15 | 睡眠251>0 | (麻痺252>0 & rnd(2)==0) | 気絶256>=60 |
+   *         var_58(181)<0 | (findbuff(57)!=-1 & rnd(10)==0) ) goto *label_4358
+   * 原版 HSP 的 `|` 不短路 —— 两个 rnd 无论前文是否满足都会求值，这里保持一致。
+   * @returns {{blocked:boolean, reason:string|null}}
+   */
+  function actionBlocked(g, c) {
+    if (!c) return { blocked: false, reason: null };
+    const G = (f) => (c.get(f) | 0);
+    const rnd = (n) => ((g && g.rng && typeof g.rng.rnd === 'function') ? g.rng.rnd(n) : 0);
+    const paraRoll = G(252) > 0 ? rnd(2) : -1;
+    const buffRoll = (findbuff(c, 57) !== -1) ? rnd(10) : -1;
+    let reason = null;
+    if (G(263) >= 15) reason = 'dyspnea';         // 窒息
+    else if (G(251) > 0) reason = 'sleep';        // 睡眠
+    else if (paraRoll === 0) reason = 'paralysis';// 麻痹 1/2
+    else if (G(256) >= 60) reason = 'unconscious';// 気絶
+    else if (G(181) < 0) reason = 'incapacitated';
+    else if (buffRoll === 0) reason = 'buff57';
+    return { blocked: !!reason, reason };
+  }
+
   Elona.Status = {
     loadTable, setTable, cbit, cbitmod, findbuff, addbuff, delbuff, healcon,
     healhp, healmp, dmgmp, manaBacklash, healsan, dmgsan, healsp, dmgsp, wet, statusTick, makeSound,
-    curseTick,
+    curseTick, actionBlocked,
     cureAnorexia, foodTick, rotTick, clockHours,
     KIND_FIELD,
     get table() { return STATUS_TABLE; },

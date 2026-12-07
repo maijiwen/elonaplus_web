@@ -1307,6 +1307,27 @@
     //   ↑/↓ 会漏到下面；不在这里拦住，角色就会在弹窗背后走掉。
     if (modalOpen()) { e.preventDefault(); return; }
 
+    // ---------- 3.92) 异常状态导致的行动阻断（start.hsp 604432）----------
+    //   窒息>=15 / 睡眠 / 麻痹(1/2) / 気絶 / 行動不能 / buff57(1/10) 时跳过本次行动，
+    //   但仍消耗一回合（goto *label_4358）。放在弹窗检查之后，避免影响菜单操作。
+    if (game.state === STATE.PLAY && Elona.Status && Elona.Status.actionBlocked) {
+      const b = Elona.Status.actionBlocked(game, game.player);
+      if (b.blocked) {
+        e.preventDefault();
+        const MSG = {
+          dyspnea: '你喘不过气来，什么也做不了。',
+          sleep: '你睡得很沉……',
+          paralysis: '你的身体不听使唤。',
+          unconscious: '你失去了意识。',
+          incapacitated: '你动弹不得。',
+          buff57: '你被定在原地。',
+        };
+        UI.pushMessage(MSG[b.reason] || '你无法行动。');
+        game.endTurn();
+        return;
+      }
+    }
+
     // ---------- 3.95) 宠物竞技场观战 ----------
     // 0-Z24 / 605200-605288（*label_4360）：原版观战循环里
     //   · ←/→ 在存活的出战宠物之间切换镜头（var_1334，snd 5）；
