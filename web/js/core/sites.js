@@ -379,6 +379,26 @@
       //   但**不是随机地城**：创焰龙『凡赛斯达』(659) 就摆在 kazan2 的 (8,6)。
       //   若按随机地城处理，龙永远不会出现，第三章「火焰燃尽之时」无法完成。
       if ((mapId | 0) === 78) return ((level | 0) >= 161) ? 'kazan2' : 'kazan';
+      // 242665-243608：阿穆尔暗笼 74（魂之限）—— 原版是 60 层固定图，不是随机地城。
+      //   1 层 3haka（入口，637 与村民）→ 2 层 3haka2（迷宫口）→ 之后每 10 层一组，
+      //   组内按 `var_65(22)` 的个位分四条路：
+      //     个位 0 → meiq10G（主路）  1 → meiq11G（侧路 A）
+      //     个位 2 → meiq12G（侧路 B）6 → meiq16G（侧路 C）
+      //   G 是十位（1..6），例如 20 → meiq102、36 → meiq163、60 → meiq106（最深层）。
+      //   这些层的楼梯 sub 已经写在 maps/*.json 的 feat 里，映射对了就能逐层走通。
+      if ((mapId | 0) === 74) {
+        const lv = level | 0;
+        if (lv === 1) return '3haka';
+        if (lv === 2) return '3haka2';
+        const g = Math.floor(lv / 10), r = lv % 10;
+        if (g >= 1 && g <= 6) {
+          if (r === 0) return 'meiq10' + g;
+          if (r === 1) return 'meiq11' + g;
+          if (r === 2) return 'meiq12' + g;
+          if (r === 6) return 'meiq16' + g;
+        }
+        return 'meiq101';
+      }
       // 238204-238215：牢狱 41 / 66 → jail1（map_init 里没有任何 characreate，
       //   但缺映射时会退回 vernis；本项目尚未实装入狱流程，先补上以免将来进错图）
       if ((mapId | 0) === 41 || (mapId | 0) === 66) return 'jail1';

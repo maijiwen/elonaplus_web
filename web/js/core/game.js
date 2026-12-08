@@ -96,14 +96,14 @@
    * 这些图的楼梯 feat 带 sub（`cell_featset x, y, 233, 11, <目标 sub>`），
    * 走楼梯时不换 var_65(20)，只换 var_65(22)。
    */
-  const SITE_SUBMAP_IDS = new Set([75, 78, 80, 83, 87, 96]);
+  const SITE_SUBMAP_IDS = new Set([74, 75, 78, 80, 83, 87, 96]);
 
   /**
    * 多子图 site 的**入口层**。原版这些 site 的 var_132(17)（入口危险度）就是
    * 入口层号：星渡收获船 83 = 140、塞尔塔火山 78 = 160。其余多子图 site 的
    * 入口层是 1，不在表里。
    */
-  const SITE_ENTRY_FLOOR = { 78: 160, 83: 140 };
+  const SITE_ENTRY_FLOOR = { 74: 1, 78: 160, 83: 140 };
 
   // 八方向偏移（与原版小键盘方向一致：1..9，5 为等待）
   const DIRS = {
@@ -1343,6 +1343,78 @@
         list.push([665, 20, 13]);
         list.push([605, 15, 10]);
       }
+      // 242665-242993：阿穆尔暗笼 74（魂之限）1 层 3haka —— 637 护送对象 + 村民，
+      //   以及「此前击破过的 BOSS 以灵魂形式现身」的条件 NPC（250+NNN == 1001）。
+      if (id === 74 && (this.getV65(22) | 0) === 1) {
+        list.push([637, 27, 18, { role: 3, ai: 3 }]);     // 护送对象
+        for (const [sp, sx, sy] of [[516, 8, 9], [504, 18, 13], [458, 14, 13],
+          [435, 14, 14], [419, 18, 9], [418, 22, 9], [417, 14, 9], [2, 42, 9],
+          [139, 37, 13], [146, 37, 14], [141, 42, 13], [143, 33, 9], [80, 36, 13],
+          [144, 45, 9], [145, 44, 9]]) {
+          list.push([sp, sx, sy, { role: 4 }]);
+        }
+        // 242752-242888：条件是 250+NNN == 1001（已击破）的亡魂
+        for (const [slot, sp, sx, sy] of [
+          [371, 941, 9, 8], [370, 940, 10, 9], [369, 939, 12, 9],
+          [222, 300, 39, 25], [206, 230, 35, 25], [212, 257, 44, 23],
+          [208, 242, 42, 25], [234, 365, 39, 28], [228, 368, 33, 29],
+          [251, 517, 37, 25], [271, 659, 16, 23], [292, 743, 10, 25],
+          [294, 710, 13, 25], [293, 755, 16, 25],
+        ]) {
+          if ((this.getV65(250 + slot) | 0) === 1001) list.push([sp, sx, sy, { role: 4 }]);
+        }
+        // 242850：250+292 == 1001 时另有随机位置的 740
+        if ((this.getV65(250 + 292) | 0) === 1001) list.push([740, -3, 0, { role: 4 }]);
+        // 其余条件的阈值各不相同，逐条照抄源码
+        if ((this.getV65(250 + 231) | 0) === 1005) list.push([524, 41, 28, { role: 4 }]);
+        if ((this.getV65(250 + 203) | 0) === 1006) list.push([222, 45, 29, { role: 4 }]);
+        if ((this.getV65(250 + 291) | 0) === 1005) list.push([702, 19, 25, { role: 4 }]);
+        if ((this.getV65(250 + 232) | 0) === 1004) list.push([737, 10, 29, { role: 4 }]);
+        if ((this.getV65(250 + 275) | 0) >= 5) list.push([672, 13, 29, { role: 4 }]);
+        if ((this.getV65(250 + 272) | 0) >= 3) list.push([789, 10, 29, { role: 4 }]);
+        if ((this.getV65(250 + 325) | 0) === 2) list.push([886, 19, 28, { role: 4 }]);
+        const v318 = this.getV65(250 + 318) | 0;
+        if (v318 >= 1001) list.push([860, 19, 29, { role: 4 }]);
+        if (v318 >= 101) {
+          list.push([863, -3, 0, { role: 4 }]);
+          list.push([859, -3, 0, { role: 4 }]);
+        }
+        if ((this.getV65(250 + 360) | 0) >= 101) list.push([923, 27, 16, { role: 4 }]);
+        if ((this.getV65(250 + 361) | 0) >= 60) {
+          list.push([925, 36, 9, { role: 4 }]);
+          list.push([926, 39, 9, { role: 4 }]);
+        }
+        // 242976-242992：repeat 8 的 465（role 4）与 191（无 role），都敌对
+        for (let i = 0; i < 8; i++) {
+          list.push([465, -3, 0, { role: 4, rel: -1, ai: 2 }]);
+          list.push([191, -3, 0, { rel: -1, ai: 2 }]);
+        }
+      }
+      // 242994-243104：74 的 2 层 3haka2 —— 15 名「亡魂」按 250+395..409 == 1 出现
+      if (id === 74 && (this.getV65(22) | 0) === 2) {
+        for (const [slot, sp, sx, sy] of [
+          [395, 379, 43, 20], [396, 378, 45, 20], [397, 377, 47, 20],
+          [398, 175, 43, 17], [399, 177, 45, 17], [400, 178, 47, 17],
+          [401, 938, 21, 6], [402, 492, 23, 6], [403, 421, 23, 6],
+          [404, 385, 27, 6], [405, 384, 29, 6], [406, 26, 31, 6],
+          [407, 27, 33, 6], [408, 32, 21, 10], [409, 25, 23, 10],
+        ]) {
+          if ((this.getV65(250 + slot) | 0) === 1) list.push([sp, sx, sy, { role: 4 }]);
+        }
+      }
+      // 243592-243608：74 的 60 层 meiq106 —— 迷子 1034 @(8,21)
+      if (id === 74 && (this.getV65(22) | 0) === 60) {
+        list.push([1034, 8, 21, { role: 4 }]);
+      }
+      // 243198 等：楼梯口的亡魂守卫 1037 —— 只出现在 11/12/16/26/36/46/56 层
+      if (id === 74) {
+        const g1037 = {
+          11: [17, 2], 12: [17, 2], 16: [17, 12], 26: [17, 12],
+          36: [17, 12], 46: [17, 12], 56: [17, 12],
+        };
+        const pos = g1037[this.getV65(22) | 0];
+        if (pos) list.push([1037, pos[0], pos[1], { role: 3, ai: 3 }]);
+      }
       // 238265-238295：地图 32（パルミア大使館 / office_1）固定 NPC
       //   4 名店主(173, role=1012/1013, rank=10)、3 名 16(role=4)、3 名 39(role=4)、4 名吟游诗人 77(role=14)
       if (id === 32) {
@@ -2420,6 +2492,36 @@
       } else if (name === 'lumiest' && (this.getV65(250 + 215) | 0) !== 0) {
         M.write(this, 18, 45, 231, 11, 20, 0);
       }
+    }
+
+    /**
+     * 242665-243608：阿穆尔暗笼 74（魂之限）的「分叉楼梯」。
+     *
+     * 原版每层只有一格楼梯，且**随机通向两条下一层之一**：
+     *   243184-243195  `if (rnd(2)==0) var_1854=1 else 0`
+     *                  `if (var_1854==0) cell_featset x,y,var_1607,10,<A>`
+     *                  `else             cell_featset x,y,var_1607,10,<B>`
+     * 这些 cell_featset 不在 .obj 里，必须在载入该层之后补写，
+     * 否则玩家进了 16 层就再也下不去（该层的 .obj 只有上行楼梯）。
+     *
+     * var_1607 = 232（227334 的默认楼梯图块）。
+     */
+    applySite74Stairs(sub) {
+      const M = Elona.MapFeat;
+      if (!this.map || !M || !M.write) return false;
+      // 层号 → [x, y, [两条分支的目标层]]
+      const TABLE = {
+        16: [17, 12, [11, 12]], 21: [17, 2, [11, 12]], 22: [6, 7, [11, 12]],
+        26: [17, 12, [21, 22]], 31: [11, 4, [21, 22]], 32: [23, 4, [21, 22]],
+        36: [17, 12, [31, 32]], 41: [17, 2, [31, 32]], 42: [11, 4, [31, 32]],
+        46: [17, 12, [41, 42]], 51: [23, 4, [41, 42]], 52: [6, 7, [41, 42]],
+        56: [17, 12, [51, 52]],
+      };
+      const e = TABLE[sub | 0];
+      if (!e) return false;
+      const target = e[2][this.rng.rnd(2)];
+      M.write(this, e[0], e[1], 232, 10, target, 0);
+      return true;
     }
 
     /**
@@ -6240,6 +6342,8 @@
         if (!restored) {
           this.mef = new Elona.Mef();
           this.spawnMapInitNpcs(sid);
+          // 0-Z9z：阿穆尔暗笼 74 的分叉楼梯（每层随机两条下一层之一）
+          if (sid === 74) this.applySite74Stairs(s);
         }
         this.syncCharaCells();
         this.restoreParty();
@@ -6450,40 +6554,14 @@
         return ok;
       }
 
-      // 魂之限（site 74 / 阿穆尔暗笼）：原版是 60 层固定地图（3haka / 3haka2 / meiqNNN，
-      //   242665-243608）。本项目沿用「地城 + 剧情层摆放」的既有口径（与地图 3/49/76 相同），
-      //   层数上限取源码 242667 的 var_126(10)=60。
-      if ((site.fields[16] | 0) === 74) {
-        const start = 1, bottom = 60;
-        this.dungeonFloors = {};
-        this._floorKey = null;
-        this.dungeonSiteId = 74;
-        this.dungeonMinDepth = start;
-        this.dungeonMaxDepth = bottom;
-        this.dungeonCleared = false;
-        this.dungeonAwake = false;
-        this.dungeonKind = 20;
-        this.isRandomDungeon = false;
-        this.dungeonMedalSeed = 0;
-        this.dungeonCoreSeed = 0;
-        const p = this.player;
-        if (!this.townSnapshot) {
-          this.townSnapshot = {
-            map: this.map ? this.map.name : 'vernis', x: p.x, y: p.y,
-            charas: this.charas.slice(), items: this.groundItems.slice(),
-          };
-        }
-        this.setV65(20, 74);
-        await this.enterDungeon(start, false, { fromEntrance: true });
-        this.setV65(20, 74);
-        this.log(`你进入了${siteLabel}。`);
-        return true;
-      }
+      // 0-Z9z：魂之限（site 74 / 阿穆尔暗笼）已改为**原版 60 层固定图**
+      //   （242665-243608：1 层 3haka / 2 层 3haka2 / 之后 meiq10G·11G·12G·16G），
+      //   由 SITE_SUBMAP_IDS + sites.fileOf(74, sub) 处理，不再走随机地城。
 
       // 0-Z95：塞尔塔火山 78 虽然是 kind 20，但它是 160/161 两层固定图
       //   （244356-244369 `map_initcustom "kazan"/"kazan2"`），必须走下面的
       //   固定图分支，不能当成随机地城 —— 否则创焰龙 659 永远不会出现。
-      if (kind >= 20 && kind <= 27 && (site.id | 0) !== 78) {
+      if (kind >= 20 && kind <= 27 && (site.id | 0) !== 78 && (site.id | 0) !== 74) {
         // 237321-237331：金字塔（37）需要招待状（var_65(250+212) != 0）才可进入
         if ((site.id | 0) === 37 && (this.getV65(250 + 212) | 0) === 0) {
           if (wasWorldMap && this.siteReturn) {
@@ -6569,6 +6647,8 @@
         this.mef = new Elona.Mef();
         // A49：map_init 里不走城镇表的固定 NPC（拉娜的诺恩 / 中央神殿的守卫）
         this.spawnMapInitNpcs(site.id);
+        // 0-Z9z：阿穆尔暗笼 74 的分叉楼梯
+        if ((site.id | 0) === 74) this.applySite74Stairs(entrySub);
         // 0-Z95：塞尔塔火山 78 的角色直接写在 .obj 里（kind==1），不像其它
         //   固定图由 map_init 的 `characreate` 摆放 —— loadMap 只处理地形与
         //   地面物品，这里按 objects 补出角色。创焰龙『凡赛斯达』659 就在
