@@ -101,6 +101,11 @@
   const SCENE_GOSUB = {
     2104: 'redraw', 2111: 'cutscene', 2130: 'flash', 2131: 'face',
     2132: 'face', 69: 'bgm', 2892: 'balloon', 2896: 'hotbar', 3030: 'face',
+    // 304411-304420：*label_2879 是「存档」子程序。在禁止存档的地图里它只
+    //   会打一句「ここではセーブされない」，其余情况写存档文件 —— 两者都
+    //   与对话结果无关。此前没有登记，拉谢尔（639）的委托分支在 `gosub
+    //   *label_2879` 处被判 blocked，第三章「沙暴之拉谢尔」的流程直接卡死。
+    2879: 'save',
   };
   /** 可以安全忽略的 map/演出指令（不影响对话结果） */
   const NOOP_OPS = {
@@ -142,15 +147,82 @@
     return BY_SERVICE ? (BY_SERVICE.get(svc | 0) || null) : null;
   }
 
+  /**
+   * 0-Z94：把 HSP 的整除运算符 `\` 翻成 JS 可执行的 `IDIV(a,b)`。
+   *
+   * 编译后的条件字符串是源码原文（例：`V(250 + 312) \ 2 == 0`），而 `\` 在
+   * JavaScript 里不是运算符 —— `new Function` 会直接抛 SyntaxError，ev() 的
+   * catch 把整条表达式降级成 0，于是**所有带 `\` 的条件恒为「否」**。
+   * 受影响的条件在 talkscripts.json 里有 108 条，其中包括：
+   *   · 睿智之索菲亚  `250+312 \ 2 == 0`（永远进不了交付分支）
+   *   · 奈赫尔塔多    `250+440 \ 10 == 1`（魂之限的进度判定）
+   *   · 加鲁吉姆      `250+274 \ 10 == 2`
+   *   · 卡娜维珈      `250+377 \ 3 == 0`（音乐会完成后的报酬）
+   *
+   * 这里按「紧邻的左操作数（含函数名与配对括号） \ 右操作数」反复替换，
+   * 直到表达式里没有 `\`。HSP 的 `\` 优先级高于比较、低于加减，与这种
+   * 取「最近一个初等项」的做法一致。
+   */
+  function fixIdiv(src) {
+    let s = String(src);
+    if (s.indexOf('\\') < 0) return s;
+    const isWord = (ch) => /[A-Za-z0-9_.]/.test(ch);
+    for (let guard = 0; guard < 64 && s.indexOf('\\') >= 0; guard++) {
+      const idx = s.indexOf('\\');
+      // ---- 左操作数 ----
+      let i = idx - 1;
+      while (i >= 0 && s[i] === ' ') i--;
+      if (i < 0) break;
+      let leftStart;
+      if (s[i] === ')') {
+        let depth = 0, j = i;
+        for (; j >= 0; j--) {
+          if (s[j] === ')') depth++;
+          else if (s[j] === '(') { depth--; if (depth === 0) break; }
+        }
+        let k = j - 1;
+        while (k >= 0 && isWord(s[k])) k--;
+        leftStart = k + 1;
+      } else {
+        let k = i;
+        while (k >= 0 && isWord(s[k])) k--;
+        leftStart = k + 1;
+      }
+      const left = s.slice(leftStart, i + 1);
+      // ---- 右操作数 ----
+      let j2 = idx + 1;
+      while (j2 < s.length && s[j2] === ' ') j2++;
+      let end;
+      if (s[j2] === '(') {
+        let depth = 0, k2 = j2;
+        for (; k2 < s.length; k2++) {
+          if (s[k2] === '(') depth++;
+          else if (s[k2] === ')') { depth--; if (depth === 0) break; }
+        }
+        end = k2 + 1;
+      } else {
+        let k2 = j2;
+        while (k2 < s.length && isWord(s[k2])) k2++;
+        end = k2;
+      }
+      const right = s.slice(j2, end);
+      if (!left || !right) break;
+      s = s.slice(0, leftStart) + 'IDIV(' + left + ',' + right + ')' + s.slice(end);
+    }
+    return s;
+  }
+
   /** 表达式求值：new Function 里是 sloppy 模式，所以可以用 with */
-  function ev(js, S) {    let fn = evCache.get(js);
+  function ev(js, S) {
+    const fixed = fixIdiv(js);
+    let fn = evCache.get(fixed);
     if (!fn) {
       try {
-        fn = new Function('S', 'with (S) { return (' + js + '); }');
+        fn = new Function('S', 'with (S) { return (' + fixed + '); }');
       } catch (e) {
         fn = () => 0;
       }
-      evCache.set(js, fn);
+      evCache.set(fixed, fn);
     }
     try { return fn(S); } catch (e) { return 0; }
   }
@@ -509,6 +581,8 @@
         // ---- 常用函数 ----
         rnd,
         limit: (v, a, b) => Math.max(a, Math.min(b, v)),
+        // 0-Z94：HSP 整除（见 fixIdiv）
+        IDIV: (a, b) => { const d = (b | 0) || 1; return Math.trunc((a | 0) / d); },
         sqrt: (v) => Math.sqrt(v),
         int: (v) => Math.trunc(v),
         evid: () => (Elona.Event && Elona.Event.evid ? Elona.Event.evid(g) : 0),

@@ -96,7 +96,7 @@
    * 这些图的楼梯 feat 带 sub（`cell_featset x, y, 233, 11, <目标 sub>`），
    * 走楼梯时不换 var_65(20)，只换 var_65(22)。
    */
-  const SITE_SUBMAP_IDS = new Set([87, 96]);
+  const SITE_SUBMAP_IDS = new Set([75, 80, 83, 87, 96]);
 
   // 八方向偏移（与原版小键盘方向一致：1..9，5 为等待）
   const DIRS = {
@@ -1626,6 +1626,104 @@
         list.push([651, 26, 7, { role: 3 }]);
         for (let i = 0; i < 5; i++) list.push([164, -3, 0, { role: 3 }]);
       }
+      // 243610-243694：伊尔瓦神立图书馆 72（3lib）—— 第三章「真身」的舞台。
+      //   玛利亚 622@(30,24)、索菲亚 624@(31,3)；`250+266 >= 1002` 时阿莉贝尔
+      //   796@(24,16) 出现（此时巨大蚁已在本层回合事件里被清除，见 mapturnevent）；
+      //   `250+266 >= 6` 时魔法书作家 621 换成 642 的贴图（源码 var_58(7)=642+19*1000）。
+      //   另有 4 名店员 620、4 名读者 623、随机刷新的 264/354 各 3 只。
+      if (id === 72) {
+        if ((this.getV65(250 + 266) | 0) >= 1002) list.push([796, 24, 16, { role: 3 }]);
+        list.push([624, 31, 3, { role: 3 }]);
+        list.push([622, 30, 24, { role: 3 }]);
+        const sp = (this.getV65(250 + 266) | 0) >= 6 ? (642 + 19 * 1000) : 0;
+        list.push([621, 32, 27, sp ? { role: 3, sprite: sp } : { role: 3 }]);
+        list.push([620, 1, 22, { role: 1020 }]);
+        list.push([620, 22, 23, { role: 1008, rank: 38 }]);
+        list.push([620, 11, 23, { role: 1003, rank: 25 }]);
+        list.push([620, 4, 25, { role: 1004, rank: 32 }]);
+        for (let i = 0; i < 3; i++) {
+          list.push([572, -3, 0, { role: 4 }]);
+          list.push([573, -3, 0, { role: 4 }]);
+          list.push([574, -3, 0, { role: 4 }]);
+        }
+        for (let i = 0; i < 3; i++) {
+          list.push([264, -3, 0, { role: 2, ai: 2, rel: -1 }]);
+          list.push([354, -3, 0, { role: 2, ai: 2, rel: -1 }]);
+        }
+        for (let i = 0; i < 4; i++) list.push([623, -3, 0, { role: 3 }]);
+      }
+      // 243697-243848：阳牢之塔 75 —— 1 层 3sazin、60 层 4sazin（绿洲度假地）。
+      //   第三章三名委托 NPC 都在这里：西纳阿 640@(39,6)、卡加多 641@(32,21)
+      //   （`250+269 < 1000` 时才在，任务推进后他搬到收获船）、拉谢尔 639@(7,17)
+      //   （60 层）。此前 fileOf(75) 退回 vernis，整座塔都进不去。
+      if (id === 75) {
+        const fl = this.getV65(22) | 0;
+        if (fl >= 60) {
+          list.push([639, 7, 17, { role: 3 }]);
+          for (const [sx, sy] of [[33, 1], [34, 1], [35, 1]]) list.push([337, sx, sy, { role: 2, ai: 2, rel: -1 }]);
+          list.push([407, 22, 18, { role: 1003, rank: 20 }]);
+          list.push([407, 18, 20, { role: 1002, rank: 30 }]);
+          list.push([407, 12, 20, { role: 1004, rank: 18 }]);
+          for (let i = 0; i < 16; i++) list.push([263, -3, 0, { role: 3 }]);
+        } else {
+          list.push([640, 39, 6, { role: 3 }]);
+          if ((this.getV65(250 + 269) | 0) < 1000) list.push([641, 32, 21, { role: 3 }]);
+          list.push([1, 24, 20, { role: 1001, rank: 22 }]);
+          list.push([1, 12, 9, { role: 1006, rank: 35 }]);
+          list.push([41, 8, 15, { role: 1004, rank: 21 }]);
+          list.push([1, 13, 22, { role: 1005, rank: 28 }]);
+          list.push([70, 25, 8, { role: 9 }]);
+          list.push([40, 9, 22, { role: 7 }]);
+          list.push([41, 22, 9, { role: 5 }]);
+          list.push([69, 24, 6, { role: 8 }]);
+          list.push([74, 37, 28, { role: 12 }]);
+          for (const [sx, sy] of [[1, 23], [8, 1]]) list.push([634, sx, sy, { role: 2, ai: 2, rel: -1 }]);
+          for (const [sx, sy] of [[43, 2], [1, 1]]) list.push([255, sx, sy, { role: 2, ai: 2, rel: -1 }]);
+          for (let i = 0; i < 4; i++) list.push([260, -3, 0, { role: 2, ai: 2, rel: -1 }]);
+          for (let i = 0; i < 8; i++) list.push([180, -3, 0, { role: 3, rel: -1 }]);
+        }
+      }
+      // 243850-243999：沉睡的神舰 80 —— 1 层 7bship、60 层 8bship（上層）、70 层 87bship。
+      //   第三章「铁骑士加鲁吉姆」的 668@(15,10) 在 60 层；1 层的 817 是
+      //   「旧友的重逢」护送到位后的贝尔法特（`250+309 >= 1000` 才出现）。
+      if (id === 80) {
+        const fl = this.getV65(22) | 0;
+        if (fl >= 70) {
+          list.push([669, 9, 3, { role: 19, sprite: 761 + 15 * 1000, sex: 1 }]);
+          list.push([669, 7, 7, { role: 19, sprite: 761 + 15 * 1000, sex: 0 }]);
+          list.push([669, 3, 11, { role: 19, sprite: 761 + 15 * 1000, sex: 1 }]);
+          list.push([669, 5, 15, { role: 19, sprite: 761 + 15 * 1000 }]);
+          for (const [sx, sy] of [[21, 1], [22, 1], [21, 11], [3, 3]]) list.push([670, sx, sy, { role: 3 }]);
+        } else if (fl >= 60) {
+          if ((this.getV65(250 + 293) | 0) >= 2) {
+            const has = (this.charas || []).some((c) => c && (c.get(0) | 0) === 1 && (c.get(27) | 0) === 756);
+            if (!has) list.push([756, 12, 29, { role: 3 }]);
+          }
+          list.push([668, 15, 10, { role: 3 }]);
+          list.push([669, 25, 5, { role: 7 }]);
+          list.push([669, 13, 4, { role: 5 }]);
+          list.push([669, 4, 7, { role: 8 }]);
+          list.push([669, 22, 48, { role: 12 }]);
+          for (let i = 0; i < 6; i++) list.push([262, -3, 0, { role: 2, ai: 2, rel: -1 }]);
+          for (let i = 0; i < 10; i++) list.push([670, -3, 0, { role: 4 }]);
+        } else {
+          if ((this.getV65(250 + 296) | 0) >= 10) list.push([684, 6, 14, { role: 3 }]);
+          if ((this.getV65(250 + 309) | 0) >= 1000) list.push([817, 6, 12, { role: 3 }]);
+          list.push([669, 8, 16, { role: 1001, rank: 32 }]);
+          list.push([669, 22, 5, { role: 1006, rank: 28 }]);
+          list.push([669, 7, 5, { role: 1011, rank: 15 }]);
+          for (let i = 0; i < 12; i++) list.push([670, -3, 0, { role: 4 }]);
+        }
+      }
+      // 244370-244382：星渡收获船 83 —— 140 层 sqSpace。卡加多 641 在任务推进到
+      //   `250+269 > 1000`（即「回去交任务」阶段）后出现在 (2,19)。
+      if (id === 83) {
+        if ((this.getV65(22) | 0) >= 141) {
+          // 141 层 sqSpace2 只有怪物，没有固定 NPC（源码 244383 起）
+        } else if ((this.getV65(250 + 269) | 0) > 1000) {
+          list.push([641, 2, 19, { role: 3 }]);
+        }
+      }
       // 地图 77（5cave，ルストール仙窟）是 kind 3 城镇 → enterSite 走
       //   travelToTown → populateTown，不会走本函数；它的 652/651/650/653 等
       //   剧情 NPC 已由 tools/extract_town_npcs.py 提取到 town_npcs.json 的
@@ -3040,7 +3138,13 @@
         const curSub = this.getV65(22) | 0;
         if (SITE_SUBMAP_IDS.has(siteId) && (this.dungeonDepth | 0) === 0 && !this.questMap) {
           const target = sub > 0 ? sub : (up ? curSub - 1 : curSub + 1);
-          if (target >= 1) {
+          // 0-Z93：多层的固定 site（75 阳牢之塔 1/60、80 沉睡的神舰 1/60/70、
+          //   83 星渡收获船 140/141）的「入口层」不是 1，而是 site 的 var_132(17)。
+          //   在入口层再往上走应当离开该 site，而不是进一个不存在的子图
+          //   （否则 83 的 140 层上楼会去 139 层 → 文件不存在 → 卡住）。
+          const minLv = (Elona.Sites && Elona.Sites.minLevel)
+            ? Math.max(1, Elona.Sites.minLevel(siteId) | 0) : 1;
+          if (target >= minLv) {
             const pr = this.enterSiteSubMap(siteId, target);
             if (pr && pr.catch) pr.catch((e) => this.log(`进入子区域失败：${e.message}`));
             return { ok: true, up, floor: target, map: 'siteSub', pending: pr };
@@ -4545,6 +4649,15 @@
                   if (mc2) { mc2.set(9, -3); mc2.set(69, 0); }
                 }
               }
+            }
+          } else if (siteId === 69 && (this.getV65(250 + 251) | 0) === 1) {
+            // 241316-241324：犬神之森（69）最深层 —— `250+251 == 1`（已接
+            //   「犬神之尾」）时随机位置摆出白炎『艾斯托克』517。击杀后
+            //   storykill 把 250+251 推进到 3（200900-200911）。
+            const spot = this.randWalkableCell();
+            if (spot) {
+              const c = Elona.CharaFactory.create(this, 517, flv, spot.x, spot.y);
+              if (c) { c.set(9, -3); c.set(69, 0); }
             }
           }
         }

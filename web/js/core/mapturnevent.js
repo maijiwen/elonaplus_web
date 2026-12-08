@@ -545,6 +545,43 @@
   }
 
   // ==========================================================================
+  // 248246-248254  地图 72（伊尔瓦神立图书馆）：巨大蚁 796 的清除
+  //   源码：`var_132(16, var_65(20)) == 72` 时把地形改成 type 8，若
+  //   `250+266 == 1001`（三件交付物已齐）则消灭场上的 796、`evadd 44`，
+  //   任务推进到 1002 —— 之后 map_init 会在 (24,16) 重新摆出阿莉贝尔 796。
+  // ==========================================================================
+  function map72(g) {
+    if (V(g, 250 + 266) !== 1001) return;
+    const target = allChars(g).find((c) => c && c.get && (c.get(0) | 0) === 1
+      && (c.get(27) | 0) === 796);
+    if (target && Elona.Chara && typeof Elona.Chara.vanquish === 'function') {
+      Elona.Chara.vanquish(g, target.index | 0);
+    }
+    if (g.events && typeof g.events.add === 'function') g.events.add(44, 0, 0);
+    S(g, 250 + 266, 1002);
+    log(g, '日记更新了。');
+  }
+
+  // ==========================================================================
+  // 248335-248346  地图 83（星渡收获船）140 层：清空怪物后卡加多现身
+  //   源码：`250+2 >= 1010`（主线进度）且 `250+269 == 1000` 时消灭 641、
+  //   `evadd 44`，任务推进到 1001。
+  // ==========================================================================
+  function map83(g) {
+    if (V(g, 22) !== 140) return;
+    if (V(g, 250 + 2) < 1010) return;
+    if (V(g, 250 + 269) !== 1000) return;
+    const target = allChars(g).find((c) => c && c.get && (c.get(0) | 0) === 1
+      && (c.get(27) | 0) === 641);
+    if (target && Elona.Chara && typeof Elona.Chara.vanquish === 'function') {
+      Elona.Chara.vanquish(g, target.index | 0);
+    }
+    if (g.events && typeof g.events.add === 'function') g.events.add(44, 0, 0);
+    S(g, 250 + 269, 1001);
+    log(g, '日记更新了。');
+  }
+
+  // ==========================================================================
   // 主分派（严格按源码顺序；有 return 的分支与源码一致）
   // ==========================================================================
   function tick(g) {
@@ -569,6 +606,8 @@
     if (mapId === 81) { map81(g); if (V(g, 22) === 5) return out; }
     if (mapId === 11) { map11(g); if (V(g, 22) === 25) return out; }
     if (mapId === 61) map61(g);
+    if (mapId === 72) map72(g);
+    if (mapId === 83) map83(g);
     if (mapId === 96) map96(g);
     if (mapId === 54) map54Shelter(g);
     if (mapId === 41) map41(g);

@@ -365,6 +365,15 @@
       if ((mapId | 0) === 43 || (mapId | 0) === 45) return 'station-nt1';
       if ((mapId | 0) === 84) return 'shoten';             // 238565-238566 魔女居所
       if ((mapId | 0) === 93) return 'proud';              // 238576-238577 恶魔岬
+      // 243697-243848：阳牢之塔 75 —— `var_65(22)==1` 时 `map_initcustom "3sazin"`，
+      //   60 层（绿洲度假地）时 `map_initcustom "4sazin"`。world_sites 的 mapFile
+      //   表里没有 75，缺这条映射会退回 site.mapFile='vernis'，玩家从大地图进塔
+      //   会落到韦尔尼斯，第三章的拉谢尔 / 西纳阿 / 卡加多三名委托 NPC 全部不可达。
+      if ((mapId | 0) === 75) return ((level | 0) >= 60) ? '4sazin' : '3sazin';
+      // 244370-244382：星渡收获船 83 —— 140 层 `map_initcustom "sqSpace"`，
+      //   141 层 `map_initcustom "sqSpace2"`。同样缺映射会退回 vernis，
+      //   导致「遥远的星之海」的任务地城（收获船二层）根本进不去。
+      if ((mapId | 0) === 83) return ((level | 0) >= 141) ? 'sqSpace2' : 'sqSpace';
       // 238204-238215：牢狱 41 / 66 → jail1（map_init 里没有任何 characreate，
       //   但缺映射时会退回 vernis；本项目尚未实装入狱流程，先补上以免将来进错图）
       if ((mapId | 0) === 41 || (mapId | 0) === 66) return 'jail1';
