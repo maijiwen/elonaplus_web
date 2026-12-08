@@ -35,9 +35,12 @@
     12: { 3: 'sqcat', 4: 'sqwar' },                          // 约温：猫 / 战争
     14: { 3: 'thiefguild' },                                 // 达尔菲：盗贼公会
     36: { 3: 'mageguild', 20: 'sqSewer' },                   // 鲁米埃斯特：法师公会 / 地下水道
-    // 第二章支线：244874（海贼船）/ 244889（忍者屋敷）/ 245179（朱伊安地下通路）/ 245445（女仆馆）
+    // 第二章支线：244484 / 244587 / 244600 / 244874 / 244889 / 245179 / 245380 / 245445 / 245494
+    50: { 3: 'sqEulderna' },                                // 艾雷尔：牵制作战（乔装引开艾沃达纳军）
+    51: { 3: 'sqRevenge', 10: 'sqRevenge2' },              // 路奥萨：复仇的尽头（蘑菇 / 考拉）
     53: { 3: 'sqPirate', 5: 'ninjya' },                     // 库阿尔姆：海贼船内部 / 忍者屋敷
     55: { 3: 'sqJuere' },                                   // 梅尔加斯：朱伊安地下通路
+    57: { 3: 'sqHitman' },                                  // 路多斯：H 妹妹的讨伐
     61: { 1: 'maidhouse', 3: 'goki' },                      // 女仆馆 / 恶魔之巢（茶色恶魔退治，245494）
   };
   const SUBMAP_TITLES = {
@@ -45,6 +48,7 @@
     fighterguild: '战士公会', sqkamikaze: '神风', sqcat: '猫的巢穴', sqwar: '战争的巢穴',
     thiefguild: '盗贼公会', mageguild: '法师公会', sqSewer: '地下水道',
     sqPirate: '海贼船内部', ninjya: '忍者屋敷', sqJuere: '地下通路', maidhouse: '女仆馆', goki: '恶魔之巢',
+    sqEulderna: '艾沃达纳军阵地', sqRevenge: '蘑菇山', sqRevenge2: '考拉山', sqHitman: 'H 妹妹的地下室',
   };
   function townSubMapFile(townId, sub) {
     const t = TOWN_SUBMAPS[townId | 0];
