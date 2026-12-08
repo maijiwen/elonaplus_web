@@ -481,6 +481,15 @@
             }
             return (VXA[(498 * 1000 + (i | 0)) * 1000 + (j | 0)] | 0);
           }
+          // var_82(skill, chara) —— 全局角色技能数组。源码第二下标是**角色编号**
+          //   （var_82(17, var_581) 皇女魅力判定、var_82(158, var244) 等共 7 处）。
+          //   此前统一按局部数组 VXA[82*1000+skill] 读取、丢掉 chara 下标，导致
+          //   魅力/技能门槛恒为 0：皇女交付永远走「不细工」分支，任务无法推进。
+          if ((n | 0) === 82 && j !== undefined) {
+            const c = (g && g.charas) ? g.charas[j | 0] : null;
+            if (c && typeof c.skill === 'function') return (c.skill(i | 0) | 0);
+            return 0;
+          }
           return (VXA[(n | 0) * 1000 + (i | 0)] | 0);
         },
         // ---- 具名局部量 ----
