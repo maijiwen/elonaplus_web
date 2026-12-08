@@ -471,7 +471,8 @@
    *             → 清 cell + `var_58(0,cnt)=8`（离场）。
    *   宠物竞技场：`repeat 16 ... if (cnt==0|56) continue; if (var_1635(cnt)==0)`
    *             → `var_58(0,cnt)=6; x=0; y=0`（离场）；出战宠物 state=1。
-   * 网页版城镇 NPC 占 57..131 槽、state=1，换图时不会自动离场，于是会站在竞技场
+   * 网页版城镇 NPC 占 57..161 槽（奥尔德兰单独放宽到 105 格）、state=1，
+   * 换图时不会自动离场，于是会站在竞技场
    * 场地上。这里把非参赛角色临时离场，原状态记到 `g.arena.hidden`，
    * 由 game.leaveArenaMap 调 restoreArenaCivilians() 还原。
    */
@@ -485,13 +486,13 @@
       //   源码 238722 / 238768 的 repeat 16 只扫同伴槽 0..15，
       //   观众是 57+ 槽的地图内嵌角色，原版换图时才随地图一起消失。
       if (c.arenaAudience) continue;
-      // 人竞技场：只清镇民（源码 var_58(9)==10；网页版镇民用槽 57..131 +
+      // 人竞技场：只清镇民（源码 var_58(9)==10；网页版镇民用槽 57..161 +
       //   var_58(150)==3 固定居民标记，关系为 0，两种口径都认）。
       // 宠物竞技场：把所有非出战角色清场（源码 var_1635==0）。
       const relation = c.get(9) | 0;
       const role = c.get(150) | 0;
       const idx = c.index | 0;
-      const isTown = relation >= 10 || (idx >= 57 && role >= 3) || (idx >= 16 && idx <= 131 && role >= 4);
+      const isTown = relation >= 10 || (idx >= 57 && role >= 3) || (idx >= 16 && idx <= 162 && role >= 4);
       const isPet = !!a.petMode;
       if (!isPet && !isTown) continue;
       hidden.push({ index: idx, x: c.x | 0, y: c.y | 0, relation });

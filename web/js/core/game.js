@@ -1207,7 +1207,7 @@
         }
         return null;
       };
-      const spawn = (creatureId, x, y, role, level, extra) => {
+      const spawn = (creatureId, x, y, role, level, extra, entry) => {
         const slot = nextSlot++;
         if (slot >= slotEnd) return null;
         let pos;
@@ -1226,15 +1226,19 @@
           return null;
         }
         if (!c) return null;
-        c.set(9, 0);                                  // 中立
-        c.set(69, 0);
+        // 0-Z9z：rel / ai 来自源码 `var_58(9) = var_58(69) = -1`（敌对卫兵）
+        //   与 `var_58(202) = 2`（市民）。奥尔德兰的 572/573/574 卫兵是敌对的，
+        //   城镇表此前只能生成中立 NPC，这批人会变成「站着不动的市民」。
+        const rel = (entry && entry.rel !== undefined) ? (entry.rel | 0) : 0;
+        c.set(9, rel);
+        c.set(69, rel);
         if (role) c.set(150, role);
         if (extra) extra(c);
         // 0-Z50 / 219323-219324 + 593854-593867：记下「家」坐标并设为归位式游荡，
         // 城镇 NPC 只会在出生点附近 ±1~2 格活动，远离时逐格回家。
         c.set(171, pos.x);
         c.set(172, pos.y);
-        c.set(202, 2);
+        c.set(202, (entry && entry.ai !== undefined) ? (entry.ai | 0) : 2);
         if (extra) extra(c);
         return c;
       };
@@ -1259,7 +1263,7 @@
               if (e.sprite > 0) c.set(7, e.sprite | 0);
               if (e.sex >= 0) c.set(8, e.sex | 0);
             };
-            spawn(cid, e.x, e.y, role, lv, extra);
+            spawn(cid, e.x, e.y, role, lv, extra, e);
           }
         }
       } else {
@@ -1762,12 +1766,16 @@
         }
         if (!this.map.walkable(x, y) || used.has(`${x},${y}`)) continue;
         let slot = -1;
-        for (let i = 57; i <= 131; i++) {
+        // 原版 `var_581` 从 57 找到 244（角色槽上限），此前限制在 131
+        //   会让奥尔德兰（9dran，101 个固定 NPC）之类的图被截断一半。
+        for (let i = 57; i <= 244; i++) {
           const old = this.charas[i];
           if (!old || (old.get(0) | 0) !== 1) { slot = i; break; }
         }
         if (slot < 0) break;
-        const c = Elona.CharaFactory.create(this, sp, 1, x, y, { index: slot });
+        // opts.level：源码里 `var_1023 = N` 后紧跟 characreate 的用法
+        //   （奥尔德兰市民 265 是 125 级）
+        const c = Elona.CharaFactory.create(this, sp, (opts && opts.level) || 1, x, y, { index: slot });
         if (!c) continue;
         c.set(9, (opts && opts.rel !== undefined) ? (opts.rel | 0) : 0);   // 中立 / -1（var_58(9)）
         c.set(69, (opts && opts.rel !== undefined) ? (opts.rel | 0) : 0);  // var_58(69)
@@ -1820,7 +1828,7 @@
           const spot = randSpot();
           if (!spot) continue;
           let slot = -1;
-          for (let i = 57; i <= 131; i++) {
+          for (let i = 57; i <= 244; i++) {
             const old = this.charas[i];
             if (!old || (old.get(0) | 0) !== 1) { slot = i; break; }
           }

@@ -16,6 +16,11 @@
   const Elona = global.Elona = global.Elona || {};
 
   const BASE = 57, SIZE = 75;   // 57..131，足够容纳原版最大城镇（Palmia 72 个）
+  // 0-Z9z：奥尔德兰（81 / 9dran）是原版 NPC 最多的城镇 —— 241974-242445 有
+  //   101 条 characreate（12 家店 + 10 市民 + 27 观众 + 32 卫兵 + 委托 NPC 等），
+  //   57..131 的 75 格装不下（超出部分会被 populateTown 静默丢弃）。
+  //   单独放宽到 105 格（57..161），其余城镇保持 75。
+  const SIZE_BY_ID = { 81: 105 };
   // 0-Z0：城镇数据以 web/data/tables/world_sites.json（*label_2474 提取的 var_132 表）
   //   为唯一数据源 —— fields[0] == 3 的据点就是城镇，坐标 fields[1/2]，
   //   所属世界 fields[30]，显示名 nameJp（表内已是中文），nameEn 作英文兜底，
@@ -24,7 +29,7 @@
   //   下面这份硬编码兜底此前漏了它们（用户指出「又不全」）。
   // 硬编码 FALLBACK 只在表未就绪时兜底（boot 顺序保护），字段与表一致。
   const mk = (name, id, label, zh, wx, wy, world) =>
-    ({ name, id, label, zh, wx, wy, world: world | 0, base: BASE, size: SIZE });
+    ({ name, id, label, zh, wx, wy, world: world | 0, base: BASE, size: SIZE_BY_ID[id] || SIZE });
   const FALLBACK = [
     // var_132(30) == 4：北提里斯（ntyris）
     mk('vernis', 5, 'Vernis', '韦尔尼斯', 26, 23, 4),
@@ -79,7 +84,7 @@
         zh: s.nameJp || s.nameEn || name,
         wx: s.fields[1] | 0, wy: s.fields[2] | 0,
         world: (s.fields[30] !== undefined ? s.fields[30] : 4) | 0,
-        base: BASE, size: SIZE,
+        base: BASE, size: SIZE_BY_ID[id] || SIZE,
       });
     }
     if (!out.length) return false;
