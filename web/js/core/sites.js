@@ -374,6 +374,11 @@
       //   141 层 `map_initcustom "sqSpace2"`。同样缺映射会退回 vernis，
       //   导致「遥远的星之海」的任务地城（收获船二层）根本进不去。
       if ((mapId | 0) === 83) return ((level | 0) >= 141) ? 'sqSpace2' : 'sqSpace';
+      // 244356-244369：塞尔塔火山 78 —— 160 层 `map_initcustom "kazan"`、
+      //   161 层 `map_initcustom "kazan2"`。它是 kind 20 的「地城型」site，
+      //   但**不是随机地城**：创焰龙『凡赛斯达』(659) 就摆在 kazan2 的 (8,6)。
+      //   若按随机地城处理，龙永远不会出现，第三章「火焰燃尽之时」无法完成。
+      if ((mapId | 0) === 78) return ((level | 0) >= 161) ? 'kazan2' : 'kazan';
       // 238204-238215：牢狱 41 / 66 → jail1（map_init 里没有任何 characreate，
       //   但缺映射时会退回 vernis；本项目尚未实装入狱流程，先补上以免将来进错图）
       if ((mapId | 0) === 41 || (mapId | 0) === 66) return 'jail1';

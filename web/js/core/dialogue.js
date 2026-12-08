@@ -148,22 +148,29 @@
   }
 
   /**
-   * 0-Z94：把 HSP 的整除运算符 `\` 翻成 JS 可执行的 `IDIV(a,b)`。
+   * 0-Z94：把 HSP 的取余运算符 `\` 翻成 JS 可执行的 `IMOD(a,b)`。
+   *
+   * HSP 的算术语义：`/` 是**整除**，`\` 是**取余**（本作源码里从不使用 `mod`）。
+   * 证据（hsp/start.hsp 19958 `cnvweight`）：
+   *   `"" + abs(x) / 1000 + "." + abs(x) \ 1000 / 100`
+   *   先把重量拆成「整数部分 . 百位数字」，`abs(x) / 1000` 取整数部分，
+   *   `abs(x) \ 1000` 必须取后三位余数，再 `/ 100` 才是百位数字。
+   *   若把 `\` 当整除，`abs(x)\1000/100` 恒为 0，重量显示会全错。
    *
    * 编译后的条件字符串是源码原文（例：`V(250 + 312) \ 2 == 0`），而 `\` 在
    * JavaScript 里不是运算符 —— `new Function` 会直接抛 SyntaxError，ev() 的
    * catch 把整条表达式降级成 0，于是**所有带 `\` 的条件恒为「否」**。
    * 受影响的条件在 talkscripts.json 里有 108 条，其中包括：
-   *   · 睿智之索菲亚  `250+312 \ 2 == 0`（永远进不了交付分支）
-   *   · 奈赫尔塔多    `250+440 \ 10 == 1`（魂之限的进度判定）
-   *   · 加鲁吉姆      `250+274 \ 10 == 2`
-   *   · 卡娜维珈      `250+377 \ 3 == 0`（音乐会完成后的报酬）
+   *   · 睿智之索菲亚  `250+312 \ 2 == 0`（偶数阶段才可交付）
+   *   · 奈赫尔塔多    `250+440 \ 10 == 1`（魂之限的进度个位数）
+   *   · 加鲁吉姆      `250+274 \ 10 == 2`（工作阶段个位数）
+   *   · 卡娜维珈      `250+377 \ 3 == 0`（音乐会完成的轮次）
    *
    * 这里按「紧邻的左操作数（含函数名与配对括号） \ 右操作数」反复替换，
-   * 直到表达式里没有 `\`。HSP 的 `\` 优先级高于比较、低于加减，与这种
-   * 取「最近一个初等项」的做法一致。
+   * 直到表达式里没有 `\`。HSP 的 `\` 与 `*` `/` 同优先级、高于加减，
+   * 与这种取「最近一个初等项」的做法一致。
    */
-  function fixIdiv(src) {
+  function fixMod(src) {
     let s = String(src);
     if (s.indexOf('\\') < 0) return s;
     const isWord = (ch) => /[A-Za-z0-9_.]/.test(ch);
@@ -207,14 +214,14 @@
       }
       const right = s.slice(j2, end);
       if (!left || !right) break;
-      s = s.slice(0, leftStart) + 'IDIV(' + left + ',' + right + ')' + s.slice(end);
+      s = s.slice(0, leftStart) + 'IMOD(' + left + ',' + right + ')' + s.slice(end);
     }
     return s;
   }
 
   /** 表达式求值：new Function 里是 sloppy 模式，所以可以用 with */
   function ev(js, S) {
-    const fixed = fixIdiv(js);
+    const fixed = fixMod(js);
     let fn = evCache.get(fixed);
     if (!fn) {
       try {
@@ -581,8 +588,9 @@
         // ---- 常用函数 ----
         rnd,
         limit: (v, a, b) => Math.max(a, Math.min(b, v)),
-        // 0-Z94：HSP 整除（见 fixIdiv）
-        IDIV: (a, b) => { const d = (b | 0) || 1; return Math.trunc((a | 0) / d); },
+        // 0-Z94：HSP 取余 `\`（见 fixMod）。HSP 与 C 一样，余数符号随被除数，
+        //   与 JS 的 `%` 一致。
+        IMOD: (a, b) => { const d = (b | 0) || 1; return (a | 0) % d; },
         sqrt: (v) => Math.sqrt(v),
         int: (v) => Math.trunc(v),
         evid: () => (Elona.Event && Elona.Event.evid ? Elona.Event.evid(g) : 0),

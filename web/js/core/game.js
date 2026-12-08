@@ -96,7 +96,14 @@
    * 这些图的楼梯 feat 带 sub（`cell_featset x, y, 233, 11, <目标 sub>`），
    * 走楼梯时不换 var_65(20)，只换 var_65(22)。
    */
-  const SITE_SUBMAP_IDS = new Set([75, 80, 83, 87, 96]);
+  const SITE_SUBMAP_IDS = new Set([75, 78, 80, 83, 87, 96]);
+
+  /**
+   * 多子图 site 的**入口层**。原版这些 site 的 var_132(17)（入口危险度）就是
+   * 入口层号：星渡收获船 83 = 140、塞尔塔火山 78 = 160。其余多子图 site 的
+   * 入口层是 1，不在表里。
+   */
+  const SITE_ENTRY_FLOOR = { 78: 160, 83: 140 };
 
   // 八方向偏移（与原版小键盘方向一致：1..9，5 为等待）
   const DIRS = {
@@ -6465,7 +6472,10 @@
         return true;
       }
 
-      if (kind >= 20 && kind <= 27) {
+      // 0-Z95：塞尔塔火山 78 虽然是 kind 20，但它是 160/161 两层固定图
+      //   （244356-244369 `map_initcustom "kazan"/"kazan2"`），必须走下面的
+      //   固定图分支，不能当成随机地城 —— 否则创焰龙 659 永远不会出现。
+      if (kind >= 20 && kind <= 27 && (site.id | 0) !== 78) {
         // 237321-237331：金字塔（37）需要招待状（var_65(250+212) != 0）才可进入
         if ((site.id | 0) === 37 && (this.getV65(250 + 212) | 0) === 0) {
           if (wasWorldMap && this.siteReturn) {
@@ -6516,7 +6526,9 @@
       // 0-Z★：同一 site 有多张子图时（87 / 96），从世界地图进来一律是主图 sub 1 ——
       //   此时 var_65(22) 还是上一个地图残留的值（城镇支线可能留下 3、4），
       //   直接用会把玩家丢进 ras03 / 教室。源码进 site 时 `var_65(22) = 1`。
-      const entrySub = SITE_SUBMAP_IDS.has(site.id | 0) ? 1 : this.getV65(22);
+      const entrySub = SITE_SUBMAP_IDS.has(site.id | 0)
+        ? (SITE_ENTRY_FLOOR[site.id | 0] || 1)
+        : this.getV65(22);
       const file = (site.player && site.map)
         ? ((S && S.estateFile(site.type)) || (S ? S.fileOf(site.map) : 'vernis'))
         : (S ? S.fileOf(site.id, entrySub) : 'vernis');
@@ -6535,7 +6547,9 @@
         this.transitioning = false;
       }
       this.setV65(20, site.id | 0);
-      this.setV65(22, 1);
+      // 0-Z95：多子图 site 的 var_65(22) 必须是**入口层**（78 → 160、83 → 140），
+      //   不能一律写 1，否则上下楼会算到不存在的层。
+      this.setV65(22, entrySub);
       this.dungeonDepth = 0;
       // 换图 = 全新地图，角色池清空（原版 relocate_chara 的效果）
       this.resetCharasForMap();
@@ -6547,6 +6561,22 @@
         this.mef = new Elona.Mef();
         // A49：map_init 里不走城镇表的固定 NPC（拉娜的诺恩 / 中央神殿的守卫）
         this.spawnMapInitNpcs(site.id);
+        // 0-Z95：塞尔塔火山 78 的角色直接写在 .obj 里（kind==1），不像其它
+        //   固定图由 map_init 的 `characreate` 摆放 —— loadMap 只处理地形与
+        //   地面物品，这里按 objects 补出角色。创焰龙『凡赛斯达』659 就在
+        //   kazan2 的 (8,6)；等级按当前层数（源码 `calcobjlv(var_65(22))`）。
+        if (file === 'kazan' || file === 'kazan2') {
+          let slot = 57;
+          const flv = Math.max(1, this.getV65(22) | 0);
+          for (const o of (this.map.objects || [])) {
+            if (!o || (o[4] | 0) !== 1) continue;
+            try {
+              const c = Elona.CharaFactory.create(this, o[0] | 0, flv, o[1] | 0, o[2] | 0, { index: slot++ });
+              if (c) { c.set(9, -3); c.set(69, -3); }
+            } catch (_) { /* 单只失败不影响地图 */ }
+          }
+          if (Elona.QuestCheck && Elona.QuestCheck.putTarget) Elona.QuestCheck.putTarget(this);
+        }
       }
       this.syncCharaCells();
       this.restoreParty();            // 0-DG：同伴随行
