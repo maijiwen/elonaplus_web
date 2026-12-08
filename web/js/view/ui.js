@@ -1883,6 +1883,8 @@
       if (ev.exitScene) this.pushMessage('（剧情推进：场景切换）');
       // A49：诺恩等剧情 NPC 通过改写 var_65(850) 切换世界地图
       const destWorld = s.worldChanged | 0;
+      // 支线/剧情 NPC 通过 var_2208 = 1 + var_65(64/65) 触发的地图切换（罗缇/基尔巴德/阿诺路德等）
+      const mapTrans = s.mapTransition || ev.mapTransition || null;
       this.npcDialog = null;
       this.npcSession = null;
       if (destWorld && game && game.travelToWorld) {
@@ -1890,6 +1892,12 @@
         this.closeNPC();
         return;
       }
+      if (mapTrans && game && game.applyDialogueMapTransition) {
+        game.applyDialogueMapTransition(mapTrans).catch(() => { });
+        this.closeNPC();
+        return;
+      }
+      if (game && game.applyQuestMapFeats) game.applyQuestMapFeats();
       if (!this.npcText || !this.npcText.trim()) {
         this.npcText = Elona.NPC.talk(game, this.npcTarget);
       }

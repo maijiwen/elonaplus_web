@@ -2281,17 +2281,23 @@
     }
 
     /**
-     * 0-HM：剧情固定的地图入口 —— 目前只有 Veris 的盗贼巢穴。
-     * 原版 239933-239940：地图 5（Vernis）初始化时若 var_65(250+201) != 0，
-     * 就在 (48,5) 放一个向下的楼梯（type 11，sub 4 = 通往 Vernis sub 4 的 sqrogue）。
+     * 0-HM：剧情固定的地图入口（Vernis 盗贼巢穴 / Yowyn 猫之馆 / Lumiest 地下水道）。
+     * 原版 239939-239940：Vernis(5) var_65(250+201) != 0 → (48,5) type 11 sub 4 (sqrogue)
+     * 原版 239500-239502：Yowyn(12) var_65(250+206) != 0 → (23,22) type 11 sub 3 (sqcat)
+     * 原版 239233-239235：Lumiest(36) var_65(250+215) != 0 → (18,45) type 11 sub 20 (sqsewer)
      * var_1606 = 231（楼梯向下的图块 id，227333）。
      */
     applyQuestMapFeats() {
       const M = Elona.MapFeat;
       if (!this.map || !M || !M.write) return;
-      if (this.map.name !== 'vernis') return;
-      if ((this.getV65(250 + 201) | 0) === 0) return;
-      M.write(this, 48, 5, 231, 11, 4, 0);
+      const name = this.map.name;
+      if (name === 'vernis' && (this.getV65(250 + 201) | 0) !== 0) {
+        M.write(this, 48, 5, 231, 11, 4, 0);
+      } else if (name === 'yowyn' && (this.getV65(250 + 206) | 0) !== 0) {
+        M.write(this, 23, 22, 231, 11, 3, 0);
+      } else if (name === 'lumiest' && (this.getV65(250 + 215) | 0) !== 0) {
+        M.write(this, 18, 45, 231, 11, 20, 0);
+      }
     }
 
     /**
@@ -2877,11 +2883,9 @@
       }
 
       // 3) 楼梯（type 10 / 11）
-      // 0-Z9b：维尔尼斯盗贼巢穴入口是「剧情变量 → 地图特性」的固定入口。
-      //   换图 / 读档后若特性没有及时补写（只剩基础楼梯贴图），按确定键时再补一次，
-      //   保证任务已开启时站在 (48,5) 一定能进入子地图。
-      if (this.map && this.map.name === 'vernis'
-        && (this.getV65(250 + 201) | 0) !== 0) {
+      // 0-Z9b：城镇支线入口是「剧情变量 → 地图特性」的固定入口（Vernis/Yowyn/Lumiest）。
+      //   换图 / 读档 / 对话开启任务后，按确定键时再补写一次，保证任务已开启时站在入口格一定能进入子地图。
+      if (this.map && (this.map.name === 'vernis' || this.map.name === 'yowyn' || this.map.name === 'lumiest')) {
         this.applyQuestMapFeats();
       }
       const st = M.stairsAt(this, p.x, p.y);
@@ -3207,11 +3211,21 @@
       const items = [];
       const monLvBase = Math.max(5, (Elona.ItemDB && Elona.ItemDB.calcObjLv)
         ? Elona.ItemDB.calcObjLv(depth, this) : depth);
+      const siteId = (this.dungeonSiteId | 0) || (this.getV65(20) | 0);
       const monTag = Elona.DungeonFx ? Elona.DungeonFx.kindTag(this, this.dungeonKind) : '';
       const pickMon = (lv, t638) => {
         if (!Elona.CharaFactory || !Elona.CharaFactory.pick) return 0;
         const opt = {};
-        if (monTag && !t638) opt.tagName = monTag;
+        // 236684-236718：特殊地城怪物过滤（37 金字塔 var_638=13 / 28 伊克洞窟 1/2 yeek / 38 弥诺陶洛斯之巢 1/2 mino）
+        if (siteId === 37 && !t638) {
+          opt.t638 = 13;
+        } else if (siteId === 28 && !t638) {
+          if (this.rng && this.rng.rnd(2) !== 0) opt.tagName = 'yeek';
+        } else if (siteId === 38 && !t638) {
+          if (this.rng && this.rng.rnd(2) !== 0) opt.tagName = 'mino';
+        } else if (monTag && !t638) {
+          opt.tagName = monTag;
+        }
         if (t638) opt.t638 = t638;
         try { return Elona.CharaFactory.pick(this, lv, opt) || 0; } catch (_) { return 0; }
       };
@@ -3347,9 +3361,10 @@
         spawnDungeonItem(spot.x, spot.y, {});
       }
 
-      // 0-FA：地城主（609372-609403）—— 最深层、品质 4、普通 depth+rnd(5)、觉醒 depth+100
+      // 0-FA：地城主（238003 / 609372-609403）—— 仅随机地城（var_132(16)==8）最深层生成、品质 4、普通 depth+rnd(5)、觉醒 depth+100
+      //   （若单元测试直接调 generateDungeon 且未设 dungeonSiteId，则默认按随机地城处理）
       let boss = null;
-      if (isBottom && !this.dungeonCleared) {
+      if (isBottom && !this.dungeonCleared && (this.isRandomDungeon || !siteId)) {
         const spot = this.randomFloorCell(cells, W, H, up, down);
         let bid = 0;
         try { bid = Elona.CharaFactory.pick(this, Math.max(1, depth + 20), monTag ? { tagName: monTag } : {}); } catch (_) { bid = 0; }
@@ -3708,6 +3723,45 @@
             } catch (err) { /* 单只失败不影响地图 */ }
           }
           if (Elona.QuestCheck && Elona.QuestCheck.putTarget) Elona.QuestCheck.putTarget(this);
+          // 239590-239623：sqwar（约温 sub 4 防卫线）生成 30 名朱伊安友军并绑定 cbit 970 敌方目标
+          if (file === 'sqwar' && Elona.CharaFactory && Elona.CharaFactory.create) {
+            const targets = [];
+            for (let i = 57; i <= 244; i++) {
+              const tc = this.charas[i];
+              if (tc && (tc.get(0) | 0) === 1 && Elona.Status && Elona.Status.cbit && (Elona.Status.cbit(tc, 970) | 0) === 1) {
+                targets.push(tc);
+              }
+            }
+            for (let cnt = 0; cnt < 30; cnt++) {
+              const sp = 233 + 2 * (cnt > 22 ? 1 : 0);
+              try {
+                const ally = Elona.CharaFactory.create(this, sp, level, 11, 16);
+                if (ally) {
+                  ally.set(9, 10);
+                  ally.set(69, 10);
+                  ally.set(201, 100);
+                  if (targets.length > 0) {
+                    const tg = targets[this.rng ? this.rng.rnd(targets.length) : (cnt % targets.length)];
+                    ally.set(29, tg.index | 0);
+                    tg.set(201, 100);
+                    tg.set(29, ally.index | 0);
+                  }
+                }
+              } catch (_) { /* ignore */ }
+            }
+          }
+          // 239911-239931：sqkamikaze（卡普尔港 sub 25 战场）重置 var_65(250+11)=0 并生成 10 名友军 204
+          if (file === 'sqkamikaze' && Elona.CharaFactory && Elona.CharaFactory.create) {
+            this.setV65(250 + 11, 0);
+            const px = this.player ? (this.player.x | 0) : 1;
+            const py = this.player ? (this.player.y | 0) : 1;
+            for (let cnt = 0; cnt < 10; cnt++) {
+              try {
+                const ally = Elona.CharaFactory.create(this, 204, level, px, py);
+                if (ally) { ally.set(9, 10); ally.set(69, 10); }
+              } catch (_) { /* ignore */ }
+            }
+          }
         }
         this.townSubMap = sub | 0;
         this.dungeonDepth = sub | 0;
@@ -3724,6 +3778,33 @@
       } finally {
         this.transitioning = false;
       }
+    }
+
+    /**
+     * 对话结束后触发的切图（var_2208 = 1 → *label_2459，368396 / 374104 / 374278 等）。
+     * 将玩家传送到目标城镇子地图（如罗缇→sqNightmare、基尔巴德→sqwar、阿诺路德→sqkamikaze）或目标城镇。
+     */
+    async applyDialogueMapTransition(mt) {
+      if (!mt || !mt.mapId) return false;
+      const mapId = mt.mapId | 0;
+      const sub = mt.sub | 0;
+      const subFile = sub > 0 ? townSubMapFile(mapId, sub) : null;
+      if (subFile) {
+        this.setV65(20, mapId);
+        const ok = await this.enterTownSubMap(sub);
+        if (ok && (mt.x > 0 || mt.y > 0) && this.map && this.map.walkable(mt.x | 0, mt.y | 0)) {
+          this.player.x = mt.x | 0;
+          this.player.y = mt.y | 0;
+          this.syncCharaCells();
+          this.restoreParty();
+        }
+        return ok;
+      }
+      if (Elona.Towns && Elona.Towns.byId) {
+        const town = Elona.Towns.byId(mapId);
+        if (town) return await this.travelToTown(town.name);
+      }
+      return false;
     }
 
     /** 离开城镇子地图前保存现场（对应 tmp/mdata_5_104.s2 + inv_*.s2） */
@@ -3773,7 +3854,8 @@
      *   - `map_placeplayer` 落在上行楼梯；本层没有下行楼梯（228762）。
      * BOSS 141/143/144 被击杀时由 storykill 规则写入 253/254/255 三个魔石标志。
      */
-    async enterCustomDungeonFloor(file, depth) {
+    async enterCustomDungeonFloor(file, depth, opts) {
+      opts = opts || {};
       const json = await Elona.Data.map(file);
       this.map = new Elona.GameMap(json, this.tileAttrs);
       this.mef = new Elona.Mef();
@@ -3820,10 +3902,29 @@
           if (c) { c.set(9, -3); c.set(69, 0); }
         } catch (_) { /* 单只生成失败不影响楼层 */ }
       }
-      this.map.header[4] = 0;                 // 228762：最深层没有下行楼梯
+      // 241355-241363：金字塔 20 层（sqPyramid）额外随机生成 41 只 var_638=13 怪物
+      if ((opts.randomMonsters | 0) > 0 && Elona.CharaFactory && Elona.CharaFactory.pick) {
+        const lv = (Elona.ItemDB && Elona.ItemDB.calcObjLv)
+          ? Elona.ItemDB.calcObjLv(depth, this) : level;
+        const pickOpt = opts.t638 ? { t638: opts.t638 } : {};
+        for (let i = 0; i < (opts.randomMonsters | 0); i++) {
+          const pos = this.randWalkableCell();
+          if (!pos) break;
+          try {
+            const cid = Elona.CharaFactory.pick(this, lv, pickOpt);
+            if (cid) {
+              const mc = Elona.CharaFactory.create(this, cid, lv, pos.x, pos.y);
+              if (mc) { mc.set(9, -3); mc.set(69, 0); }
+            }
+          } catch (_) { /* ignore */ }
+        }
+      }
+      if (!opts.keepDownStairs) {
+        this.map.header[4] = 0;                 // 228762：最深层没有下行楼梯
+      }
       this.syncCharaCells();
       if (this.onMapChange) this.onMapChange(this.map);
-      this.log('看来已经到达这座地城的最深层了……');
+      if (!opts.keepDownStairs) this.log('看来已经到达这座地城的最深层了……');
       this.log(`你进入了地下 ${depth} 层。`);
     }
 
@@ -4262,8 +4363,22 @@
           } catch (e) { /* 分文件读取失败时回退到正常生成 */ }
         }
         // 241260-241291：地图 16/17/18 的最深层是手工地图（firet1/undeadt1/roguet1），
-        //   直接载入，不走 generateDungeon 的随机楼层。
-        const customBottom = BOTTOM_CUSTOM_MAPS[(this.dungeonSiteId | 0) || (this.getV65(20) | 0)];
+        // 241354-241371：地图 37（金字塔）20 层加载 sqPyramid（含 41 只 var_638=13 怪）、21 层加载 sqPyramid2。
+        const customBottom = BOTTOM_CUSTOM_MAPS[siteId];
+        if (siteId === 37 && (depth | 0) === 20) {
+          await this.enterCustomDungeonFloor('sqPyramid', depth, {
+            keepDownStairs: true, randomMonsters: 41, t638: 13,
+          });
+          this.stashDungeonFloorLive();
+          this.applyDungeonMapInit(siteId, depth);
+          return;
+        }
+        if (siteId === 37 && (depth | 0) === 21) {
+          await this.enterCustomDungeonFloor('sqPyramid2', depth);
+          this.stashDungeonFloorLive();
+          this.applyDungeonMapInit(siteId, depth);
+          return;
+        }
         if (customBottom && (depth | 0) === (this.dungeonMaxDepth | 0)) {
           await this.enterCustomDungeonFloor(customBottom, depth);
           this.stashDungeonFloorLive();
@@ -4360,6 +4475,45 @@
           } catch (_) { /* 生成失败不影响楼层 */ }
         }
         if (f.bottom) this.log('看来已经到达这座地城的最深层了……');
+        // 241304-241353：支线地城最深层的固定角色生成（首次到达该层时生成，已缓存楼层走 live 分支）
+        if (f.bottom && Elona.CharaFactory && Elona.CharaFactory.create) {
+          const flv = Math.max(1, depth | 0);
+          if (siteId === 27 && (this.getV65(250 + 205) | 0) < 2) {
+            const hasPoppy = (this.party || []).some((m) => m && (m.get(0) | 0) === 1 && (m.get(27) | 0) === 225);
+            if (!hasPoppy) {
+              const spot = this.randWalkableCell();
+              if (spot) {
+                const c = Elona.CharaFactory.create(this, 225, flv, spot.x, spot.y);
+                if (c && Elona.Status && Elona.Status.cbitmod) Elona.Status.cbitmod(c, 979, 1);
+              }
+            }
+          } else if (siteId === 38 && (this.getV65(250 + 222) | 0) < 2) {
+            const spot = this.randWalkableCell();
+            if (spot) {
+              const c = Elona.CharaFactory.create(this, 300, flv, spot.x, spot.y);
+              if (c) { c.set(9, -3); c.set(69, 0); }
+            }
+          } else if (siteId === 28 && (this.getV65(250 + 208) | 0) < 2) {
+            const spot = this.randWalkableCell();
+            if (spot) {
+              const boss242 = Elona.CharaFactory.create(this, 242, flv, spot.x, spot.y);
+              if (boss242) {
+                boss242.set(9, -3); boss242.set(69, 0);
+                const bx = boss242.x | 0, by = boss242.y | 0;
+                for (let i = 0; i < 5; i++) {
+                  const mc = Elona.CharaFactory.create(this, 240, flv, bx, by);
+                  if (mc) { mc.set(9, -3); mc.set(69, 0); }
+                }
+                for (let i = 0; i < 10; i++) {
+                  const mc1 = Elona.CharaFactory.create(this, 238, flv, bx, by);
+                  if (mc1) { mc1.set(9, -3); mc1.set(69, 0); }
+                  const mc2 = Elona.CharaFactory.create(this, 237, flv, bx, by);
+                  if (mc2) { mc2.set(9, -3); mc2.set(69, 0); }
+                }
+              }
+            }
+          }
+        }
         if (Elona.RandDungeon && Elona.Sites && this.dungeonSiteId) {
           const site = Elona.Sites.get(this.dungeonSiteId, this);
           const fx = Elona.RandDungeon.floorEffect(site, depth);
@@ -6165,6 +6319,15 @@
       }
 
       if (kind >= 20 && kind <= 27) {
+        // 237321-237331：金字塔（37）需要招待状（var_65(250+212) != 0）才可进入
+        if ((site.id | 0) === 37 && (this.getV65(250 + 212) | 0) === 0) {
+          if (wasWorldMap && this.siteReturn) {
+            this.worldMap = { x: this.siteReturn.x, y: this.siteReturn.y };
+            this.siteReturn = null;
+          }
+          this.log('你没有前往金字塔的招待状。');
+          return false;
+        }
         // 0-FA：*label_2462 `map_init`（237835-237842）把层数钳制在
         //   [var_132(17) 入口危险度, var_132(10) 最深层]，网页版此前固定从第 1 层起。
         const start = Math.max(1, (S && S.minLevel(site.id)) || 1);

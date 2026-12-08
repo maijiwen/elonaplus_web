@@ -365,6 +365,8 @@
       this.lastJoin = null;        // 4274 的结果（测试用）
       this.startWorld = (g && g.getV65) ? (g.getV65(850) | 0) : 0;
       this.worldChanged = 0;       // A49：对话结束时 var_65(850) 相对开场的变化
+      // 0-Z35：对话结束后触发的切图请求（var_2208 = 1 → *label_2459）
+      this.mapTransition = null;
       this.steps = 0;
       this.log = [];
       this.trace = opts.trace ? [] : null;   // 调试用：记录走过的 pc
@@ -462,6 +464,14 @@
         VX: (n) => (VX[n | 0] | 0),
         VXA: (n, i, j) => {
           if ((n | 0) === 126) return hdrRead(g, i);
+          // var_515(0, speciesId)：怪物卡片图鉴计数（西祖鲁支线 405330）
+          if ((n | 0) === 515 && j !== undefined) {
+            if ((i | 0) === 0) {
+              const deck = g && g.cardDeck;
+              return (deck && deck[j | 0]) ? (deck[j | 0] | 0) : 0;
+            }
+            return (VXA[(515 * 1000 + (i | 0)) * 1000 + (j | 0)] | 0);
+          }
           // var_498(0, itemId)：已鉴定过的物品编号表（item.js 的 ItemDB.known）。
           // 谜之科学家报酬（378936）遍历全物品表，只有鉴定过的才生成。
           if ((n | 0) === 498 && j !== undefined) {
@@ -1976,7 +1986,24 @@
 
     finish() {
       this.ended = true;
-      return { kind: 'end', unsupported: this.unsupported || [] };
+      // 检查对话脚本是否设置了 var_2208 = 1（*label_2459 剧情/支线切图）
+      const v2208 = (this._VX[2208] | 0) || (this._scope && (this._scope.var2208 | 0)) || 0;
+      if (v2208 === 1 && this.g && this.g.getV65) {
+        this._VX[2208] = 0;
+        if (this._scope) this._scope.var2208 = 0;
+        this.mapTransition = {
+          mode: (this._VX[1777] | 0) || (this._scope && (this._scope.var1777 | 0)) || 0,
+          mapId: this.g.getV65(64) | 0,
+          sub: this.g.getV65(65) | 0,
+          x: (this._VX[1633] | 0) || (this._scope && (this._scope.var1633 | 0)) || 0,
+          y: (this._VX[1634] | 0) || (this._scope && (this._scope.var1634 | 0)) || 0,
+        };
+      }
+      return {
+        kind: 'end',
+        unsupported: this.unsupported || [],
+        mapTransition: this.mapTransition,
+      };
     }
 
     /** 选择 */

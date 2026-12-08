@@ -22,10 +22,88 @@
   const Elona = global.Elona = global.Elona || {};
 
   const handlers = {
-    /** 事件 21：粒子飞散（mef 类型 7 被删除时）。用 renderer 的效果层表现。 */
+    /**
+     * 事件 21：原子弹爆炸 / 粒子飞散（611703-611780；mef 类型 7 被删除时）。
+     *   - 半径 31 格内：拆墙变地板(37)、概率(1/4或拆墙)变焦土、概率(1/10或拆墙)铺火 mef(5)、
+     *     烧毁地面物品 mapitemFire、对角色造成 1000 点无属性(-17)伤害（含骑乘庇护）。
+     *   - 若在帕罗米亚 (33, 16) 引爆且 var_65(250+213)==1 → 推进为 2（帕罗米亚红花任务）。
+     *   - 城镇/公会地图（var_126(6)==2|3）扣业值 -80 + feat(162)*60，否则 -10。
+     */
     21(g, a, b) {
-      if (g && typeof g.addParticles === 'function') g.addParticles(a, b);
-      return { handled: true, particles: true };
+      if (!g) return { handled: true, particles: true };
+      if (typeof g.addParticles === 'function') g.addParticles(a, b);
+      const map = g.map;
+      if (!map || !map.cells) return { handled: true, particles: true };
+      const rng = g.rng || Elona.rng;
+      const R = (n) => (rng && rng.rnd ? rng.rnd(n) : 0);
+      const radius = 31;
+      const w = map.width | 0, h = map.height | 0;
+      const cx = a | 0, cy = b | 0;
+      let hitCount = 0;
+
+      for (let y = cy - radius; y <= cy + radius; y++) {
+        if (y < 0 || y >= h) continue;
+        for (let x = cx - radius; x <= cx + radius; x++) {
+          if (x < 0 || x >= w) continue;
+          const dx = cx - x, dy = cy - y;
+          if (Math.trunc(Math.sqrt(dx * dx + dy * dy)) > radius) continue;
+          const cell = map.cell(x, y);
+          if (!cell) continue;
+          const isWall = (typeof map.attr === 'function') && ((map.attr(cell[0], 7) & 4) !== 0);
+          if (R(4) !== 0 || isWall) {
+            cell[0] = 37;
+          }
+          if (R(10) === 0 || isWall) {
+            if (g.mef && typeof g.mef.add === 'function') {
+              try { g.mef.add(g, x, y, 5, 24, R(15) + 20, 50, 0); } catch (_) { /* 槽满忽略 */ }
+            }
+          }
+          if ((cell[1] | 0) !== 0 && g.charas) {
+            let target = g.charas[cell[1] - 1];
+            if (target && typeof target.get === 'function' && (target.get(0) | 0) === 1) {
+              // 611740-611751：骑乘庇护
+              if ((target.get(168) | 0) !== 0 && (target.index | 0) !== 0) {
+                const riderIdx = target.get(167) | 0;
+                const rider = g.charas[riderIdx];
+                if (rider && typeof rider.get === 'function') {
+                  if (R((target.get(50) | 0) + 1) < R((rider.get(50) | 0) + 1)) {
+                    const oldName = target.name || '';
+                    target = rider;
+                    if (typeof g.log === 'function') g.log(`${target.name || ''}保护了${oldName}！`);
+                  }
+                }
+              }
+              if (Elona.Battle && typeof Elona.Battle.applyDamage === 'function') {
+                Elona.Battle.applyDamage(target, 1000, g, null, -17, 0);
+                hitCount++;
+              } else {
+                target.hp = Math.max(0, (target.hp | 0) - 1000);
+                hitCount++;
+              }
+            }
+          }
+          if (Elona.ItemDB && typeof Elona.ItemDB.mapitemFire === 'function') {
+            try { Elona.ItemDB.mapitemFire(g, x, y, null); } catch (_) { /* ignore */ }
+          }
+        }
+      }
+
+      // 611758-611773：帕罗米亚 (33, 16) 引爆 → 红花任务推进
+      if (cx === 33 && cy === 16 && g.getV65 && g.setV65
+        && (g.getV65(20) | 0) === 15 && (g.getV65(250 + 213) | 0) === 1) {
+        g.setV65(250 + 213, 2);
+        if (typeof g.txtef === 'function') g.txtef(2);
+        if (typeof g.log === 'function') g.log('日志更新了。');
+      }
+
+      // 611774-611778：业值惩罚
+      const mapType = (map.header && (map.header[6] | 0)) || 0;
+      const has162 = (Elona.Feat && Elona.Feat.get && g.player) ? (Elona.Feat.get(g.player, 162) ? 1 : 0) : 0;
+      const karmaDelta = (mapType === 3 || mapType === 2) ? (-80 + has162 * 60) : -10;
+      if (typeof g.modkarma === 'function') g.modkarma(karmaDelta);
+      if (typeof g.syncCharaCells === 'function') g.syncCharaCells();
+
+      return { handled: true, particles: true, nuke: true, hitCount };
     },
     /**
      * 事件 12：ペットとの再会（608161-608200）
