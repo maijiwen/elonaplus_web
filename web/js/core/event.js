@@ -106,6 +106,44 @@
       return { handled: true, particles: true, nuke: true, hitCount };
     },
     /**
+     * 事件 20：帕埃尔之母的死亡（609905-609929；对话 *label_3039 里选「息の根を止める」后 evadd 20）。
+     *   - 参数为被杀角色的下标 a（HSP `var_110(var_106 - 1)`，即 findchara(222) 的结果）。
+     *   - 9999 点 -11（毒/病）伤害杀死本人，清除职业(150)与状态(0)，原地掉落 4 个 55（金币）。
+     *   - 把任务槽 `var_65(250+203)` 推进到 1001（帕埃尔的母亲已死，帕埃尔进入敌对状态）。
+     *   - 若帕埃尔（221）在场且存活（findchara 接受状态 1/2），显示台词并把关系设为 -3、
+     *     行动延迟 201=1000、29=0（609913-609925）。
+     *   events.json 里本事件的 dmghp / var_58 赋值属于 raw 未编译指令，必须由手写 handler 完成。
+     */
+    20(g, a) {
+      if (!g || !g.charas) return { handled: false };
+      // 正式游戏里 charas 下标与 index 一致；测试/稀疏存档里可能不一致，按 index 兜底查找。
+      let mom = g.charas[a | 0];
+      if (!mom || typeof mom.get !== 'function') {
+        mom = (g.charas || []).find((c) => c && (c.index | 0) === (a | 0));
+      }
+      if (!mom || typeof mom.get !== 'function') return { handled: false, reason: 'no-target' };
+      const x = mom.get(1) | 0, y = mom.get(2) | 0;
+      if (Elona.Battle && typeof Elona.Battle.applyDamage === 'function') {
+        Elona.Battle.applyDamage(mom, 9999, g, null, -11, 0);
+      } else {
+        mom.hp = 0;
+        if (Elona.Battle && typeof Elona.Battle.onDeath === 'function') Elona.Battle.onDeath(g, mom, null);
+      }
+      mom.set(150, 0);
+      mom.set(0, 0);
+      if (Elona.Loot && typeof Elona.Loot.spawnItem === 'function') {
+        try { Elona.Loot.spawnItem(g, 55, x, y, { cnt: 4 }); } catch (_) { /* 掉落失败不影响剧情 */ }
+      }
+      if (g.setV65) g.setV65(250 + 203, 1001);
+
+      const pael = (g.charas || []).find((c) => c && typeof c.get === 'function'
+        && (c.get(27) | 0) === 221 && ((c.get(0) | 0) === 1 || (c.get(0) | 0) === 2));
+      if (pael && typeof g.log === 'function') g.log('帕埃尔：「妈妈——！！」');
+      if (pael) { pael.set(9, -3); pael.set(201, 1000); pael.set(29, 0); }
+      if (g.map && typeof g.syncCharaCells === 'function') g.syncCharaCells();
+      return { handled: true, killed: mom.index | 0, paelHostile: !!pael };
+    },
+    /**
      * 事件 12：ペットとの再会（608161-608200）
      *   选项 犬(165) / 猫(164) / クマ(108) / 少女(166)，等级 = limit(玩家等级×2/3+1, 1, 50)。
      *   触发：首次进入 Vernis（地图 5，var_65(250+7)==0 → 置 1 后 evadd 12，247786-247795）；

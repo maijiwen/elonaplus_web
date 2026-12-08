@@ -1075,6 +1075,9 @@
   Elona.Loot = {
     onDeath, dropGround, makeCatItem, catLick, classCat, setClassTable,
     setRaceTags, raceTagOf, adventurerGear, v132,
+    // 事件脚本解释器（event.js 的 item op）与剧情事件都按 `Elona.Loot.spawnItem`
+    // 调用；此前这两个函数只挂在 _internals 上，导致 evadd 的掉落指令静默失效。
+    spawnItem, spawnRandom,
     // 便于测试
     _internals: {
       remainMake, raceCatDrops, label2289Drops, computeKillFlags, refcharaField,

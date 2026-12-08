@@ -424,6 +424,14 @@
       out.push({ id: 'lighten', label: '武具轻量化（0.1s / 12000 gold）' });  // 原版 64
       out.push({ id: 'heavify', label: '武具重量化（0.1s / 4000 gold）' });   // 原版 95
     }
+    // 第一章支线「帕埃尔的母亲」：415767-415777 —— 摩安（见世物屋，role 1015）
+    //   仅在任务槽 250+203 == 1000（母亲已变成怪物、向主角请求了断）且
+    //   帕埃尔（221）在场时追加原版菜单 52「パエルの母を売る」。
+    if (r === 1015 && g && g.getV65 && (g.getV65(250 + 203) | 0) === 1000) {
+      const paelAlive = (g.charas || []).some((c) => c && typeof c.get === 'function'
+        && (c.get(27) | 0) === 221 && (c.get(0) | 0) === 1);
+      if (paelAlive) out.push({ id: 'sell-pael-mom', label: '卖掉帕埃尔的母亲' });  // 原版菜单 52
+    }
     if (r === 1005) {
       out.push({ id: 'meal', label: '用餐（140 gold）' });
       out.push({ id: 'special-meal', label: '特别菜单（青铜币 1 枚）' });     // 原版 83
@@ -2524,6 +2532,26 @@
           message: '「来看看马厩里的货吧。」' };
       }
       case 'heal': return heal(g, player, npc);
+      // 第一章支线「帕埃尔的母亲」：421410-421443 摩安的菜单 52。
+      //   原版是把变成怪物的母亲当商品卖掉：得到 50000 gold、业值 -20，
+      //   任务槽 250+203 变成 1002（「被卖掉」结局），母亲关系归 0 并移到 (48,18)。
+      //   注意源码是 `var_58(30,0) += 50000`，即摩安付款，不需要玩家掏钱。
+      case 'sell-pael-mom': {
+        const mom = (g.charas || []).find((c) => c && typeof c.get === 'function'
+          && (c.get(27) | 0) === 222 && (c.get(0) | 0) === 1);
+        if (!mom) return { ok: false, message: '她已经不在这里了。' };
+        player.set(30, (player.get(30) | 0) + 50000);
+        if (typeof g.modkarma === 'function') g.modkarma(-20);
+        if (g.setV65) g.setV65(250 + 203, 1002);
+        mom.set(202, 3);
+        mom.set(9, 0);
+        mom.set(171, 48);
+        mom.set(172, 18);
+        mom.x = 48; mom.y = 18;
+        if (g.map && typeof g.syncCharaCells === 'function') g.syncCharaCells();
+        if (typeof g.log === 'function') g.log('你卖掉了帕埃尔的母亲……');
+        return { ok: true, message: '多谢惠顾。' };
+      }
       // 0-Z84：对话窗 services() 生成的 act-37/38/39 走 performDispatch，
       // 此前只有 i 键操作弹窗经 UI.runActionAct 处理，导致对话里选「设为重要的伙伴」
       // 落到 default → 「什么也没有发生」。这里与 ui.js 的 case 37/38/39 保持同口径。
