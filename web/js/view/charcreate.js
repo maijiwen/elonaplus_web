@@ -277,9 +277,12 @@
     // A132 冒险家的传承（源码开局菜单 var_1481 非空 → label_2246/2857）：
     //   有上一代遗产时才可选；传承不是游戏模式而是独立的开局方式，故做成开关。
     const hasLegacy = !!(cfg.api.hasLegacy && cfg.api.hasLegacy());
+    const legacyInfo = (S.inherit && cfg.api.heirloomInfo) ? cfg.api.heirloomInfo() : null;
+    const legacyOwner = legacyInfo && legacyInfo.owner ? legacyInfo.owner : '';
     const inheritRow = `<div class="cc-row${S.inherit ? ' on' : ''}${hasLegacy ? '' : ' dim'}"`
       + ` data-act="inherit" style="margin-top:10px">`
-      + `<span>冒险家的传承${hasLegacy ? '（使用上一代遗产）' : '（无遗产）'}</span></div>`;
+      + `<span>冒险家的传承${legacyOwner ? `（继承：${esc(legacyOwner)}）`
+          : (hasLegacy ? '（使用上一代遗产）' : '（无遗产）')}</span></div>`;
     return `<div class="cc-topic" style="position:absolute;left:28px;top:52px">模式候选</div>`
       + `<div class="cc-topic" style="position:absolute;left:240px;top:52px">各模式说明</div>`
       + `<div class="cc-list" style="left:28px;top:82px;width:240px">`
@@ -1437,7 +1440,7 @@
       locked: new Set(), feats: [],
       profile: options.api.rollProfile(),
       mode: 0,
-      inherit: false,          // A132：冒险家的传承（有上一代遗产时才可选）
+      inherit: !!(options && options.inherit),  // A132：从主菜单「冒险者的传承」进入时预设为开启
       portrait: 0, lookPage: 0, lookSel: 0,
       player: null, busy: false, notice: '',
       age: 17, height: 165, weight: 55, speed: 110,

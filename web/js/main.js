@@ -1699,8 +1699,11 @@
     return r.ch || r.jp || ('技能 ' + id);
   }
 
-  /** 进入角色创建页：载入数据，启动 8 步向导 */
-  async function initCreate() {
+  /**
+   * 进入角色创建页：载入数据，启动 8 步向导。
+   * @param {object} [createOpts] { inherit?:boolean } —— 从主菜单「冒险者的传承」进入时预设继承开关
+   */
+  async function initCreate(createOpts) {
     raceClassData = await Elona.Data.table('race_class');
     profileData = await Elona.Data.table('profile');
     if (Elona.Feat) await Elona.Feat.loadTable();
@@ -1709,6 +1712,7 @@
     try { featTable = await Elona.Data.table('feats'); } catch (_) { featTable = null; }
     await Elona.CharCreate.start({
       root: document.getElementById('cc-root'),
+      inherit: !!(createOpts && createOpts.inherit),
       data: { raceClass: raceClassData, profile: profileData, skills: st, feats: featTable },
       api: {
         /**
@@ -1751,6 +1755,11 @@
           ? Elona.GameMode.byValue(v) : { zh: '本质', key: 'Essential', value: 0 }),
         // A132：是否存在上一代遗产（决定「冒险家的传承」开局项是否可用）
         hasLegacy: () => !!(Elona.Heirloom && Elona.Heirloom.has && Elona.Heirloom.has()),
+        heirloomInfo: () => {
+          const H = Elona.Heirloom;
+          if (!H || !H.load) return null;
+          try { return H.load(); } catch (e) { return null; }
+        },
         profileText, profileOf, rollProfile,
         rng: () => game.rng,
         bindState: (s) => { createState = s; },
@@ -1878,6 +1887,13 @@
         await Elona.SceneView.play(game, 0, {
           auto: !!(Elona.Options && Elona.Options.values.sceneAuto),
         }).catch(() => { /* 剧本缺失时不阻塞进入游戏 */ });
+      }
+      // ロミアスの秘密の経験（717）继承者：源码 413800-413928 的开场洞穴剧情
+      //   （拉纳依尔/罗米阿斯对话 + (28,6) 溅血 + ★《乞丐的项链》705）
+      if (game._lomiasLegacy && typeof game.startLomiasLegacyScene === 'function') {
+        game.startLomiasLegacyScene();
+        game._lomiasLegacy = false;
+        renderer.lastMove = performance.now();
       }
       // 开场之后紧接着跑一次触发链：vernis（地图 5）在主任务状态 <9 时播区块 1
       if (Elona.Story) {
@@ -2027,19 +2043,56 @@
     }
     if (bootEl) bootEl.remove();
 
+    /** 进入角色创建向导（inherit = 是否带上一代遗产） */
+    async function enterCreate(inherit) {
+      titleScreen.stop();
+      UI.show('create');
+      try {
+        await initCreate({ inherit: !!inherit });
+      } catch (e) {
+        alert('角色创建数据加载失败: ' + e.message);
+        UI.show('menu');
+        titleScreen.start();
+      }
+    }
+
+    /**
+     * 主菜单「冒险者的传承」（源码 *label_2886/2887 的 Gene Selection，304776-304867）：
+     *   列出已有的遗传因子记录供选择，无记录时显示 "No gene files found" 等价提示；
+     *   选定后写回 activeIdx 并带 inherit=true 进入创角（对应 var_1481 非空 → *label_2246）。
+     */
+    function openIncarnate() {
+      const H = Elona.Heirloom;
+      if (!H || !H.list) { titleScreen.setHint('遗传因子模块未加载。'); return; }
+      let list = [];
+      try { list = H.list() || []; } catch (e) { list = []; }
+      if (!list.length) {
+        titleScreen.setHint('没有找到遗传因子：请先在游戏中与配偶留下遗传因子，再睡一觉生成。');
+        return;
+      }
+      titleScreen.active = false;
+      const rows = list.map((r) => ({
+        text: `${r.owner || '无名冒险者'}　Lv.${r.level}　${r.race || ''} ${r.className || ''}　遗产 ${r.itemCount} 件`,
+        value: r.slot,
+      }));
+      if (!Elona.Panels || !Elona.Panels.openChoiceList) {
+        titleScreen.active = true;
+        H.select(0);
+        enterCreate(true);
+        return;
+      }
+      Elona.Panels.openChoiceList('你想继承哪一份遗传因子？', rows, (slot) => {
+        titleScreen.active = true;
+        if (slot < 0 || slot === undefined || slot === null) { titleScreen.setHint(''); return; }
+        H.select(slot);
+        enterCreate(true);
+      }, { title: '遗传因子选择' });
+    }
+
     titleScreen = new Elona.TitleScreen(document.getElementById('title-canvas'), {
       hasSave: async () => !!(await Elona.Save.latest()),
-      onNew: async () => {
-        titleScreen.stop();
-        UI.show('create');
-        try {
-          await initCreate();
-        } catch (e) {
-          alert('角色创建数据加载失败: ' + e.message);
-          UI.show('menu');
-          titleScreen.start();
-        }
-      },
+      onNew: async () => { await enterCreate(false); },
+      onIncarnate: () => openIncarnate(),
       onLoad: async () => {
         const slot = await Elona.Save.latest();
         if (slot) doLoad(slot);

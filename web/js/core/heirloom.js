@@ -40,11 +40,20 @@
     return null;
   }
 
-  /** 技能求和：源码 sorg(id,0) 即 var_82(id,0) 的原始技能值 */
+  /**
+   * 技能求和：源码 302571/302574 的 `sorg(cnt, 0)` 取的是**潜力原始值**
+   * （var_82(id+600)/1e6），不是当前等级 p.skill(id)。优先用 Stats.sorg，
+   * 缺表时退回 p.skill 作为近似。
+   */
   function sumSkills(p, from, to) {
     let s = 0;
-    if (!p || typeof p.skill !== 'function') return 0;
-    for (let i = from; i < to; i++) s += p.skill(i) | 0;
+    if (!p) return 0;
+    const useSorg = !!(Elona.Stats && typeof Elona.Stats.sorg === 'function');
+    const canSkill = (typeof p.skill === 'function');
+    if (!useSorg && !canSkill) return 0;
+    for (let i = from; i < to; i++) {
+      s += (useSorg ? Elona.Stats.sorg(p, i) : p.skill(i)) | 0;
+    }
     return s;
   }
 
@@ -77,29 +86,39 @@
 
     _mem: null,
 
+    _normalize(raw) {
+      if (!raw || typeof raw !== 'object') return { records: [], activeIdx: 0 };
+      if (Array.isArray(raw.records)) {
+        return { records: raw.records.filter(Boolean), activeIdx: raw.activeIdx | 0 };
+      }
+      if (raw.record) return { records: [raw.record], activeIdx: 0 };
+      return { records: [], activeIdx: 0 };
+    },
+
     _read() {
-      if (this._mem) return this._mem;
+      if (this._mem) return this._normalize(this._mem);
       const ls = safeLocal();
-      if (!ls) return { record: null };
+      if (!ls) return { records: [], activeIdx: 0 };
       try {
         const raw = ls.getItem(STORAGE_KEY);
-        this._mem = raw ? JSON.parse(raw) : { record: null };
-      } catch (e) { this._mem = { record: null }; }
+        this._mem = this._normalize(raw ? JSON.parse(raw) : null);
+      } catch (e) { this._mem = { records: [], activeIdx: 0 }; }
       return this._mem;
     },
 
     _write(data) {
-      this._mem = data;
+      const norm = this._normalize(data);
+      this._mem = norm;
       const ls = safeLocal();
       if (!ls) return false;
-      try { ls.setItem(STORAGE_KEY, JSON.stringify(data)); return true; }
+      try { ls.setItem(STORAGE_KEY, JSON.stringify(norm)); return true; }
       catch (e) { return false; }
     },
 
     /**
      * 从玩家当前状态生成一份遗产记录（对应 *label_2858 读基因后算点数 + 复制物品）。
      * @param {object} g
-     * @returns {object|null} { attrSum, skillSum, goldBonus, items[], flags{}, savedAt }
+     * @returns {object|null} { attrSum, skillSum, goldBonus, items[], materials{}, flags{}, savedAt }
      */
     capture(g) {
       const p = g && g.player;
@@ -126,35 +145,88 @@
         f[18] = 0;                              // var_99(18,cnt)=0（清除来源）
         items.push({ id, n: f[0] | 0, f, name: it.name || null });
       }
+      // 302558-302560：记录上一代的素材（var_497），继承时除以 3
+      const materials = {};
+      if (Elona.Material && typeof Elona.Material.get === 'function') {
+        for (let i = 0; i < 400; i++) {
+          const v = Elona.Material.get(g, i) | 0;
+          if (v > 0) materials[i] = v;
+        }
+      }
       return {
-        attrSum, skillSum, goldBonus, items, flags,
-        owner: p.name || '', savedAt: Date.now(), v: 1,
+        attrSum, skillSum, goldBonus, items, materials, flags,
+        owner: p.name || '',
+        level: p.get(38) | 0,
+        race: p.raceName || '',
+        className: p.className || '',
+        savedAt: Date.now(),
+        v: 2,
       };
     },
 
-    /** 保存遗产记录（对应把 shop3.s2 写入存档目录） */
+    /** 保存遗产记录（对应把 shop3.s2 写入存档目录；支持多份基因记录） */
     save(g) {
       const rec = this.capture(g);
       if (!rec) return { ok: false, reason: 'no-player' };
-      const written = this._write({ record: rec });
-      return { ok: true, written, record: rec };
+      const data = this._read();
+      // 同名角色覆盖更新，不同名追加到前面（最多保留 8 份）
+      const idx = data.records.findIndex((r) => r && r.owner && r.owner === rec.owner);
+      if (idx >= 0) data.records.splice(idx, 1);
+      data.records.unshift(rec);
+      if (data.records.length > 8) data.records.length = 8;
+      data.activeIdx = 0;
+      const written = this._write(data);
+      return { ok: true, written, record: rec, slot: 0 };
     },
 
-    load() { return (this._read().record || null); },
-    /** 0-Z40：读档时把存档里的遗产记录写回全局继承入口 */
+    list() {
+      const data = this._read();
+      return data.records.map((r, i) => ({
+        slot: i,
+        owner: r.owner || '无名冒险者',
+        level: r.level | 0,
+        race: r.race || '',
+        className: r.className || '',
+        itemCount: (r.items || []).length,
+        goldBonus: r.goldBonus | 0,
+        savedAt: r.savedAt | 0,
+        flags: r.flags || {},
+        record: r,
+      }));
+    },
+
+    select(slot) {
+      const data = this._read();
+      const idx = slot | 0;
+      if (idx < 0 || idx >= data.records.length) return false;
+      data.activeIdx = idx;
+      this._write(data);
+      return true;
+    },
+
+    load(slot) {
+      const data = this._read();
+      if (!data.records.length) return null;
+      const idx = (slot !== undefined && slot !== null) ? (slot | 0) : (data.activeIdx | 0);
+      return data.records[idx] || data.records[0] || null;
+    },
+    /** 0-Z40：把存档里携带的遗产记录写回全局继承入口 */
     put(rec) {
       if (!rec) return false;
-      return !!this._write({ record: rec });
+      const data = this._read();
+      if (!data.records.length) data.records = [rec];
+      else data.records[data.activeIdx | 0] = rec;
+      return !!this._write(data);
     },
-    has() { return !!this.load(); },
-    clear() { this._write({ record: null }); return true; },
+    has() { return this._read().records.length > 0; },
+    clear() { this._write({ records: [], activeIdx: 0 }); return true; },
 
     /**
      * 继承点数（*label_2857 302534-302553）：把遗产点数加到新角色身上。
      * @returns {{platinum:number, skillPoints:number, gold:number, materialDiv:number}}
      */
     applyBonus(g, rec) {
-      const r = rec || this.load();
+      const r = (typeof rec === 'number') ? this.load(rec) : (rec || this.load());
       const p = g && g.player;
       if (!p || !r) return { platinum: 0, skillPoints: 0, gold: 0, materialDiv: 0, applied: false };
       const platinum = limit(idiv((r.attrSum | 0) - 250, 7), 5, 50);
@@ -163,11 +235,19 @@
       p.set(31, (p.get(31) | 0) + platinum);      // var_58(31,0) 白金币
       p.set(41, (p.get(41) | 0) + skillPoints);   // var_58(41,0) 技能点
       p.set(30, (p.get(30) | 0) + gold);          // var_58(30,0) 金币
-      // 素材 /=3（302554-302556）：项目 Material.set 若存在则逐项处理
+      // 素材 /=3（302558-302560）：从上一代基因带的素材除以 3 后继承给新角色
       if (Elona.Material && typeof Elona.Material.set === 'function' && typeof Elona.Material.get === 'function') {
-        for (let i = 0; i < 400; i++) {
-          const v = Elona.Material.get(g, i) | 0;
-          if (v) Elona.Material.set(g, i, idiv(v, 3));
+        if (r.materials && typeof r.materials === 'object') {
+          for (const k of Object.keys(r.materials)) {
+            const id = k | 0;
+            const v = idiv(r.materials[k] | 0, 3);
+            if (v > 0) Elona.Material.set(g, id, (Elona.Material.get(g, id) | 0) + v);
+          }
+        } else {
+          for (let i = 0; i < 400; i++) {
+            const v = Elona.Material.get(g, i) | 0;
+            if (v) Elona.Material.set(g, i, idiv(v, 3));
+          }
         }
       }
       return { platinum, skillPoints, gold, materialDiv: 3, applied: true, flags: r.flags || {} };
@@ -208,7 +288,8 @@
      */
     take(g, idx) {
       const data = this._read();
-      const rec = data.record;
+      const slot = data.activeIdx | 0;
+      const rec = data.records[slot] || data.records[0];
       if (!rec) return { ok: false, reason: 'no-legacy' };
       if (this.rights(g) < 1) return { ok: false, reason: 'no-right' };
       const i = idx | 0;

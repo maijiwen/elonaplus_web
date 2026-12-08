@@ -551,6 +551,13 @@
         return this.finish(out, c);
       }
       if (Elona.Status && Elona.Status.cbitmod) Elona.Status.cbitmod(c, CBIT_PREGNANT, true);
+      // 290300-290302：if ( var_65(828) == 0 ) var_65(98) = var_244
+      if ((g.getV65(828) | 0) === 0 && typeof g.setV65 === 'function') {
+        const spIdx = (c.index !== undefined && c.index !== null)
+          ? (c.index | 0)
+          : (Array.isArray(g.charas) ? g.charas.indexOf(c) : 0);
+        if (spIdx > 0) g.setV65(98, spIdx);
+      }
       out.pregnant = true;
       out.messages.push('「いやん、あなたったら…」');
       out.messages.push('（对方似乎怀上了孩子）');

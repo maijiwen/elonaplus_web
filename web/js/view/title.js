@@ -26,7 +26,7 @@
   ];
 
   const HINTS = {
-    incarnate: 'Web 版暂不支持冒险者引继。',
+    incarnate: '从上一代留下的遗传因子中继承遗产，开始新的冒险。',
     home: '本家 Elona 主页：http://homepage3.nifty.com/rfish/index.html',
     options: 'Web 版暂未提供设置画面。',
     exit: '请直接关闭浏览器标签页。',
@@ -117,7 +117,13 @@
     }
 
     onKey(e) {
-      if (!this.active) return;
+      if (!this.active) {
+        // 标题画面里打开的选项 / 遗传因子面板：把按键转给面板。
+        // main.js 里的全局面板键盘处理只在 PLAY 状态生效，标题页要自己转发。
+        if (Elona.Panels && Elona.Panels.isOpen && Elona.Panels.isOpen()
+          && Elona.Panels.handleKey(e)) { e.preventDefault(); return; }
+        return;
+      }
       if (e.key === 'ArrowUp' || e.key === '8') {
         e.preventDefault(); this.sel = (this.sel + ITEMS.length - 1) % ITEMS.length; this.draw();
       } else if (e.key === 'ArrowDown' || e.key === '2') {
@@ -144,6 +150,9 @@
         if (this.opts.onLoad) this.opts.onLoad();
       } else if (it.action === 'new') {
         if (this.opts.onNew) this.opts.onNew();
+      } else if (it.action === 'incarnate') {
+        if (this.opts.onIncarnate) this.opts.onIncarnate();
+        else this.setHint(HINTS.incarnate);
       } else {
         this.setHint(HINTS[it.action] || '');
       }

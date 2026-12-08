@@ -844,6 +844,81 @@
     }
 
     /**
+     * 遗传因子携带的特殊物品开局加成 —— start.hsp 302598-302608 记入 var_2298..2301，
+     *   在 413766-413795（*label_3057）结算：
+     *     1212 軍神の欠片(chaos)   → var_2299：AP(58,173) +2000 / 充填魔力(65,25) +10000
+     *     1211 レミードの欠片(rehmido) → var_2300：名声(58,34) +20000 / 深渊魔力(65,679) +20000
+     *     1210 レシマスの欠片(leshimas) → var_2301：技能 100..112 / 150..191 / 300..302
+     *                                  skillgain 1 + skillmod 29000 + modgrowth 200
+     *     717 ロミアスの秘密(lomias) → var_2298：开场洞穴剧情（见 startLomiasLegacyScene）
+     */
+    _applyLegacyFlags(flags) {
+      const p = this.player;
+      if (!flags || !p) return;
+      if (flags.chaos) {
+        p.set(173, (p.get(173) | 0) + 2000);
+        this.setV65(25, (this.getV65(25) | 0) + 10000);
+        this.log('你继承了军神的碎片：行动力与充填魔力大幅提升。');
+      }
+      if (flags.rehmido) {
+        p.set(34, (p.get(34) | 0) + 20000);
+        this.setV65(679, (this.getV65(679) | 0) + 20000);
+        this.log('你继承了雷米德的碎片：名声与深渊魔力大幅提升。');
+      }
+      if (flags.leshimas && Elona.Stats) {
+        const S = Elona.Stats;
+        const groups = [[100, 112], [150, 191], [300, 302]];
+        for (const [lo, hi] of groups) {
+          for (let id = lo; id <= hi; id++) {
+            if (S.skillGain) S.skillGain(p, 0, id, 1, 0, this);
+            if (S.skillMod) S.skillMod(p, id, 0, 29000, this);
+            if (S.modGrowth) S.modGrowth(p, id, 0, 200, this);
+          }
+        }
+        this.log('你继承了蕾西玛斯的碎片：各种技能都得到了强化。');
+      }
+      // lomias 仅打标记，实际剧情由 main.js 在开场过场后播放
+      this._lomiasLegacy = !!flags.lomias;
+    }
+
+    /**
+     * ロミアスの秘密の経験（717，var_2298）继承者的开场剧情 —— start.hsp 413800-413928。
+     * 源图谱写 (28,6) 溅血并 itemcreate 705 ★《乞丐的项链》，随后一整段拉纳依尔/罗米阿斯
+     * 对话；最后「…是梦吗…」收尾。网页版用消息栏呈现这段演出。
+     */
+    startLomiasLegacyScene() {
+      if (!this.player) return { ok: false };
+      const say = (who, text) => this.log(`${who}：${text}`);
+      // 413803：这个洞窟……看来是个避雨的好地方。
+      say('拉纳依尔', '这个洞窟……看来是个避雨的好地方。罗米阿斯，去里面确认一下有没有危险。');
+      // 413816：知道了。你在这里等着。
+      say('罗米阿斯', '知道了。你在这里等着。');
+      // 413831 txtef 3 → 413835/413840 两条 txt_select（按源码一次性着色）
+      if (this.txtef) this.txtef(3);
+      this.log('有什么东西被杀了。');
+      this.log('「呃啊！」');
+      if (this.txtef) this.txtef(0);
+      // 413843-413845：spillblood 28,6,10 + itemcreate -1,705,28,6,0
+      if (Elona.Blood && Elona.Blood.spill) Elona.Blood.spill(this, 28, 6, 10);
+      let made = null;
+      if (Elona.ItemDB && Elona.ItemDB.createItem && Array.isArray(this.groundItems)) {
+        made = Elona.ItemDB.createItem(705, 1, this.rng);
+        if (made) {
+          made.f[5] = 28; made.f[6] = 6;
+          if (this.pushGroundItem(made)) this.refreshGroundCell(28, 6);
+        }
+      }
+      say('拉纳依尔', '……什么声音？……罗米阿斯，你没事吧？');
+      say('罗米阿斯', '没事。这洞窟似乎很久没人住了，看来可以安心住下。');
+      say('拉纳依尔', '我明白了，真方便……等等，罗米阿斯，你手里拿的是什么？……呃！放回去！');
+      say('罗米阿斯', '别担心。看来这是以前谁养的普蒂。有点……可爱。');
+      say('拉纳依尔', '呵，连你也有这种爱好啊……过来吧，受伤的家伙要醒了。');
+      this.log('…………');
+      this.log('……是梦吗……？');
+      return { ok: true, item: made };
+    }
+
+    /**
      * 0-NG：同一页面会话里反复「回标题 → 新建角色」时复用同一个 Game 实例（main.js:19），
      * 构造函数只在页面加载时跑一次。原 startGame 只覆盖 player 和少量 v65，上一局的
      * party / mapGround（地上扔的物品）/ homeFloors / v132 / 任务等会漏进新角色。
@@ -932,6 +1007,7 @@
       this.materials = new Array(400).fill(0);
       this.pocket = null;
       this._inheritance = null;
+      this._lomiasLegacy = false;   // 717 ロミアスの秘密开场剧情标记（每局清零）
       // 补齐 gdata/adata 及运行时持久状态（新局清零，避免串档）
       this.arenaData = null;
       this.arenaStats = null;
@@ -1024,6 +1100,8 @@
           this._inheritance = Elona.Heirloom.applyBonus(this);
           if (this._inheritance && this._inheritance.applied) {
             this.log('你继承了上一代的遗产：白金币、技能点与金币。');
+            // 413771-413795：三块碎片的开局加成 + ロミアスの秘密经历标记（var_2298..2301）
+            this._applyLegacyFlags(this._inheritance.flags || {});
           }
         } catch (e) { this._inheritance = null; }
       }

@@ -1082,6 +1082,35 @@
       if ((g.getV65(306) | 0) === 100) g.setV65(306, 0);
       if (g.nowHours && g.setV65) g.setV65(626, g.nowHours() | 0);
       if (p) { p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0); }
+      // 311919-311945：若与已婚配偶留下遗传因子（var_65(98)!=0 且同伴存在 cbit(962)==1），
+      //   醒来时生成新的遗传因子（*label_2859 → Heirloom.save），清 cbit 962，双向 gain_iden。
+      if ((g.getV65(98) | 0) !== 0) {
+        let spouse = null;
+        const list = g.charas || [];
+        for (let i = 1; i < Math.min(16, list.length); i++) {
+          const c = list[i];
+          if (!c || (c.get(0) | 0) !== 1) continue;
+          if (Elona.Status && Elona.Status.cbit && (Elona.Status.cbit(c, 962) | 0) === 1) {
+            spouse = c;
+            break;
+          }
+        }
+        if (spouse) {
+          if (Elona.Status && Elona.Status.cbitmod) Elona.Status.cbitmod(spouse, 962, 0);
+          if (Elona.Heirloom && Elona.Heirloom.save) Elona.Heirloom.save(g);
+          if (Elona.Birth && Elona.Birth.gainIden) {
+            try {
+              Elona.Birth.gainIden(g, spouse, p, 20);
+              Elona.Birth.gainIden(g, p, spouse, 20);
+            } catch (e) { /* noop */ }
+          }
+          const spName = typeof spouse.name === 'function'
+            ? (spouse.name('zh') || spouse.name('en') || '配偶')
+            : (spouse.name || '配偶');
+          g.log(`你与 ${spName} 共度了热情的一夜。生成了新的遗传因子。`);
+        }
+        g.setV65(98, 0);
+      }
       // 311947-311949：醒来后的饱腹 / 水分消耗
       if (p) {
         p.set(22, (p.get(22) | 0) - idiv(1500, (p.get(158) | 0) + 1));
