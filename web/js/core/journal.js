@@ -33,6 +33,10 @@
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
   const idiv = (a, b) => (b === 0 ? 0 : ((a / b) | 0));
+  // HSP 的 `\` 是**取余**（`/` 才是整除）。余数符号随被除数，与 C 的 `%` 一致。
+  // journal.json 里有 69 个 `{"k":"bin","op":"\\"}` 节点（形如 var_58(191) \ 1000
+  // 取后三位），此前被当成整除，条件判定全反。
+  const imod = (a, b) => (b === 0 ? 0 : ((a | 0) % (b | 0)));
   const limit = (v, a, b) => (v < a ? a : (v > b ? b : v));
 
   let TABLE = null;
@@ -87,7 +91,7 @@
         const x = a | 0, y = b | 0;
         if (node.op === '-') return x - y;
         if (node.op === '*') return x * y;
-        if (node.op === '\\') return idiv(x, y);
+        if (node.op === '\\') return imod(x, y);
         return 0;
       }
       case 'cmp': {

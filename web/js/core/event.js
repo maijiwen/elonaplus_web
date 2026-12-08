@@ -436,6 +436,11 @@
   }
 
   const RE_C_V65 = /^var_65\((\d+)(?:\s*\+\s*(\d+))?\)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/;
+  // `var_65(250 + 274) \ 10 == 2` 这类「先取余/整除再比较」的条件。
+  // HSP 里 `\` 是取余、`/` 是整除；此前 evalCond 没有这个分支，
+  // 一律返回 null（未知 → 调用方跳过该 op），导致 50 条事件指令静默失效。
+  const RE_C_V65_BIN =
+    /^var_65\((\d+)(?:\s*\+\s*(\d+))?\)\s*([\\/])\s*(-?\d+)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/;
   const RE_C_FIND = /^findchara\((\d+)\)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/;
   const RE_C_CF = /^var_58\((\d+),\s*(\w+)\)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/;
   const RE_C_244 = /^var_244\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/;
@@ -474,7 +479,16 @@
         return acc;
       }
     }
-    let m = RE_C_V65.exec(s);
+    let m = RE_C_V65_BIN.exec(s);
+    if (m) {
+      const i = (m[1] | 0) + (m[2] | 0);
+      const l = g && g.getV65 ? (g.getV65(i) | 0) : 0;
+      const k = parseInt(m[4], 10) | 0;
+      // `\` 取余（余数符号随被除数，同 C 的 %），`/` 整除（向零截断）
+      const v = (m[3] === '\\') ? (k === 0 ? 0 : (l % k)) : (k === 0 ? 0 : Math.trunc(l / k));
+      return compare(v, m[5], parseInt(m[6], 10));
+    }
+    m = RE_C_V65.exec(s);
     if (m) {
       const i = (m[1] | 0) + (m[2] | 0);
       const l = g && g.getV65 ? (g.getV65(i) | 0) : 0;
