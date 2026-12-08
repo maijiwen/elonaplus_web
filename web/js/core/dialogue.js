@@ -926,6 +926,14 @@
           try { r = Elona.Party.joinChara(g, c); } catch (e) { r = null; }
         }
         if (r && r.message) this.pushLog(r.message);
+        // 0-Z9z：入队后角色被搬到同伴槽（1..15），var_581 必须跟着改。
+        //   源码 *label_4274 的 get_freeally 内部会重写 var_581；
+        //   旧友的重逢 397576-397578 紧接着 `cbitmod 971, var_581, 1`
+        //   与 `var_691 = var_581`，用旧槽号会打空、refresh 到别人身上。
+        if (r && r.ok && r.slot) {
+          this._VX[581] = r.slot | 0;
+          this._scope.var581 = r.slot | 0;
+        }
         this.lastJoin = r;
         this.setStat(r && r.ok ? 1 : 0);
         return null;
@@ -1241,7 +1249,14 @@
                 this.pc++;
                 break;
               }
-              this._VX[n] = ev(d.e, S) | 0;
+              // 0-Z9z：`lset 581, var244` 等「把角色变量赋给整型局部变量」的写法。
+              //   源码里 var_244 是**角色槽号（整数）**，但本 VM 的 scope 把
+              //   var244 / var581 暴露成**角色对象**，`| 0` 会得到 0（= 玩家）。
+              //   旧友的重逢 397575-397577 正是 `var_581 = var_244` 后
+              //   `cbitmod 971, var_581, 1`，取错对象会让 findallyguard(817) 失效。
+              const lv = ev(d.e, S);
+              this._VX[n] = (lv && typeof lv === 'object' && lv.index !== undefined)
+                ? (lv.index | 0) : (lv | 0);
             } else if (d.o === 'ladd') this._VX[n] = (this._VX[n] | 0) + (ev(d.e, S) | 0);
             else if (d.o === 'linc') this._VX[n] = (this._VX[n] | 0) + 1;
             else this._VX[n] = (this._VX[n] | 0) - 1;
@@ -1498,10 +1513,21 @@
             this.syncScope();
             const bit = a[0] ? (ev(a[0], S) | 0) : 0;
             // `cbitmod 974, var_244, 0` —— var_244 是**正在对话的 NPC 对象**，
-            // 直接 | 0 会变成 0（= 玩家），这里单独取它的槽号
+            // 直接 | 0 会变成 0（= 玩家），这里单独取它的槽号。
+            // 0-Z9z：`var581` 同理 —— 旧友的重逢 397575-397577 先
+            //   `var_581 = var_244`（存的是角色对象）再 `cbitmod 971, var_581, 1`，
+            //   按 `| 0` 取会把「守卫标记」打到玩家身上，导致
+            //   `findallyguard(817)` 找不到 817、神舰的会面剧情永不触发。
             const rawCi = a[1] ? String(a[1]) : '';
             let ci = a[1] ? (ev(a[1], S) | 0) : 0;
-            if (/^var_?244$/.test(rawCi) && this.var244) ci = this.var244.index | 0;
+            if (/^var_?(244|581|691|2853)$/.test(rawCi)) {
+              const obj = ev(rawCi, S);
+              if (obj && typeof obj === 'object' && obj.index !== undefined) {
+                ci = obj.index | 0;
+              } else if (/^var_?244$/.test(rawCi) && this.var244) {
+                ci = this.var244.index | 0;
+              }
+            }
             const on = a[2] ? (ev(a[2], S) | 0) : 0;
             this.pullScope();
             const c = (this.g && this.g.charas) ? this.g.charas[ci] : null;
