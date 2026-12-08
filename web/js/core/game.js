@@ -35,11 +35,16 @@
     12: { 3: 'sqcat', 4: 'sqwar' },                          // 约温：猫 / 战争
     14: { 3: 'thiefguild' },                                 // 达尔菲：盗贼公会
     36: { 3: 'mageguild', 20: 'sqSewer' },                   // 鲁米埃斯特：法师公会 / 地下水道
+    // 第二章支线：244874（海贼船）/ 244889（忍者屋敷）/ 245179（朱伊安地下通路）/ 245445（女仆馆）
+    53: { 3: 'sqPirate', 5: 'ninjya' },                     // 库阿尔姆：海贼船内部 / 忍者屋敷
+    55: { 3: 'sqJuere' },                                   // 梅尔加斯：朱伊安地下通路
+    61: { 1: 'maidhouse', 3: 'goki' },                      // 女仆馆 / 恶魔之巢（茶色恶魔退治，245494）
   };
   const SUBMAP_TITLES = {
     puti: '史莱姆的坑道', sqRogue: '盗贼的巢穴', sqNightmare: '生体兵器实验场',
     fighterguild: '战士公会', sqkamikaze: '神风', sqcat: '猫的巢穴', sqwar: '战争的巢穴',
     thiefguild: '盗贼公会', mageguild: '法师公会', sqSewer: '地下水道',
+    sqPirate: '海贼船内部', ninjya: '忍者屋敷', sqJuere: '地下通路', maidhouse: '女仆馆', goki: '恶魔之巢',
   };
   function townSubMapFile(townId, sub) {
     const t = TOWN_SUBMAPS[townId | 0];
@@ -3760,6 +3765,31 @@
                 const ally = Elona.CharaFactory.create(this, 204, level, px, py);
                 if (ally) { ally.set(9, 10); ally.set(69, 10); }
               } catch (_) { /* ignore */ }
+            }
+          }
+          // 245450-245490：女仆馆（城镇 61 sub 1）首次进入时，地图 JSON 里没有 kind==1
+          //   角色，必须在 map_initcustom 之后用 characreate 补齐：女仆长 408 @(19,17)，
+          //   四名店员 407（职业槽 150 = 9/7/5/8），另有 10 名随机位置的 407；
+          //   (19,5) 放一件 858。茶色恶魔的地下室（sub 3 = goki）另走讨伐地图流程。
+          if (file === 'maidhouse' && Elona.CharaFactory && Elona.CharaFactory.create) {
+            if (Elona.Loot && typeof Elona.Loot.spawnItem === 'function') {
+              try { Elona.Loot.spawnItem(this, 858, 19, 5); } catch (_) { /* 单件失败忽略 */ }
+            }
+            const STAFF = [
+              [408, 19, 17, 3], [407, 7, 17, 9], [407, 7, 21, 7],
+              [407, 26, 21, 5], [407, 27, 17, 8],
+            ];
+            for (const [sp, x, y, role] of STAFF) {
+              try {
+                const c = Elona.CharaFactory.create(this, sp, level, x, y);
+                if (c) { c.set(150, role); c.set(202, 3); c.set(9, 0); c.set(69, 0); }
+              } catch (_) { /* 单个失败忽略 */ }
+            }
+            for (let cnt = 0; cnt < 10; cnt++) {
+              try {
+                const c = Elona.CharaFactory.create(this, 407, level, -3, 0);
+                if (c) { c.set(202, 3); c.set(9, 0); c.set(69, 0); }
+              } catch (_) { /* 单个失败忽略 */ }
             }
           }
         }
