@@ -1107,7 +1107,8 @@
       return n >= 1 && n <= 4 ? n : 0;
     },
 
-    createItem(id, count, rng) {
+    createItem(id, count, rng, ctx) {
+      ctx = ctx || {};
       const e = this.eq(id);
       const it = new Item(id);
       if (!e) return it;
@@ -1159,6 +1160,70 @@
         ? String(c.var_470).split(',').map((s) => evalExpr(s)).filter((v) => v !== null)
         : [];
       it.f[0] = count || it.f[0] || 1;
+      // ==================================================================
+      // *label_2296（224246-224277）—— 祝福 / 材质 / 固定附魔
+      //
+      // 源码这三段都在 `itemcreate` 里，也就是**任何**物品生成都会经过，
+      // 不只是商店进货。之前只写在 `create()` 上，于是所有直接调
+      // `createItem(id, n)` 的路径（祭典布置、采集点、容器内容恢复、
+      // 委托报酬、战斗掉落里的固定 id …）都缺材质、缺 var_470 自带附魔、
+      // 也不会出现祝福品。
+      //
+      // `create()` 通过 ctx 把生成等级 / 品质传进来，并置 `ctx.postDone`
+      // 表示这三段已在此完成，避免上层重复执行。
+      // ==================================================================
+      if (!ctx.skipPost) {
+        const gg = ctx.game || ((typeof Elona !== 'undefined' && Elona.game) || null);
+        const R2 = (n) => {
+          if (rng && typeof rng.rnd === 'function') return rng.rnd(n);
+          if (gg && gg.rng && typeof gg.rng.rnd === 'function') return gg.rng.rnd(n);
+          return (typeof Elona !== 'undefined' && Elona.rng && Elona.rng.rnd)
+            ? Elona.rng.rnd(n) : 0;
+        };
+        // 品质（var_641）必须先落地：*label_0355 的材质缩放要用它挑分母
+        if (ctx.fix !== undefined && !(it.f[4] | 0)) it.f[4] = ctx.fix | 0;
+
+        // ---- 224246-224261：祝福 / 诅咒 / 堕落 ----
+        {
+          const catB = it.field657 | 0;
+          if (catB < 60000) {
+            if (R2(12) === 0) it.f[17] = 1;
+            if (R2(13) === 0) {
+              it.f[17] = -1;
+              if (catB < 50000) {
+                if (R2(4) === 0) it.f[17] = -2;
+              }
+            }
+          }
+          if (ctx.var685 || (ctx.var577 | 0) === 1 || (it.f[4] | 0) === 6) it.f[17] = 0;
+        }
+
+        // ---- 224262-224269：材质（0352 / 0356 分派）----
+        {
+          const catM = it.field657 | 0;
+          const M = Elona.ItemMaterial;
+          if (M && (catM < 50000 || (catM === 60000 && R2(5) === 0))) {
+            if ((it.f[24] | 0) >= 1000 || catM === 60000) {
+              M.rollMaterial(gg, it, {
+                level: ctx.level | 0, fix: (ctx.fix === undefined ? (it.f[4] | 0) : ctx.fix),
+                var577: ctx.var577, var685: ctx.var685, genLevel: ctx.genLevel,
+                forceMat: ctx.forceMat, var688: ctx.var688,
+              });
+              M.applyOnCreate(gg, it, { fix: (ctx.fix === undefined ? (it.f[4] | 0) : ctx.fix) });
+            } else {
+              M.apply(it, gg, { prm553: 1 });
+            }
+          }
+        }
+
+        // ---- 224270-224277：var_470 固定附魔（prm_555=1 → 跳过类别过滤）----
+        const et0 = it.enchantTable || [];
+        for (let n = 0; n + 1 < et0.length && n < 20; n += 2) {
+          if (!et0[n]) break;
+          this.encadd(it, et0[n], et0[n + 1] || 0, gg, { noFilter: true });
+        }
+        ctx.postDone = true;
+      }
       // 0-FX：224806-224823 —— 食物生成时 items.json 的 v99_27 是「还能放几小时」
       //   （桑葚 72 / 苹果 16 / 尸体 4 …），而 Status.rotTick（223820-223946）把 f[27]
       //   当作**绝对到期时刻**与 clockHours(g) 比较。itemcreate 的末尾会把两者对齐：
@@ -1397,7 +1462,11 @@
         id = this.pickCand(g, level, { t637, t638: opt.t638 || 0, t639: opt.t639 || 0 });
         if (id === 0) return null;
       }
-      const it = this.createItem(id, 1, (g && g.rng) || (opt && opt.rng));
+      const it = this.createItem(id, 1, (g && g.rng) || (opt && opt.rng), {
+        game: g, level, fix: fix2,
+        var577: opt.var577, var685: opt.var685, container: opt.container,
+        genLevel: opt.genLevel, forceMat: opt.forceMat, var688: opt.var688,
+      });
       it.f[0] = 1;
       it.genLevel = level;                                 // 生成等级（var_640）
       it.genFix = fix2;                                    // 品质（var_641）
@@ -1464,51 +1533,9 @@
         it.f[23] = rid;                                  // var_99(23) = 配方 id
         it.f[25] = 1;                                    // var_99(25) = 1（可用）
       }
-      // 224246-224261：祝福 / 诅咒 / 堕落（*label_2296 开头）
-      //   `if (var_657 < 60000)`：60000 类（工具/乐器等）不会被祝福或诅咒。
-      //   rnd(12)==0 → 祝福（f[17]=1）；rnd(13)==0 → 诅咒（f[17]=-1），
-      //   若类别 < 50000（武器/防具）再 rnd(4)==0 升级为堕落（f[17]=-2）。
-      //   两次掷骰互不排斥，诅咒命中会覆盖祝福。
-      //   `var_685 | var_577 == 1 | f[4] == 6` 时强制清 0：
-      //   var_685 = 初始装备 / var_577 == 1 = 角色创建期的装备 / f[4]==6 = 固定神器。
-      {
-        const catB = it.field657 | 0;
-        if (catB < 60000) {
-          if (R(12) === 0) it.f[17] = 1;
-          if (R(13) === 0) {
-            it.f[17] = -1;
-            if ((it.field657 | 0) < 50000) {
-              if (R(4) === 0) it.f[17] = -2;
-            }
-          }
-        }
-        if (opt.var685 || (opt.var577 | 0) === 1 || (it.f[4] | 0) === 6) it.f[17] = 0;
-      }
-      // 224262-224269：材质（*label_2296 的 0352 / 0356 分派）
-      //   `if (var_657 < 50000 | (var_657 == 60000 & rnd(5) == 0))`
-      //   ① `f[24] >= 1000`（items.json 的 v99_24 = 1000/1001 待定）或 60000 类
-      //      → *label_0352：0353 掷材质 + 0355 按材质缩放
-      //   ② 否则材质已由定义指定（食材 35 等）→ 只走 *label_0356 加附魔/ibit
-      //   少了这一段，商店与掉落里的武器/防具全都停在 f[24] = 1000，
-      //   名字不带材质、重量与价值也不按材质修正。
-      {
-        const catM = it.field657 | 0;
-        const M = Elona.ItemMaterial;
-        if (M && (catM < 50000 || (catM === 60000 && R(5) === 0))) {
-          if ((it.f[24] | 0) >= 1000 || catM === 60000) {
-            M.rollMaterial(g, it, { level, fix: fix2, var577: opt.var577, var685: opt.var685, genLevel: opt.genLevel, forceMat: opt.forceMat, var688: opt.var688 });
-            M.applyOnCreate(g, it, { fix: fix2 });
-          } else {
-            M.apply(it, g, { prm553: 1 });
-          }
-        }
-      }
-      // 224270-224277：var_470 固定附魔（prm_555=1 → 跳过类别过滤）
-      const et = it.enchantTable || [];
-      for (let n = 0; n + 1 < et.length && n < 20; n += 2) {
-        if (!et[n]) break;
-        this.encadd(it, et[n], et[n + 1] || 0, g, { noFilter: true });
-      }
+      // 224246-224277 的「祝福 / 材质 / var_470 固定附魔」已在 `createItem`
+      // 内部完成（那里才是源码的 `itemcreate`，所有生成路径都会经过），
+      // 这里不再重复，避免材质与固定附魔被应用两次。
       // 224278-224279：类别 < 52000 → *label_0350 随机附魔
       if ((it.field657 || 0) < 52000) this.applyRandomEnchants(it, g, opt);
       // 224857-224867：itemcreate 末尾的自动感知 —— `var_9 == 0` 且非商店进货
