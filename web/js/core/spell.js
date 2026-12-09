@@ -661,9 +661,8 @@
 
   /**
    * type 4：治疗（316907-316977）——逐字移植。
-   * 主体为 `gosub *label_2971`；id==623（Prayer of Jure）追加自愈与 buff。
-   * 【未移植】316909-316944 的纯提示文本（txt_select）；316952-316967 的 buff 释放循环
-   *   （依赖 var_75(0,id) 增益类型表，未提取）；316969-316971 的 var_2362>=1 分支
+   * 主体为 `gosub *label_2971`；id==623（Prayer of Jure）追加自愈、buff 与解除负面增益。
+   * 【未移植】316909-316944 的纯提示文本（txt_select）；316969-316971 的 var_2362>=1 分支
    *   （var_2362 缺省 0 → 不触发）；316972 sickifcursed；var_1117/label_2111 动画。
    */
   function effectType4(g, caster, id, tg, power) {
@@ -681,6 +680,25 @@
       if (tg.index === 0) Elona.Status.healhp(tg, idiv(tg.hpMax, 5));  // 316948
       Elona.Status.addbuff(g, tg, 10, idiv(tg.get(62), 2), 50, caster); // 316950
       Elona.Status.addbuff(g, tg, 3, 30, 50, caster);                   // 316951
+      // 316952-316967：按恩惠对抗逐个解除负面增益（buff 13 天罚不会被解除）
+      //   `repeat 8 + 8 { var_399 = 15 - cnt
+      //      if ( var_75(0, 槽内id) != 2 ) continue        ← 2 = 负面
+      //      if ( 槽内id == 13 ) continue                  ← 天罚保留
+      //      if ( 槽内id == 0 ) continue
+      //      if ( rnd(恩惠+1) > rnd(强度+1) ) delbuff var_244, var_399 }`
+      //   从高槽位往低槽位走：delbuff 会把后面的槽位前移，倒序才不会漏项。
+      if (Elona.Status.delbuff && Elona.BuffEffects && Elona.BuffEffects.isDebuff) {
+        const R = (n) => ((g && g.rng) ? g.rng.rnd(Math.max(1, n | 0)) : 0);
+        const piety = tg.get(62) | 0;
+        for (let cnt = 0; cnt < 16; cnt++) {
+          const slot = 15 - cnt;
+          const bid = tg.get(280 + slot * 3) | 0;
+          if (bid === 0 || bid === 13) continue;
+          if (!Elona.BuffEffects.isDebuff(bid)) continue;
+          const pw = tg.get(280 + slot * 3 + 1) | 0;
+          if (R(piety + 1) > R(pw + 1)) Elona.Status.delbuff(tg, slot);
+        }
+      }
     }
     const nm = actionName(id);
     if (g.log) {

@@ -3429,6 +3429,7 @@
         title: '献上哪件物品？',
         cmdBar: true,                  // 0-GU：var_486 = 19（供奉）时同样带命令页签条
         cmdId: 19,
+        filter: (it) => !F || !F.canOffer || F.canOffer(g, g.player, it),
         onPick: (idx, it) => {
           // 19 同样要能献祭脚下那一格的物品：Faith.offer(g,c,idx,item) 支持直接传实例
           const r = (F && F.offer) ? F.offer(g, g.player, idx, it) : M.offer(g, g.player, idx, it);

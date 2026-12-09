@@ -1171,8 +1171,10 @@
     if (v65(193) === 100) d = idiv(d * 3, 5);                 // 198510
     if (v65(193) === 1200) d = idiv(d, 6) + 1;                // 198513
     if (d > 0 && v65(192) === 100) d = idiv(d, 2) + 1;        // 198516
-    // 198521-198527：玩家为攻击者且无信仰 → 攻击「/god/」种族加成
-    if (attIdx === 0 && (def.get(61) | 0) === 0 && Elona.EnchantFX && Elona.EnchantFX.raceTag) {
+    // 198521-198527：玩家为攻击者且**玩家自己**无信仰 → 攻击「/god/」种族 ×7/5
+    //   源码 `if ( prm_987 == 0 ) { if ( var_58(61, 0) == 0 ) ...` —— 61 的第 2 参数
+    //   是角色下标 0（玩家），不是防御方，别写成 def.get(61)。
+    if (attIdx === 0 && (att.get(61) | 0) === 0 && Elona.EnchantFX && Elona.EnchantFX.raceTag) {
       if (Elona.EnchantFX.raceTag(def.get(27) | 0).indexOf('/god/') >= 0) d = idiv(d * 7, 5);
     }
     if (attIdx >= 0 && d > 0) {
@@ -1221,6 +1223,14 @@
         def.set(55, mp - d);
         d = 0;
       }
+    }
+
+    // ================= 199083-199088：奥帕托斯之壳（信仰 5 的被动）=================
+    //   `if ( prm_985 == 0 ) { if ( prm_987 != (-32) ) { if ( var_58(61, 0) == 5 )
+    //      var_1134 = var_1134 * 9 / 10 } }`
+    //   —— 只对玩家（防御方 0）生效，且攻击者不是 -32（神罚/环境伤害）。
+    if (attIdx !== -32 && (def.index | 0) === 0 && (def.get(61) | 0) === 5 && d > 0) {
+      d = idiv(d * 9, 10);
     }
 
     const rawHp = (def.hp | 0) - d;

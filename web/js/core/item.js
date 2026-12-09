@@ -321,6 +321,17 @@
         const dish = Elona.FoodName.of(cat, it.f[26] | 0, this.name(it.id, lang), lang);
         if (dish) return dish;
       }
+      // 30127-30131：祭坛（cat === 60002）所属神前缀「<神名>的祭坛」
+      if (it.f && (it.f[25] | 0) !== 0) {
+        let cat = it.field657 | 0;
+        if (!cat) { try { cat = this.ref(it.id | 0, 5) | 0; } catch (e) { cat = 0; } }
+        if (cat === 60002 && Elona.Faith && Elona.Faith.name) {
+          const gName = Elona.Faith.name(it.f[25] | 0, lang);
+          const base = this._qualityAwareBase(it, lang);
+          if (lang === 'en') return `${base} <${gName}>`;
+          return lang === 'jp' ? `${gName}の${base}` : `${gName}的${base}`;
+        }
+      }
       return this._qualityAwareBase(it, lang);
     },
 

@@ -332,7 +332,16 @@
     },
 
     openThrow(game) { this.openInventory(game, 'throw'); },
-    openOffer(game) { this.openInventory(game, 'offer'); },
+    openOffer(game) {
+      this.openInventory(game, 'offer');
+      // 提示可用的第二个命令：祭坛归属神不同时，`c` 进入祭坛画面（改宗 / 舍弃信仰）
+      const F = Elona.Faith;
+      const p = game && game.player;
+      const altar = (F && F.altarAt && p) ? F.altarAt(game, p.x, p.y) : null;
+      if (altar && p && (altar.f[25] | 0) !== (p.get(F.F_GOD) | 0)) {
+        this.pushMessage('↑↓ 选择供品，回车供奉。按 c 打开祭坛画面（改宗）。');
+      }
+    },
     openIdentify(game, power) {
       this.identifyPower = power | 0;
       this.openInventory(game, 'identify');
@@ -620,12 +629,15 @@
           }
         }
       } else if (this.invMode === 'offer') {
-        // 296202 的 continue 列表里没有 19（捧げる）→ 地面物品可献祭。
+        // 296202 的 continue 列表里没有 19（捧げる）→ 地面物品可献祭；
+        // 296412 `refitem(id, 12)` 过滤可供奉且为当前信仰神喜爱的物品，296282 排除已装备物品。
+        const F = Elona.Faith;
+        const can = (it) => !F || !F.canOffer || F.canOffer(game, game.player, it);
         for (const it of this.groundItemsAtPlayer(game)) {
-          it._onGround = true; rows.push(it);
+          if (can(it)) { it._onGround = true; rows.push(it); }
         }
         for (const it of game.player.inv) {
-          if (it && it.f[0] > 0) { it._onGround = false; rows.push(it); }
+          if (it && it.f[0] > 0 && can(it)) { it._onGround = false; rows.push(it); }
         }
       } else if (this.invMode === 'pickup') {
         // 0-Z36 / *label_2824 的 var_486 == 3（拾う）：只列**脚下这一格**的物品。
@@ -1339,14 +1351,20 @@
         const idx = onGround ? -1 : game.player.inv.indexOf(row);
         const r = Elona.MapFeat.offer(game, game.player, idx, onGround ? row : undefined);
         if (r && r.ok) {
-          if (r.contested) this.pushMessage(`${r.name} 守护住了祭坛。`);
-          else if (r.takenOver) this.pushMessage(`你夺取了祭坛，${r.name} 的虔诚提升了。`);
-          else this.pushMessage(`你把 ${Elona.ItemDB.name(row.id)} 献给了 ${r.name}。`);
+          if (r.messages && r.messages.length) {
+            for (const m of r.messages) this.pushMessage(m);
+          } else if (r.failed) {
+            this.pushMessage(`${r.name} 没能夺取祭坛。`);
+          } else if (r.takenOver) {
+            this.pushMessage(`你夺取了祭坛，${r.name} 的虔诚提升了。`);
+          } else {
+            this.pushMessage(`你把 ${Elona.ItemDB.name(row)} 献给了 ${r.name}。`);
+          }
           game.endTurn();
         } else if (r && r.reason === 'no-faith') {
-          this.pushMessage('你没有信仰任何神。');
+          this.pushMessage(r.message || '你没有信仰任何神。');
         } else {
-          this.pushMessage('献祭失败。');
+          this.pushMessage((r && r.message) || '献祭失败。');
         }
         this.closeInventory();
         return;

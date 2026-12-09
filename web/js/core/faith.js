@@ -587,6 +587,36 @@
   }
 
   // ---------------------------------------------------------------- 供奉
+  /**
+   * 源码 refitem(id, 12)（var_61 == 12，共 152 条）：
+   *   · 通用（if (1) return 1）：204 尸体
+   *   · 各神专属喜爱供品（var_58(61, 0) == 1..8）
+   */
+  const OFFER_ITEMS_ALL = new Set([204]);
+  const OFFER_ITEMS_BY_GOD = {
+    1: new Set([1320, 1319, 1318, 1317, 1260, 1199, 1140, 1031, 1030, 1029, 1004, 817, 512, 496, 495, 494, 492, 491, 490, 489, 488, 487, 486, 231, 60]),
+    2: new Set([1142, 1141, 953, 937, 788, 483, 482, 230, 61, 58]),
+    3: new Set([1032, 1027, 1026, 901, 887, 581, 570, 565, 551, 545, 518, 517, 485, 480, 412, 391, 385, 377, 366, 290, 203, 202, 176, 175, 125, 123, 122, 121, 120, 119, 19, 18]),
+    4: new Set([1315, 1287, 1286, 1285, 1177, 902, 618, 354, 353, 352, 351, 350, 349, 348, 347, 346, 345, 261, 220]),
+    5: new Set([1227, 1226, 1225, 1224, 1223, 1222, 1221, 1220, 1219, 1218, 1217, 1216, 1176, 926, 925, 924, 44, 42, 41, 40, 39, 38, 37, 36, 35]),
+    6: new Set([1264, 1065, 1061, 762, 649, 301, 298, 137, 135, 134, 133, 132]),
+    7: new Set([919, 918, 917, 201, 200, 199, 198, 193, 190, 188, 187, 186, 185, 179]),
+    8: new Set([664, 558, 477, 476, 475, 474, 473, 472, 471, 470, 469, 468, 67, 13]),
+  };
+
+  /**
+   * 物品是否可被当前信仰供奉（对应 296412 `var_486 == 19` 的 `refitem(id, 12)` + 未装备过滤 296282）。
+   */
+  function canOffer(g, c, it) {
+    if (!it || (it.f[0] | 0) <= 0) return false;
+    if (it.eqSlot >= 0 || (it.f[18] | 0) !== 0) return false;
+    const id = it.id | 0;
+    if (OFFER_ITEMS_ALL.has(id)) return true;
+    const faith = c ? (c.get(F_GOD) | 0) : 0;
+    const set = OFFER_ITEMS_BY_GOD[faith];
+    return !!(set && set.has(id));
+  }
+
   /** 273061-273075：供奉价值 */
   function offerValue(it) {
     if (!it) return 0;
@@ -612,6 +642,9 @@
     if (!it || (it.f[0] | 0) <= 0) return { ok: false, reason: 'no-item' };
     const altar = altarAt(g, c.x, c.y);
     if (!altar) return { ok: false, reason: 'no-altar' };
+    if (mapIdOf(g) === 76 && subMapOf(g) === 179) {
+      return { ok: false, reason: 'unreachable', message: '从这里似乎传达不到神那里……。' };
+    }
     const faith = c.get(F_GOD) | 0;
     if (faith === 0) {
       return { ok: false, reason: 'no-faith', message: '你并不信仰神，只是试着供奉了一下。' };
@@ -620,6 +653,7 @@
     const val = offerValue(it);
     const altarGod = altar.f[25] | 0;
     const out = { ok: true, value: val, god: faith, name: nameOf(faith), messages: [] };
+    out.messages.push(`你把 ${itemName(it)} 献给了 ${nameOf(faith)}，并念出了神的名字。`);
 
     if (altarGod !== faith) {
       // 273076-273130：夺取祭坛
@@ -654,7 +688,10 @@
       for (const m of (r.messages || [])) out.messages.push(m);
     }
 
-    it.f[0] = 0;                       // 273202：removeitem
+    // 273044 item_separate + 273202 removeitem：只消耗 1 件（不吞整组堆叠）
+    if ((it.f[0] | 0) > 1) it.f[0] = (it.f[0] | 0) - 1;
+    else it.f[0] = 0;
+    if (Elona.ItemDB && Elona.ItemDB.refreshWeight) Elona.ItemDB.refreshWeight(c);
     if (g && g.refreshGroundCell) g.refreshGroundCell(c.x, c.y);
     return out;
   }
@@ -669,7 +706,7 @@
 
   function itemName(it) {
     if (Elona.ItemDB && Elona.ItemDB.name) {
-      try { return Elona.ItemDB.name(it, 'jp') || ('item ' + it.id); } catch (e) { /* noop */ }
+      try { return Elona.ItemDB.name(it, 'ch') || ('物品 ' + it.id); } catch (e) { /* noop */ }
     }
     return '物品 ' + it.id;
   }
@@ -845,7 +882,7 @@
     offeringOf: (god) => godOf(god).offering,
     modPiety, convert, resetAfterConvert, pray, fullRestore, punish, punishContest,
     giveReward, giveServant, giveRelic, giveArtifact, giveServantLine: servantLine,
-    trySummonGod, offer, offerValue, tickHour, godMessage, mapKind, blessWater, lightOrb, useScroll,
+    trySummonGod, canOffer, offer, offerValue, OFFER_ITEMS_ALL, OFFER_ITEMS_BY_GOD, tickHour, godMessage, mapKind, blessWater, lightOrb, useScroll,
     dropItem, ownsItem, _internals: { idiv, mod, limit, rnd, getV, setV },
   };
 

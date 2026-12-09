@@ -542,6 +542,7 @@
     if (r.action === 'shop') UI.openShop(game, r.keeper);
     else if (r.action === 'npc') UI.openNPC(game, r.npc);
     else if (r.action === 'questBoard') UI.openQuestBoard(game);
+    else if (r.action === 'altar' && Elona.Panels) Elona.Panels.openAltar(game);
     else if (r.action === 'offer') UI.openOffer(game);
     // 0-FU：井水喝出了愿望（*label_2954 → 效果 441）
     else if (r.action === 'wish' && Elona.Panels) Elona.Panels.openWish(game);
@@ -1165,7 +1166,7 @@
       }
       return;
     }
-    if (panelOpen('shop') || (game.shopSession && UI.invInfo)) {
+    if (panelOpen('shop')) {
       // 0-EU：商店列表支持键盘操作（此前只有鼠标点击）
       //   ↑↓ 选择　←→ 翻页　Tab 切换买卖　Enter/空格 = 买/卖 1 个　T/Esc 关闭
       e.preventDefault();
@@ -1246,6 +1247,32 @@
           UI.invalidateInventory();
           return;
         }
+      }
+      if (mode === 'shop' && (e.key === 'x' || e.key === 'X')) {
+        e.preventDefault();
+        UI.toggleShopInfo(game);
+        return;
+      }
+      if (mode === 'offer' && (e.key === 'c' || e.key === 'C')) {
+        // 源码里「神に祈る」(var_2794) 与「神に捧げる」(var_2807) 是两个命令：
+        //   祭坛归属神 ≠ 自己信仰时，祈祷会进入 *label_2609 祭坛画面（改宗 / 舍弃信仰）。
+        //   Enter 直接开供奉列表（用户指定），改宗走这里的 `c`。
+        e.preventDefault();
+        UI.closeInventory();
+        if (Elona.Panels && Elona.Panels.openAltar) Elona.Panels.openAltar(game);
+        return;
+      }
+      if (e.key === 'x') {
+        e.preventDefault();
+        if (mode === 'equip') {
+          UI.openEquipInfo(game);
+        } else {
+          const rows = UI.inventoryRows ? UI.inventoryRows(game) : [];
+          const row = rows[UI.invSel | 0];
+          if (row && typeof row === 'object' && row.f) UI.openInvInfo(game, row);
+          else UI.pushMessage('那里没有道具。');
+        }
+        return;
       }
       if (e.key === 'Escape' || (e.key === 'X')
         || (mode === 'shop' && (e.key === 't' || e.key === 'T'))

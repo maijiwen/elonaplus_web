@@ -3116,16 +3116,19 @@
         }
       }
 
-      // 1) 祭坛（item_find 60002）：无信仰 → 祈祷；有信仰 → 献祭物品选择
+      // 1) 祭坛（item_find 60002）：
+      //    start.hsp 605624-605630 + *label_2976（341861）：
+      //      · 有信仰（faith != 0）→ 打开供奉物品选择（var_2807）
+      //      · 无信仰（faith == 0）→ 祭坛有神主时打开信仰菜单（*label_2609），无主时直接祈祷提示
       const altar = M.altarAt(this, p.x, p.y);
       if (altar) {
         const faith = p.get(61) | 0;
         if (faith === 0) {
-          const r = M.pray(this, p);
-          if (r && r.ok) {
-            this.log(`你开始信仰 ${r.name}。`);
-            this.endTurn();
+          if ((altar.f[25] | 0) !== 0) {
+            return { ok: true, action: 'altar', altar };
           }
+          const r = M.pray(this, p);
+          if (r && r.message) this.log(r.message);
           return r;
         }
         return { ok: true, action: 'offer', altar };
