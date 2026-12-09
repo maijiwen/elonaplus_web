@@ -872,41 +872,66 @@
     }
 
     /**
-     * 近距离能力的方向箭头 —— 315670「どの方向？」的选择界面。
-     * 原版借 `*label_2104` / `*label_2893` 在玩家周围画方向提示；这里用
-     * 八个半透明箭头画在邻接格上，按键即发动（见 core/dirsel.js）。
+     * 近距离能力的方向箭头 —— 315670「どの方向？」/ `*label_2893`（305110-305231）。
+     *
+     * 【原版精确行为】（对照 start.hsp，用户提供了原版截图）：
+     *   · 以**玩家格中心**为原点（var_451/1166 = 玩家屏幕坐标 + 24），
+     *     在 8 个相邻格的**中心**各画一个 **28×28** 的三角箭头
+     *     （`grotate 3, 212, 432, angle, 28, 28`，sprite 来自 interface.bmp）。
+     *     相邻格中心偏移恰好是一格 = 48px（`var_451 ± 48` / `var_1166 ± 48`）。
+     *   · alpha 脉冲：`gmode 4, 28, 28, 200 - (var_1773/2 \ 20) * (var_1773/2 \ 20)`，
+     *     即 `200 - (帧/2 mod 20)^2` —— 箭头随时间淡入淡出。
+     *   · **没有**格子底色高亮，**没有**白色方格边框 —— 之前的实现用整格
+     *     黄色 fillRect + strokeRect + 巨大文字箭头，既不像原版样式，
+     *     箭头也错位到格子边界上（用户反馈第 4 点）。
+     *
+     * 【本实现】按源码在每格中心画一个指向**该方向**（背离玩家）的半透明
+     *   灰色三角箭头，跟随时间脉冲；箭头位置与玩家周围 8 格严格对齐。
+     *   `core/dirsel.js` 与 `core/interact.js` 共用这一套。
      */
     drawDirArrows(game, startX, startY) {
-      // 两处共用同一套箭头：能力的「どの方向？」（DirSel）与对目标方向的操作（Interact）
       const D = (Elona.DirSel && Elona.DirSel.active) ? Elona.DirSel
         : ((Elona.Interact && Elona.Interact.active) ? Elona.Interact : null);
       if (!D) return;
       const ctx = this.ctx;
       const cells = D.arrowCells(game);
+      // 原版 grotate 的角度（弧度）：上=0, 右=0.5π, 下=1π, 左=1.5π,
+      // 右上=0.25π, 右下=0.75π, 左上=1.75π, 左下=1.25π。
+      // 依 dx/dy 直接算：angle = atan2(dy, dx) + π/2（画布 y 向下，顺时针为正）。
+      // alpha 脉冲复刻 200-(t mod 20)^2（t = 帧号/2），折到 0.12..0.55。
+      const t = Math.floor(performance.now() / 55);
+      const m = t % 20;
+      const pulse = 0.18 + (200 - m * m) / 200 * 0.42;
+      const pxSize = 28;
       for (const c of cells) {
         const vx = c.x - startX, vy = c.y - startY;
         if (vx < 0 || vy < 0 || vx >= this.viewW || vy >= this.viewH) continue;
-        const px = vx * TILE, py = vy * TILE;
-        const pulse = 0.32 + 0.22 * Math.sin((performance.now() % 900) / 900 * Math.PI * 2);
-        ctx.fillStyle = `rgba(255,235,140,${pulse.toFixed(3)})`;
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.strokeStyle = 'rgba(255,255,220,.95)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(px + 1, py + 1, TILE - 2, TILE - 2);
-        // 0-Z50：原版 label_2893 用 28px 旋转箭头，这里放大描边字符保证清晰可辨
-        const font = `${Math.floor(TILE * 0.82)}px monospace`;
-        ctx.font = font;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        if (Elona.UiKit && Elona.UiKit.btext) {
-          Elona.UiKit.btext(ctx, c.label, px + TILE / 2, py + TILE / 2 + 1, '#fff8c0', font);
-        } else {
-          ctx.fillStyle = '#fff8c0';
-          ctx.fillText(c.label, px + TILE / 2, py + TILE / 2 + 1);
-        }
+        // 关键：箭头画在**格子中心**（原版 var_451/1166 + 每格偏移 48），
+        // 而不是像旧实现那样铺满整格 / 落在格边界。
+        const cx = vx * TILE + TILE / 2;
+        const cy = vy * TILE + TILE / 2;
+        const dx = c.x - game.player.x, dy = c.y - game.player.y;
+        const angle = Math.atan2(dy, dx) + Math.PI / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.globalAlpha = Math.max(0.08, Math.min(0.62, pulse));
+        ctx.fillStyle = '#4a5568';           // 半透明灰色（原版截图的灰色箭头）
+        ctx.strokeStyle = 'rgba(255,255,255,.45)';
+        ctx.lineWidth = 1;
+        // 28×28 的等腰三角箭头，尖端朝上（旋转后指向该格方向）
+        const h = pxSize / 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -h);                    // 尖
+        ctx.lineTo(h * 0.72, h * 0.62);       // 右下
+        ctx.lineTo(0, h * 0.28);              // 底部内凹（箭羽）
+        ctx.lineTo(-h * 0.72, h * 0.62);      // 左下
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
+      ctx.globalAlpha = 1;
     }
 
     /**

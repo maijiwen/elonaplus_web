@@ -140,6 +140,38 @@
     return true;
   }
 
+  /**
+   * 取某格上的存活角色 —— 原版 `var_704(x, y, 1) - 1`（cell[1]）。
+   *
+   * 正常路径直接读 cell[1]（由 syncCharaCells 维护）。但实测发现：
+   * 有些生成/瞬移路径（encounter、剧情 evadd、读档后临时 NPC）会把角色
+   * 的 x/y 改到新格，却没来得及 syncCharaCells，导致 cell[1] 仍是 0 ——
+   * 这时移动撞上去会被判定为空格、走过去而不是攻击（用户反馈的第 2 点）。
+   * 同理 i 键方向选人（interact.charaAt）也会取不到人。
+   *
+   * 这里做坐标兜底：cell[1] 缺失/过期时，扫描 charas 找 x/y 吻合、
+   * state=1（活着）的角色。扫描成本 O(n)，只在前置查不到时触发，频率极低。
+   */
+  function liveCharaAt(g, x, y) {
+    if (!g || !g.map) return null;
+    x = x | 0; y = y | 0;
+    const cell = (g.map && g.map.cell) ? g.map.cell(x, y) : null;
+    if (cell && (cell[1] | 0) !== 0) {
+      const c = g.charas[(cell[1] | 0) - 1];
+      if (c && (c.get(0) | 0) === 1 && (c.x | 0) === x && (c.y | 0) === y) return c;
+      // cell[1] 过期（指向已搬走的旧角色）→ 落下面的坐标扫描
+    }
+    const list = g.charas || [];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || typeof c.get !== 'function') continue;
+      if ((c.get(0) | 0) !== 1) continue;
+      if ((c.x | 0) === x && (c.y | 0) === y) return c;
+    }
+    return null;
+  }
+  Elona.liveCharaAt = liveCharaAt;
+
   class Game {
     constructor() {
       // 0-HZ：让 core/status.js、core/stats.js 在没有显式传 g 的调用点
@@ -2830,13 +2862,17 @@
         this.log('那里无法通行。');
         return false;
       }
-      if (!this.map.walkable(nx, ny)) {
+      // 目标格上的角色：优先用 cell[1]，过期时按 x/y 兜底扫描（用户反馈
+      // 「移动方向上前一格有敌人却没变成攻击」= cell[1] 未同步时会被当空格）。
+      const bumpTarget = liveCharaAt(this, nx, ny);
+      const bumpBlocked = !this.map.walkable(nx, ny) || !!bumpTarget;
+      if (bumpBlocked) {
         const chk = this.map.check(nx, ny);
-        if (chk.charaIndex >= 0) {
+        if (bumpTarget || chk.charaIndex >= 0) {
           // 原版 343286-343311：撞上角色时按关系分流 ——
           //   var_58(9) <= -1（敌对）→ *label_3006 攻击；
           //   否则（中立/友好）→ *label_3031 对话，不造成伤害。
-          const target = this.charas[chk.charaIndex];
+          const target = bumpTarget || this.charas[chk.charaIndex];
           if (target && target.index !== p.index) {
             if ((target.get(9) | 0) <= -1) {
               // 0-GP / 343232-343275：骑乘中（var_65(183)!=0）带 buff 53 撞到
@@ -8972,10 +9008,7 @@
      * 偷窃窗口的第 2 页列的就是这个角色的背包（296211-296215）。
      */
     charaOnCell(x, y) {
-      const cell = (this.map && this.map.cell) ? this.map.cell(x | 0, y | 0) : null;
-      if (!cell || (cell[1] | 0) === 0) return null;
-      const c = this.charas[(cell[1] | 0) - 1];
-      return (c && (c.get(0) | 0) === 1) ? c : null;
+      return liveCharaAt(this, x, y);
     }
 
     /**

@@ -109,8 +109,10 @@
     return c.get(167) | 0;
   }
 
-  /** 该格的角色（原版 `var_704(x, y, 1)`：0 = 空；只认活着的） */
+  /** 该格的角色（原版 `var_704(x, y, 1)`：0 = 空；只认活着的）
+   *  cell[1] 过期时按 x/y 兜底扫描（Elona.liveCharaAt，见 core/game.js）。 */
   function charaAt(g, x, y) {
+    if (Elona.liveCharaAt) return Elona.liveCharaAt(g, x, y);
     const cell = (g.map && g.map.cell) ? g.map.cell(x, y) : null;
     if (!cell || (cell[1] | 0) === 0) return null;
     const c = g.charas[(cell[1] | 0) - 1];

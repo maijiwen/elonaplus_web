@@ -1658,6 +1658,28 @@
       this.moveSelection(game, (d | 0) * 16);
     },
 
+    /**
+     * 0-HO：商店列表按 x —— 查看当前选中商品的知识窗（*label_2832）。
+     * 原版商店的物品窗同样是 `*label_2824` 的列表，按 key_info（x）时
+     * `var_486 == 1`（Examine）就 gosub *label_2832 打开「アイテムの知識」。
+     * 本项目把商店列表复用成 Canvas 的 invMode='shop'，知识窗仍共用 UI.invInfo，
+     * 由 renderer.drawInventory 末尾的 drawItemKnowledge 盖在列表上。
+     *
+     * 已打开时再按 x → 关闭返回列表（与背包 window 的 x 行为一致）。
+     */
+    toggleShopInfo(game) {
+      // 已经在看知识窗 → 关闭返回商店列表
+      if (this.invInfo) { this.closeInvInfo(); return true; }
+      const rows = this.inventoryRows ? this.inventoryRows(game) : [];
+      const sel = this.invSel | 0;
+      const it = rows[sel];
+      if (!it || typeof it !== 'object' || !(it.f)) {
+        this.pushMessage('那里没有商品。');
+        return false;
+      }
+      return this.openInvInfo(game, it);
+    },
+
     /** 键盘 Tab：在购买 / 出售之间切换（1016 奖章兑换没有出售，忽略） */
     toggleShopMode(game) {
       if (game && game.shopSession && (game.shopSession.role | 0) === 1016) {
