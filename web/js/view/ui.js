@@ -1043,7 +1043,8 @@
           return;
         }
         // 类别 7000（造墙/造门/酸/火墙…）：原版走 `*label_2670` 的**全屏光标**
-        //   （315731 `gosub *label_2670`），可以在射程内任意移动光标，不是八方向一格。
+        //   （315731 `gosub *label_2670`），整个视野内任意移动光标，不是八方向一格；
+        //   这一支没有射程判定，只有确认时的 fov_los（283740）。
         if (r && r.reason === 'need-tile' && Elona.Aim && Elona.Panels) {
           const f3 = Elona.Spell ? Elona.Spell.field(row, 3) : 0;
           this.closeInventory();
