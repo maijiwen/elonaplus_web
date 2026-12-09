@@ -1478,6 +1478,12 @@
     pendingSpell: 0,
     pendingSpellRange: 1,
     /**
+     * 瞄准确认后要继续挥动的魔杖（类别 7000 的造墙 / 火墙 / 酸海 / 造门 / 蛛网）。
+     * `{ idx, item, onGround }`；null = 没有待挥的魔杖。
+     */
+    pendingWand: null,
+    pendingWandRange: 1,
+    /**
      * 0-EP：投掷 —— 选中物品后记下背包下标，进入 `*` 键式的自由光标，
      * 回车锁定后由 `main.js` 的 `handleAimKey` 调 `game.throwAt(x, y)`。
      * -1 = 没有待投掷的物品（原版这里是「选目标 → 抛物线」）。
@@ -3138,7 +3144,13 @@
       const W = Elona.Wand;
       if (!W) { Elona.UI.pushMessage('魔杖模块未加载。'); return; }
       const isWand = (it) => W.isWand(it);
-      const any = g.player.inv.some((it) => it && (it.f[0] | 0) > 0 && isWand(it));
+      // 296199-296221（*label_2824 的 repeat 2）：先扫脚下地面物品，再扫背包。
+      // 命令 9（挥杖）**不在** 296202 的跳过列表里，所以站在魔杖上按 z 也必须列出来。
+      const ground = (Elona.UI && Elona.UI.groundItemsAtPlayer)
+        ? Elona.UI.groundItemsAtPlayer(g) : [];
+      const hasGround = ground.some((it) => it && (it.f[0] | 0) > 0 && isWand(it));
+      const any = hasGround
+        || g.player.inv.some((it) => it && (it.f[0] | 0) > 0 && isWand(it));
       if (!any && !(opts && opts.allowEmpty)) { g.log('你没有可使用的魔杖。'); return; }
 
       this.openItemPicker(g, {
@@ -3160,6 +3172,31 @@
           const r = onGround
             ? g.useGroundItem(it, { askDirection: true })
             : g.useItem(idx, 0, { askDirection: true });
+          // 315731（*label_2670）：7000 类（造墙 / 火墙 / 酸海 / 造门 / 蛛网）
+          //   原版是**全屏光标**指定格子，不是八方向一格。
+          if (r && r.reason === 'need-tile' && Elona.Panels) {
+            Elona.Panels.pendingWand = { idx, item: it, onGround };
+            const f3 = Elona.Spell ? (Elona.Spell.field(r.effectId | 0, 3) | 0) : 0;
+            Elona.Panels.pendingWandRange = (f3 % 1000) + 1;
+            Elona.Panels.openAimFree(g);
+            Elona.UI.pushMessage('要指定哪一格？（方向键移动光标，回车确认，Esc 取消）');
+            return;
+          }
+          // 315779-315785（*label_2838）：攻击类魔杖（2000/6000/9000）自动锁定目标后，
+          //   若对方非敌对（var_58(9) >= 0）→ 弹 y/n 确认，不画八方向箭头。
+          if (r && r.reason === 'confirm-attack' && r.target) {
+            if (Elona.attackConfirm) {
+              Elona.attackConfirm(g, r.target, (yes) => {
+                if (!yes) return;
+                const r2 = onGround
+                  ? g.useGroundItem(it, { target: r.target, confirmed: true })
+                  : g.useItem(idx, 0, { target: r.target, confirmed: true });
+                if (r2 && r2.request && Elona.consumeSpellRequest) Elona.consumeSpellRequest(r2);
+                else if (r2 && r2.message) Elona.UI.pushMessage(r2.message);
+              });
+            }
+            return;
+          }
           if (r && r.reason === 'need-direction' && Elona.DirSel) {
             // 0-Z50 / 315822 + *label_2893：玩家周围八个箭头，方向键选相邻格；
             // passEmpty 让「选中空格」以 target=null 交给效果本体（409 → 何もおきない…）。
@@ -3167,6 +3204,8 @@
             Elona.UI.pushMessage('朝哪个方向挥杖？（↖↑↗/←→/↙↓↘，Esc 取消）');
             return;
           }
+          // 315458-315466：效果本体要求一次 UI（鉴定之杖 411 → 待鉴定道具窗口 等）
+          if (r && r.request && Elona.consumeSpellRequest) { Elona.consumeSpellRequest(r); return; }
           if (r && r.ok) return;                       // 成功：Wand.use 已写日志并结束回合
           if (r && (r.reason === 'no-charge' || r.reason === 'no-target')) return;   // 已写日志
           if (r && r.reason) Elona.UI.pushMessage(`魔杖没有起作用（${r.reason}）。`);

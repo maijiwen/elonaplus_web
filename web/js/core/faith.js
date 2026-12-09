@@ -236,6 +236,8 @@
     if (caps[stage] !== undefined && (c.get(F_PIETY) | 0) >= caps[stage]) {
       setV(g, V_STAGE, stage + 1);
       bumped = true;
+      // 272014 / 272029 / 272044：`txtgod var_58(61,0), 8`（阶段 4）或 7（阶段 2 / 0）
+      sayGod(g, c, stage === 4 ? 8 : 7);
     }
     const messages = bumped ? [BUMP_MSG] : [];
     if (pietyCap(c) < (c.get(F_PIETY) | 0)) {                 // 272055
@@ -304,6 +306,7 @@
     if (prev !== 0) {
       out.enraged = true;
       out.messages.push(`${nameOf(prev)} 震怒了。`);
+      sayGod(g, c, 1);                       // 272595：旧神激怒（此时 F_GOD 仍是旧神）
       punish(g, c);
       out.punished = true;
       out.messages.push('你受到了天罚 —— 防御、魔防与速度都下降了。');
@@ -313,6 +316,7 @@
     out.messages.push(god === 0
       ? '你现在是一个无信仰者了。'
       : `你现在是 ${nameOf(god)} 的信徒了！`);
+    if (god !== 0) sayGod(g, c, 5);          // 272649：新神的一句话
     return out;
   }
 
@@ -389,6 +393,7 @@
       messages: [`你对 ${nameOf(god)} 祈祷了。`],
       reward: null,
     };
+    sayGod(g, c, 6);                                           // 272730：神回应祈祷
     const stage = getV(g, V_STAGE);
     if (mod(stage, 2) === 1) {                                 // 272729
       out.reward = giveReward(g, c, god, stage);
@@ -670,12 +675,14 @@
           ? `异世界之中，${nameOf(faith)} 主张了这座空白祭坛的权利。`
           : `奇异的雾出现了，${nameOf(faith)} 与 ${nameOf(altarGod)} 的幻影相互争斗。`);
         out.messages.push(`${nameOf(faith)} 支配了祭坛。`);
+        sayGod(g, c, 2);                              // 273119：新神宣示祭坛
         for (const m of (r.messages || [])) out.messages.push(m);
       } else {
         const p = punishContest(g, c);
         out.failed = true;
         out.punished = true;
         out.messages.push(`异样的雾出现了，${nameOf(altarGod)} 守住了祭坛。`);
+        sayGodAs(g, c, 3, altarGod);                  // 273128：祭坛原主神的一句话
         out.messages.push(...(p.messages || []));
       }
     } else {
@@ -685,6 +692,7 @@
       out.offered = true;
       out.bumped = !!r.bumped;
       out.messages.push(offerLine(g, c, it, val, faith));
+      sayGod(g, c, 4);                                // 273171：供奉被接受
       for (const m of (r.messages || [])) out.messages.push(m);
     }
 
@@ -849,24 +857,89 @@
 
   const V_GOD_SIGNAL = 185;      // var_65(185)：装备附魔 56「能接受神发出的电波」
 
+  // ---------------------------------------------------------------- txtgod
   /**
-   * 附魔 56 的神谕台词（源码 txtgod god, 9/10/11/12，201350/311820/605331/605020）。
-   * 本项目没有 txtgod 的全套分神台词表，保留神名 + 对应触发语境的简短台词，
-   * 触发条件与概率由调用方按源码判定。
+   * `#deffunc txtgod`（start.hsp 22413-23784）的完整分神台词表。
+   * 由 `tools/extract_txtgod.js` 从源码提成 web/data/tables/txtgod.json：
+   *   contexts[语境][神] = [{ weight, lines: [...] }, ...]
+   * 语境含义见 txtgod.json 的 meta.callSites。
+   */
+  let TXTGOD = null;
+  async function loadTxtgod() {
+    if (TXTGOD) return TXTGOD;
+    if (!Elona.Data || !Elona.Data.table) return null;
+    try { TXTGOD = await Elona.Data.table('txtgod'); } catch (e) { TXTGOD = null; }
+    return TXTGOD;
+  }
+  function setTxtgod(t) { TXTGOD = t || null; }
+
+  /**
+   * 取一句神谕（等价于源码的 `var_246 = rnd(1 + 非空项数); txt_select ...`）。
+   * @param {object} g
+   * @param {number} god 0..8
+   * @param {number} ctx 语境 1..13
+   * @returns {string|null}
+   */
+  function godLine(g, god, ctx) {
+    if (!TXTGOD || !TXTGOD.contexts) return null;
+    const byGod = TXTGOD.contexts[String(ctx | 0)];
+    if (!byGod) return null;
+    const groups = byGod[String(god | 0)];
+    if (!groups || !groups.length) return null;
+    // 组权重（rnd 分支的两组按 K-1 : 1）
+    let total = 0;
+    for (const grp of groups) total += (grp.weight | 0) || 1;
+    let pick = rnd(g, total);
+    let grp = groups[0];
+    for (const x of groups) {
+      pick -= (x.weight | 0) || 1;
+      if (pick < 0) { grp = x; break; }
+    }
+    const lines = grp.lines || [];
+    if (!lines.length) return null;
+    return lines[rnd(g, lines.length)] || null;
+  }
+
+  /**
+   * 附魔 56「能接受神发出的电波」的神谕（源码 txtgod god, 9/10/11/12）。
+   * 台词取自 txtgod 表；表未加载时退回 null（不输出假台词）。
    */
   function godMessage(g, c, kind) {
-    if (!g || !c || getV(g, V_GOD_SIGNAL) === 0) return null;
-    const lines = {
-      9: '你的神低声说道：“不要沉溺于杀戮。”',
-      10: '你的神低声说道：“新的一天开始了。”',
-      11: '你的神低声说道：“不要忘记你的信仰。”',
-      12: '你的神在你耳边低语。',
-    };
-    const msg = lines[kind | 0];
-    if (!msg) return null;
-    const text = `${nameOf(c.get(F_GOD))}${msg}`;
-    if (g.log) g.log(text);
-    return text;
+    if (!g || !c) return null;
+    if (getV(g, V_GOD_SIGNAL) === 0) return null;
+    const god = c.get(F_GOD) | 0;
+    if (god === 0) return null;
+    const line = godLine(g, god, kind | 0);
+    if (!line) return null;
+    if (g.log) g.log(line);
+    return line;
+  }
+
+  /**
+   * 直接播一句指定语境的神谕（供奉 / 改宗 / 祈祷 / 恩惠阶段等）。
+   * 源码是 `txtgod var_58(61,0), N` —— 没有附魔 56 的限制，只在有信仰时说话。
+   * @returns {string|null}
+   */
+  function sayGod(g, c, ctx) {
+    if (!g || !c) return null;
+    const god = c.get(F_GOD) | 0;
+    if (god === 0) return null;
+    const line = godLine(g, god, ctx | 0);
+    if (!line) return null;
+    if (g.log) g.log(line);
+    return line;
+  }
+
+  /**
+   * 指定神明说话（源码 `txtgod var_99(25, 祭坛), 3`：祭坛被夺走时**原主神**开口）。
+   */
+  function sayGodAs(g, c, ctx, god) {
+    const gid = god | 0;
+    if (!g || gid === 0) return null;
+    const line = godLine(g, gid, ctx | 0);
+    if (!line) return null;
+    if (g.log) g.log(line);
+    return line;
   }
 
   const Faith = {
@@ -883,6 +956,7 @@
     modPiety, convert, resetAfterConvert, pray, fullRestore, punish, punishContest,
     giveReward, giveServant, giveRelic, giveArtifact, giveServantLine: servantLine,
     trySummonGod, canOffer, offer, offerValue, OFFER_ITEMS_ALL, OFFER_ITEMS_BY_GOD, tickHour, godMessage, mapKind, blessWater, lightOrb, useScroll,
+    loadTxtgod, setTxtgod, godLine, sayGod, sayGodAs,
     dropItem, ownsItem, _internals: { idiv, mod, limit, rnd, getV, setV },
   };
 

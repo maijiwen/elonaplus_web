@@ -896,6 +896,7 @@
       const piety = 15 * (brush + 1);                            // 419113
       const exp = limit(target.get(F_IMP) | 0, 1, 300);          // 419114
       if (Elona.Faith && Elona.Faith.modPiety) Elona.Faith.modPiety(g, p, piety);
+      if (Elona.Faith && Elona.Faith.sayGod) Elona.Faith.sayGod(g, p, 4);   // 419112
       skillExp(g, p, SKILL_FAITH, exp);
       if (Elona.Chara && Elona.Chara.vanquish) Elona.Chara.vanquish(g, target.index | 0);
       const msg = `${nameOfC(target)}化成光消失了。（恩惠 +${piety}，信仰经验 +${exp}）`;

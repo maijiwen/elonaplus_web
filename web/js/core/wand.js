@@ -276,44 +276,69 @@
       }
     }
 
-    // 0-Z50 / 315580-315590：类别由效果表 field3 决定。
-    //   玩家挥 3000（自身系）的杖 → 改判 8000（方向系）→ 八方向箭头；
-    //   409 瞬移他人本是 8000 / f1=5，旧代码误按 f1 判成自身系，所以没有箭头。
+    // 0-Z50 / 315580-315590：目标类别由效果表 field3 决定（`var_938 = var_83(3)/1000*1000`）。
+    //   `*label_2959`（315575-315838）按 var_938 分派：
+    //     8000 / 5000 → 「どの方向？」八方向箭头（label_2893）
+    //     7000        → 光标指定地面（label_2670）
+    //     2000 / 6000 / 9000 → 自动索敌（label_2836）＋ 非敌对确认（label_2838）
+    //     3000 / 10000 → 目标即施法者自己（玩家侧 3000 先被 315581 改写成 8000）
+    //   此前按 f1 猜类别，导致攻击魔杖（175 雷光射线，类别 9000）被当成方向系，
+    //   玩家身边多出八个箭头；而 480 支配 / 517 他人变异（f1=0、类别 2000）被当成自身系。
     const f1 = S.field(eid, 1);
     const f3 = S.field(eid, 3);
-    const cls = idiv(f3, 1000) * 1000;
-    const wandToDir = (cls === 3000);                 // 玩家侧 3000 → 8000
-    const arrowDir = (cls === 8000) || wandToDir;     // 需要 *label_2893 的八方向
-    const selfOnly = !arrowDir && (f1 === 0 || f1 === 4 || f1 === 5 || f1 === 7 || idiv(f1, 1000) === 1);
+    let cls = idiv(f3, 1000) * 1000;
+    if ((p.index | 0) === 0 && cls === 3000) cls = 8000;   // 315581-315585
+    const dirCls = (cls === 8000 || cls === 5000);
+    const selfCls = (cls === 3000 || cls === 10000);
+    const autoCls = (cls === 2000 || cls === 6000 || cls === 9000);
     let target = p;
-    if (!selfOnly) {
-      // 5000 系继续沿射线；真正的八方向杖只看相邻一格
-      const adjacentArrow = arrowDir && f1 !== 5000;
-      target = o.target || (o.dir ? targetByDir(g, p, o.dir, adjacentArrow ? 1 : 20) : null);
+    if (dirCls) {
+      target = o.target || (o.dir ? targetByDir(g, p, o.dir, 1) : null);
       // 315822 / 315670：没方向就先弹箭头，允许空格（效果自己决定落空）
-      if (!target && !o.dir && (o.askDirection || arrowDir) && o.target === undefined) {
+      if (!target && o.dir === undefined && o.target === undefined) {
         return { ok: false, reason: 'need-direction', effectId: eid, allowEmpty: true, passEmpty: true };
       }
-      if (o.target === null && adjacentArrow && (eid === 409 || eid === 635)) {
+      if (o.target === null && (eid === 409 || eid === 635)) {
         // 317841-317849：箭头选中空格 → 「何もおきない…」，不消耗充能
         g.log('何もおきない…');
         return { ok: false, reason: 'nothing', effectId: eid };
       }
-      if (!target && o.dir) {
+      if (!target && o.dir !== undefined) {
         g.log('那个方向没有可以瞄准的目标。');
         return { ok: false, reason: 'no-target', effectId: eid };
       }
-      if (!target && wandToDir) target = p;            // 回车 = 对自己挥
-      if (!target) target = (Elona.Throw && Elona.Throw.nearestEnemy) ? Elona.Throw.nearestEnemy(g, p, 20) : null;
+      if (!target) target = p;                        // 回车 = 对自己挥
+    } else if (autoCls) {
+      // 300333-300382（label_2836）：先校验锁定槽，失效则按 敌对→中立→非同伴 重挑
+      target = o.target
+        || (Elona.Aim && Elona.Aim.autoLock ? Elona.Aim.autoLock(g, p) : null)
+        || (Elona.Throw && Elona.Throw.nearestEnemy ? Elona.Throw.nearestEnemy(g, p, 20) : null);
       if (!target) {
         g.log('没有可以瞄准的目标。');
-        return { ok: false, reason: 'no-target' };
+        return { ok: false, reason: 'no-target', effectId: eid };
       }
+      // 315779-315785（label_2838）：对非敌对目标（var_58(9) >= 0）攻击前确认
+      if ((p.index | 0) === 0 && target !== p && (target.get(9) | 0) >= 0 && !o.confirmed) {
+        return { ok: false, reason: 'confirm-attack', effectId: eid, target };
+      }
+    } else if (cls === 7000) {
+      // 地面指定类（蛛网 / 造墙 / 酸海 / 火墙 / 造门）：原版是光标选格（label_2670），
+      //   本项目尚无地图光标，退化为「以自己所在格为落点」，效果本体按目标坐标铺开。
+      target = o.target || p;
+    } else {
+      target = o.target || p;
     }
 
     // 315359：precheck（`*label_2959`）—— var_2367 == 1 的魔杖分支（315581-315610）
-    const pre = S.precheck ? S.precheck(g, p, eid, target, null, { wand: true }) : { ok: true, target };
+    //   7000 类（造墙 / 火墙 / 酸海 / 造门 / 蛛网）需要格子坐标，由 `o.tile` 传入。
+    const pre = S.precheck
+      ? S.precheck(g, p, eid, target, o.tile || null, { wand: true })
+      : { ok: true, target };
     if (!pre.ok) {
+      if (pre.reason === 'need-tile') {
+        // 315731 `gosub *label_2670`：交给 UI 打开全屏光标
+        return { ok: false, reason: 'need-tile', effectId: eid };
+      }
       g.log(`杖的力量没有发挥出来（${pre.reason}）。`);
       return { ok: false, reason: pre.reason };
     }

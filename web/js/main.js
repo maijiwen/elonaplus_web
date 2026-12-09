@@ -642,6 +642,17 @@
           if (res && res.message) UI.pushMessage(res.message);
           for (const m of ((res && res.messages) || [])) UI.pushMessage(m);
         }
+        // 0-EO：地面指定魔杖（类别 7000：造墙 / 火墙 / 酸海 / 造门 / 蛛网）—— 光标确认后按该格挥杖
+        const pendWand = (Elona.Panels && Elona.Panels.pendingWand) || null;
+        if (r.ok && pendWand) {
+          Elona.Panels.pendingWand = null;
+          const tile = r.tile || (r.kind === 'ground' ? { x: r.x, y: r.y } : null);
+          const res2 = pendWand.onGround
+            ? game.useGroundItem(pendWand.item, tile ? { tile } : {})
+            : game.useItem(pendWand.idx, 0, tile ? { tile } : {});
+          if (res2 && res2.request && Elona.consumeSpellRequest) Elona.consumeSpellRequest(res2);
+          else if (res2 && res2.message) UI.pushMessage(res2.message);
+        }
         // 0-EO：地面指定法术（类别 7000）—— 光标确认后按该格咏唱
         const pendSpell = (Elona.Panels && Elona.Panels.pendingSpell) | 0;
         if (r.ok && pendSpell) {
@@ -678,6 +689,8 @@
           Elona.Panels.pendingThrow = -1;
           game.throwState = null;
         }
+        // 0-EO：取消地面指定魔杖时清掉待挥记录
+        if (Elona.Panels.pendingWand) Elona.Panels.pendingWand = null;
         Elona.Panels.close();
       }
       if (r.message) UI.pushMessage(r.message);
@@ -1983,6 +1996,11 @@
       await Elona.Wand.load();
       const wt = Elona.Wand.table;
       if (wt) console.log(`[启动] 魔杖表 ${wt.count} 条`);
+    }
+    // 神谕台词表（#deffunc txtgod，22413-23784）
+    if (Elona.Faith && Elona.Faith.loadTxtgod) {
+      const tg = await Elona.Faith.loadTxtgod();
+      if (tg) console.log(`[启动] 神谕台词 ${Object.keys(tg.contexts).length} 个语境`);
     }
     // 文本变量表（{player} / {ある} / {seOk} …）：`*label_0258` 的替换数据
     if (Elona.TextVar) {
