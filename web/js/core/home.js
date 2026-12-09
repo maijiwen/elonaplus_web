@@ -863,8 +863,8 @@
     out.push({ key: 'design', label: '装修' });
     out.push({ key: 'info', label: '家的信息' });
     out.push({ key: 'stay', label: '让同伴留在家里' });
-    out.push({ key: 'move', label: '移动滞在者' });
-    if (fl === 1) out.push({ key: 'hire', label: '招募使用人' });
+    out.push({ key: 'move', label: '移动留在这的人' });
+    if (fl === 1) out.push({ key: 'hire', label: '招募佣人' });
     out.push({ key: 'door', label: '更换门的种类' });
     out.push({ key: 'tileset', label: '更换图块组' });
     out.push({ key: 'exterior', label: '更换外观' });
