@@ -338,24 +338,51 @@
     if (tg && tg.get && tg.get(0) === 1 && tg.tx !== undefined) return { x: tg.tx | 0, y: tg.ty | 0 };
     return null;
   }
-  /** 找一块「墙」用的 tile id：优先 2，其次属性表里带「不可通行」的 id */
+  /**
+   * 造墙用的图块 —— 源码 `var_1619`（`map_tileset` 的 roomWall）。
+   *   326874：玩家侧 `var_400 = var_1619`，326882-326883 把该格的
+   *   `var_704(x,y,0)`（绘制图块）与 `var_704(x,y,2)`（记忆图块）都改成它。
+   *   227419-227690 的 `map_tileset prm` 里按地图类型给出：默认 462，
+   *   类型 0/3/6/10 → 469、7 → 474、11 → 467、99 → 412…（见 core/maptileset.js）。
+   *   类型 1（世界地图）是 `var_1619 = -1`，即「不生成墙」。
+   * 之前这里是「优先 2，其次属性表里第一个不可通行 id」，既不是源码图块，
+   * 也可能取到海/悬崖之类的图块，造出来的墙看着不对。
+   */
   function wallTile(g) {
-    const m = g.map;
-    if (!m) return 2;
+    const m = g && g.map;
+    if (!m) return 462;
     const blocked = (tid) => {
-      if (typeof m.attr === 'function') {
-        const a = m.attr(tid, 7) | 0;
-        if (a) return (a & 4) !== 0;
-      }
-      return tid === 2 || tid === 3;
+      if (typeof m.attr === 'function') return ((m.attr(tid, 7) | 0) & 4) !== 0;
+      return tid === 462 || tid === 469;
     };
-    if (blocked(2)) return 2;
-    const attrs = m.attrs || {};
-    for (const k of Object.keys(attrs)) {
-      const tid = parseInt(k, 10);
-      if (blocked(tid)) return tid;
+    const MT = Elona.MapTileset;
+    if (MT && MT.tilesetSpec) {
+      const opt = {
+        depth: (g.dungeonDepth | 0),
+        maxDepth: (g.dungeonMaxDepth | 0),
+        day: (g.getV65 ? (g.getV65(62) | 0) : 0),
+        worldId: (g.getV65 ? (g.getV65(850) | 0) : 0),
+      };
+      const mapId = g.getV65 ? (g.getV65(20) | 0) : 0;
+      const spec = MT.tilesetSpec(MT.mapType(g), mapId, opt);
+      const w = spec && spec.roomWall ? (spec.roomWall[0] | 0) : 0;
+      if (w === -1) return -1;                       // 227646-227648：世界地图不造墙
+      if (w > 0 && blocked(w)) return w;
     }
-    return 2;
+    // 兜底：本图里出现最多的「不可通行」图块 —— 一定是这张图自己的墙
+    const cnt = new Map();
+    for (let y = 0; y < m.height; y++) {
+      for (let x = 0; x < m.width; x++) {
+        const c = m.cell(x, y);
+        if (!c) continue;
+        const t = c[0] | 0;
+        if (!blocked(t)) continue;
+        cnt.set(t, (cnt.get(t) | 0) + 1);
+      }
+    }
+    let best = 0, bestN = -1;
+    for (const [t, n] of cnt) { if (n > bestN) { best = t; bestN = n; } }
+    return best || 462;
   }
   function canPlaceAt(g, x, y, id) {
     const m = g.map;
@@ -377,8 +404,13 @@
     const chk = canPlaceAt(g, t.x, t.y, 438);
     if (!chk.ok) return { ok: true, implemented: true, message: '那里无法造出墙壁。' };
     const tile = wallTile(g);
+    if (tile < 0) {
+      // 227646-227648：世界地图类 var_1619 = -1 —— 原版写入 -1，等于没有墙
+      return { ok: true, implemented: true, wall: { x: t.x, y: t.y, tile: -1 }, message: '地面隆了一下，却什么也没有出现。' };
+    }
     chk.cell[0] = tile;                                        // 326882
     chk.cell[2] = tile;                                        // 326883
+    if (g && g.refreshGroundCell) g.refreshGroundCell(t.x, t.y);
     return { ok: true, implemented: true, wall: { x: t.x, y: t.y, tile }, message: '地面隆了起来，形成了一堵墙。' };
   };
   H[457] = function (g, caster, id, tg, power) {

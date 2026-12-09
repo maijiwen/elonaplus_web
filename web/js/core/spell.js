@@ -444,11 +444,12 @@
       return { ok: true, target: tg };
     }
     if (cls === 7000 || (cls === 9000 && g.var2189 === 1 && !isNpc)) {               // 地面指定 / 视线系
-      // 7000 是「点一个格子」（造墙/造门/酸/火墙 等）：玩家侧由方向选择给出 tile
+      // 7000 是「点一个格子」（造墙/造门/酸/火墙 等）：玩家侧由方向选择给出 tile。
+      //   315712-315753：这一支**没有射程判定**——玩家走 `gosub *label_2670`（自由光标），
+      //   NPC 走 315747 的 `fov_los` 分支，两边都只查视线。
+      //   此前照 315701 给 7000 也加了 `dist > 射程` 的判定，导致造墙术/造墙之杖
+      //   只有紧贴自己的一圈格子能用（其余都报「射程距离外」），与原版不符。
       if (cls === 7000 && tile) {
-        if (dist2({ x: caster.x, y: caster.y }, { x: tile.x, y: tile.y }) > range) {
-          return { ok: false, reason: 'out_of_range' };
-        }
         if (!fovLos(g, caster.x, caster.y, tile.x, tile.y)) return { ok: false, reason: 'no_los' };
         return { ok: true, target: null, tile };
       }

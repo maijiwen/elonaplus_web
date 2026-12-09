@@ -8036,6 +8036,10 @@
         const n = it.f[25] | 0;
         diff = 50 + n * 50 + n * n * 20;
       } else diff = (spellId && Elona.Spell) ? (Elona.Spell.field(spellId, 4) | 0) : 100;
+      // 313780-313785：书的祝福/诅咒修正 —— 祝福 `×100/120`，诅咒 `×150/100`
+      const bless = it.f[17] | 0;
+      if (bless >= 1) diff = idiv(diff * 100, 120);
+      else if (bless <= -1) diff = idiv(diff * 150, 100);
       if (diff <= 0) diff = 100;
       const lit = p.skill ? (p.skill(150) | 0) : 0;   // 読書
       const turns = idiv(diff, 2 + lit) + 1;
@@ -8139,6 +8143,13 @@
       if (!pl) return null;
       const it = (p.inv || [])[pl.idx] || null;
       if (!it || (it.f[0] | 0) <= 0) return { failed: true, reason: 'book-gone' };
+      // 212051-212052（*label_2153）：`skillexp 150, 0, 15, 10, 100` ——
+      //   313768 在读的**每一回合**、成败判定（313786 的 *label_2217）**之前**调用，
+      //   所以这一页读崩了也照样涨「読書」。此前只在读完时给经验，读失败一点不长，
+      //   与原版不符。
+      if (Elona.Stats && Elona.Stats.skillExp) {
+        Elona.Stats.skillExp(p, 150, 0, 15, 10, 100, this);
+      }
       const diff = Math.max(1, pl.diff | 0);
       const lit = p.skill ? (p.skill(150) | 0) : 0;                 // 読書
       const ability = Math.max(1, p.skill ? (p.skill(16) | 0) : 1); // var_82(16)
@@ -8248,10 +8259,8 @@
         return Object.assign({ ok: true, decoded: true, book: eid }, ab);
       }
 
-      // 315315：消耗书页读完后本人练「読書」150（25，除数 2）
-      if (Elona.Stats && Elona.Stats.skillExp) {
-        Elona.Stats.skillExp(p, 150, p.index | 0, 25, 2, 0, this);
-      }
+      // 313765-313790：读书的每回合收益（読書 15 点）在 tickReading 里发，
+      //   所以「读完」这一步不再重复给 150 经验（315315 的 25 点属于即时阅读/卷轴路径）。
       if (!spellId) { this.log('这本书无法解读。'); return { ok: false, reason: 'no-spell' }; }
       const readSkill = p.skill(165) | 0;                 // 暗記（313864）
       let gain = idiv((this.rng.rnd(51) + 50) * (90 + readSkill + (readSkill > 0 ? 20 : 0)), 200) + 100;
@@ -8280,6 +8289,12 @@
     readSpellbook(p, it) {
       const entry = Elona.ItemUse.entryOf(it.id, 13);
       const spellId = entry && entry.spell ? (entry.spell | 0) : 0;
+      // 315315：即时阅读（不分回合的那条 *label_2955 路径）——
+      //   `skillexp 150, var_243, 25, 2`。分回合读书的对应收益是每回合 15 点
+      //   （212052，见 tickReading），两者不会叠加。
+      if (Elona.Stats && Elona.Stats.skillExp) {
+        Elona.Stats.skillExp(p, 150, 0, 25, 2, 0, this);
+      }
       const r = this.settleReading(it, spellId);
       this.endTurn();
       return r;

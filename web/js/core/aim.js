@@ -581,8 +581,8 @@
         this.s = null;
         return r;
       }
-      // 283777-283786：地面
-      const message = '锁定了脚下的地面。';
+      // 283777-283786：地面（原文「地面をターゲットにした。」——光标不一定在脚下）
+      const message = '锁定了地面。';
       s.lastMsg = message;
       const r = { ok: true, kind: 'ground', tile: { x: s.x, y: s.y }, message };
       this.apply(g, r);

@@ -3191,8 +3191,8 @@
                 const r2 = onGround
                   ? g.useGroundItem(it, { target: r.target, confirmed: true })
                   : g.useItem(idx, 0, { target: r.target, confirmed: true });
+                // 台词已由 Wand.use 内部 log，这里只消费 UI 请求，避免同一句出现两次
                 if (r2 && r2.request && Elona.consumeSpellRequest) Elona.consumeSpellRequest(r2);
-                else if (r2 && r2.message) Elona.UI.pushMessage(r2.message);
               });
             }
             return;

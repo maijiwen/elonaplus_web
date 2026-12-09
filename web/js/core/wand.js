@@ -343,6 +343,11 @@
       return { ok: false, reason: pre.reason };
     }
     target = pre.target || target;
+    // 315679-315682：`var_1311/1312` 是效果本体的落点。法术侧由 Spell.cast 写
+    // `g.dirTile`，魔杖侧此前漏了这一步 —— 7000 类（造墙/造门）的效果拿不到格子，
+    // 于是「那里无法指定」，墙壁根本不会生成。
+    const preTile = pre.tile || o.tile || null;
+    if (preTile && g) g.dirTile = { x: preTile.x | 0, y: preTile.y | 0 };
 
     // 315424-315431：挥动消息
     g.log(`你挥动了 ${nm}。`);
@@ -372,6 +377,10 @@
     }
 
     const r = S.dispatchEffect(g, p, eid, target, power, f1) || { ok: true };
+    // 效果自带的台词（438「地面隆了起来」/ 457「一扇门出现了」等）——
+    //   法术侧由 castPlayerSpell 统一 log，魔杖侧此前没有出口，台词全丢了。
+    if (r && r.message) g.log(r.message);
+    for (const m of ((r && r.messages) || [])) g.log(m);
 
     // 315476-315506：消耗充能
     it.f[FIELD_CHARGES] = Math.max(0, chargesOf(it) - 1);
