@@ -131,6 +131,28 @@
       const f23 = (it.f && it.f[23]) | 0;
       const pre = (Elona.Ego && f23 >= 10000 && Elona.Ego.prefixOf) ? Elona.Ego.prefixOf(it, lang) : '';
       let body = this._instanceBody(it, lang);
+      // 30607-30646：完全鉴定（`var_99(8) >= 3`）且 `var_724 < 50000` 时，
+      //   材质进名称前缀 —— 品质 >= 4 用材质形容词（var_679(1)），否则用材质名（var_679(0)）；
+      //   日文「スティールの」、英文「steel 」、中文「钢制」。
+      //   `var_99(28) != 0` 是「名称由专用表接管」的标记（342/729 等），此时不加；
+      //   神器（品质 6）也不加。这就是「同一种剑不同材质名字不一样」的来源。
+      {
+        let catN = it.field657 | 0;
+        if (!catN) { try { catN = this.ref(it.id | 0, 5) | 0; } catch (e) { catN = 0; } }
+        const mat = it.f[24] | 0;
+        if ((it.f[8] | 0) >= 3 && catN < 50000 && (it.f[28] | 0) === 0
+          && (it.f[4] | 0) !== 6 && mat > 0 && Elona.ItemMaterial) {
+          const useAdj = (it.f[4] | 0) >= 4 && lang !== 'ch';
+          const nm = useAdj
+            ? Elona.ItemMaterial.adjOf(mat, lang)
+            : Elona.ItemMaterial.nameOf(mat, lang);
+          if (nm) {
+            if (lang === 'en') body = nm + ' ' + body;
+            else if (lang === 'jp') body = nm + (useAdj ? ' ' : 'の') + body;
+            else body = nm + '制' + body;
+          }
+        }
+      }
       // 0-GK / 30540-30565：`var_99(24)` 材质 → 「<材质>細工の / <material>work / <材质>制」
       //   1061（野花）且材质 35、以及 630 的 1000/1001 档由 ItemMaterial 内部排除。
       if (Elona.ItemMaterial && Elona.ItemMaterial.workPrefix) {
@@ -1440,6 +1462,25 @@
         }
         it.f[23] = rid;                                  // var_99(23) = 配方 id
         it.f[25] = 1;                                    // var_99(25) = 1（可用）
+      }
+      // 224262-224269：材质（*label_2296 的 0352 / 0356 分派）
+      //   `if (var_657 < 50000 | (var_657 == 60000 & rnd(5) == 0))`
+      //   ① `f[24] >= 1000`（items.json 的 v99_24 = 1000/1001 待定）或 60000 类
+      //      → *label_0352：0353 掷材质 + 0355 按材质缩放
+      //   ② 否则材质已由定义指定（食材 35 等）→ 只走 *label_0356 加附魔/ibit
+      //   少了这一段，商店与掉落里的武器/防具全都停在 f[24] = 1000，
+      //   名字不带材质、重量与价值也不按材质修正。
+      {
+        const catM = it.field657 | 0;
+        const M = Elona.ItemMaterial;
+        if (M && (catM < 50000 || (catM === 60000 && R(5) === 0))) {
+          if ((it.f[24] | 0) >= 1000 || catM === 60000) {
+            M.rollMaterial(g, it, { level, fix: fix2, var577: opt.var577, var685: opt.var685, genLevel: opt.genLevel, forceMat: opt.forceMat, var688: opt.var688 });
+            M.applyOnCreate(g, it, { fix: fix2 });
+          } else {
+            M.apply(it, g, { prm553: 1 });
+          }
+        }
       }
       // 224270-224277：var_470 固定附魔（prm_555=1 → 跳过类别过滤）
       const et = it.enchantTable || [];

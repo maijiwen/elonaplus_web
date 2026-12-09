@@ -17,6 +17,8 @@
 (function (global) {
   const Elona = global.Elona = global.Elona || {};
   let cached = null;
+  const idiv = (a, b) => (b === 0 ? 0 : Math.trunc(a / b));
+  const limit = (v, a, b) => (v < a ? a : (v > b ? b : v));
 
   /** 中文界面用的材质名（源码 28256-28659 的日/英名对照翻译） */
   const ZH = {
@@ -323,9 +325,89 @@
     return true;
   }
 
+  /**
+   * *label_0353（28664-28753）：**生成时**掷材质，写入 `f[24]`。
+   *   var_686 = rnd(生成等级+1)/10 + 1（var_685 时用角色等级/15+1）
+   *   var_400 = rnd(100) → 档位 3(<5) / 2(<25) / 1(<55) / 0
+   *   var_687 != 0（指定材质）→ 直接用；否则按 var_683/var_684 表取。
+   *   1000 / 1001 是「待定」标记：630 与 60000 类先掷成 1000/1001，
+   *   再用 683 或 684 表（10:1 的偏好）解析；最后 1/25 概率强制成 35（食材）。
+   * @param {object} g
+   * @param {object} it
+   * @param {object} o { level, fix, var577, var685, genLevel, forceMat, var688 }
+   * @returns {number} 写入的材质索引
+   */
+  function rollMaterial(g, it, o) {
+    o = o || {};
+    if (!it || !it.f) return 0;
+    const R = (n) => ((g && g.rng && typeof g.rng.rnd === 'function')
+      ? g.rng.rnd(Math.max(1, n | 0)) : 0);
+    const f = it.f;
+    const cat = it.field657 | 0;
+    let lv;                                                   // var_686
+    if (o.var685) lv = idiv(o.genLevel | 0, 15) + 1;
+    else lv = idiv(R((o.level | 0) + 1), 10) + 1;
+    if ((it.id | 0) === 630) {
+      lv = R(lv + 1);
+      f[24] = R(2) === 0 ? 1000 : 1001;
+    }
+    const r = R(100);
+    let tier = r < 5 ? 3 : (r < 25 ? 2 : (r < 55 ? 1 : 0));    // var_400
+    if ((o.var577 | 0) === 1) { lv = 0; tier = 0; }
+    if (o.forceMat) {                                          // var_687
+      f[24] = o.forceMat | 0;
+      return f[24] | 0;
+    }
+    if (lv >= 5) lv = 4;
+    lv = limit(R(lv + 1) + (o.var688 | 0), 0, 4);
+    if (cat === 60000) f[24] = R(2) === 0 ? 1000 : 1001;
+    if ((f[24] | 0) === 1000) {
+      f[24] = (R(10) !== 0) ? materialIndex(tier, lv, '683') : materialIndex(tier, lv, '684');
+      if (lv >= 3 && R(12) === 0) f[24] = 45;
+    }
+    if ((f[24] | 0) === 1001) {
+      f[24] = (R(10) !== 0) ? materialIndex(tier, lv, '684') : materialIndex(tier, lv, '683');
+      if (lv === 1 && R(6) === 0) f[24] = 44;
+      if (lv === 2 && R(6) === 0) f[24] = 43;
+    }
+    if (R(25) === 0) f[24] = 35;
+    return f[24] | 0;
+  }
+
+  /**
+   * *label_0355 + *label_0356 的「生成时」分支（28804-28888）。
+   *   重量 `f[7] × c0/100`；价值 60000 类 `+= c1*2`、其余 `×(c1/4+200)/400`；
+   *   命中修正 `f[22] = c7`（仅当为 0）；随后按材质加附魔与 ibit。
+   *   生成时 f[13]/f[12]/f[14]/f[15]/f[11] 都还是 0（var_470 与 *label_0350 在这之后），
+   *   所以 var_690 == 0 的那段附魔缩放实际是空转，这里保留公式以免以后改顺序时出错。
+   */
+  function applyOnCreate(g, it, o) {
+    o = o || {};
+    if (!it || !it.f) return it;
+    const f = it.f;
+    const cat = it.field657 | 0;
+    const c = stats(f[24] | 0);
+    if (!c.length) return it;
+    const R = (n) => ((g && g.rng && typeof g.rng.rnd === 'function')
+      ? g.rng.rnd(Math.max(1, n | 0)) : 0);
+    if (c[0] !== undefined) f[7] = Math.max(1, idiv((f[7] | 0) * (c[0] | 0), 100));
+    if (cat === 60000) f[1] = (f[1] | 0) + (c[1] | 0) * 2;
+    else f[1] = Math.max(1, idiv((f[1] | 0) * (idiv(c[1] | 0, 4) + 200), 400));
+    if ((f[22] | 0) === 0 && c[7] !== undefined) f[22] = c[7] | 0;
+    const qual = (o.fix === undefined ? (f[4] | 0) : (o.fix | 0));
+    const denom = qual === 1 ? 150 : (qual === 3 ? 100 : (qual >= 4 ? 80 : 120));
+    if ((f[13] | 0) !== 0) f[13] = idiv((c[2] | 0) * (f[13] | 0) * 9, denom - R(30));
+    if ((f[12] | 0) !== 0) f[12] = idiv((c[3] | 0) * (f[12] | 0) * 5, denom - R(30));
+    if ((f[14] | 0) !== 0) f[14] = idiv((c[4] | 0) * (f[14] | 0) * 7, denom - R(30));
+    if ((f[15] | 0) !== 0) f[15] = idiv((c[5] | 0) * (f[15] | 0) * 9, denom - R(30));
+    if ((f[11] | 0) !== 0) f[11] = idiv((f[11] | 0) * (c[6] | 0), denom + R(25));
+    apply(it, g, { prm553: 1 });                              // 0356（prm_553 = 1）
+    return it;
+  }
+
   Elona.ItemMaterial = {
     table, ref, nameOf, adjOf, workPrefix, pickTier, materialIndex,
-    stats, apply, applyStats,
+    stats, apply, applyStats, rollMaterial, applyOnCreate,
     nextMaterial, changeTo, CYCLE,
     count() { const t = table(); return t ? Object.keys(t.materials).length : 0; },
   };
