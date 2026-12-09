@@ -10194,7 +10194,7 @@
       }
       // 进食 / 阅读等 rowact 的每回合推进（var_58(140)=1 时 var_58(141)--）
       if (this.player && this.player.hp > 0) this.advanceEating(this.player);
-      // 休息 / 挖掘等 rowact 的每回合推进（var_58(140)=3/4/9，见 core/actions.js）
+      // 休息 / 挖墙等 rowact 的每回合推进（var_58(140)=3/4/5/9，见 core/actions.js）
       if (this.player && this.player.hp > 0 && Elona.Actions && Elona.Actions.tickRowAct) {
         Elona.Actions.tickRowAct(this);
       }

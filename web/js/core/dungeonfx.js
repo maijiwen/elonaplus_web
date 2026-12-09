@@ -810,7 +810,7 @@
     }
     if (!it) return { item: null, id: v, message: '' };
     if (Elona.Loot && Elona.Loot.dropGround) Elona.Loot.dropGround(g, it, x | 0, y | 0);
-    S(g, 296, V(g, 296) + 1);                            // var_65(250+46)++ 挖墙计数
+    // var_65(250+46)++ 的挖掘计数由 Actions.finishDig 统一处理（313482 在掉落分支之外）
     return { item: it, id: v, message: '从碎石堆里找到了什么东西。' };
   }
 

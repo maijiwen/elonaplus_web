@@ -197,9 +197,10 @@
         body = lang === 'en' ? ('sample ' + body)
           : (lang === 'jp' ? ('見本用の' + body) : ('样品 ' + body));
       }
-      if (!pre) return body;
-      const full = lang === 'en' ? `${body} ${pre}` : pre + body;
+      const full = !pre ? body
+        : (lang === 'en' ? `${body} ${pre}` : pre + body);
       // 30372-30382：已完全鉴定（var_99(8) >= 3）时给名称加祝福/诅咒/堕落前缀
+      //   （此前 `if (!pre) return body` 提前返回，导致普通物品永远看不到前缀）
       const bless = this.blessPrefix(it, lang);
       return bless ? bless + full : full;
     },
@@ -1462,6 +1463,26 @@
         }
         it.f[23] = rid;                                  // var_99(23) = 配方 id
         it.f[25] = 1;                                    // var_99(25) = 1（可用）
+      }
+      // 224246-224261：祝福 / 诅咒 / 堕落（*label_2296 开头）
+      //   `if (var_657 < 60000)`：60000 类（工具/乐器等）不会被祝福或诅咒。
+      //   rnd(12)==0 → 祝福（f[17]=1）；rnd(13)==0 → 诅咒（f[17]=-1），
+      //   若类别 < 50000（武器/防具）再 rnd(4)==0 升级为堕落（f[17]=-2）。
+      //   两次掷骰互不排斥，诅咒命中会覆盖祝福。
+      //   `var_685 | var_577 == 1 | f[4] == 6` 时强制清 0：
+      //   var_685 = 初始装备 / var_577 == 1 = 角色创建期的装备 / f[4]==6 = 固定神器。
+      {
+        const catB = it.field657 | 0;
+        if (catB < 60000) {
+          if (R(12) === 0) it.f[17] = 1;
+          if (R(13) === 0) {
+            it.f[17] = -1;
+            if ((it.field657 | 0) < 50000) {
+              if (R(4) === 0) it.f[17] = -2;
+            }
+          }
+        }
+        if (opt.var685 || (opt.var577 | 0) === 1 || (it.f[4] | 0) === 6) it.f[17] = 0;
       }
       // 224262-224269：材质（*label_2296 的 0352 / 0356 分派）
       //   `if (var_657 < 50000 | (var_657 == 60000 & rnd(5) == 0))`

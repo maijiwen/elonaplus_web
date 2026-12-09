@@ -15,7 +15,7 @@
   const limit = (v, a, b) => (v < a ? a : (v > b ? b : v));
 
   // 角色行动的 var_58 字段（与 Game.eatFood 一致）
-  const F_ROWACT = 140;      // 行动类别：1=进食 3=睡眠 4=休息 9=挖掘 107/108=收容所劳动
+  const F_ROWACT = 140;      // 行动类别：1=进食 3=睡眠 4=休息 5=挖墙 9=探索 107/108=收容所劳动
   const F_ROWLEFT = 141;     // 剩余回合
   const F_ROWARG = 142;      // 附加参数
 
@@ -34,7 +34,7 @@
     2: { name: '读书', src: '313738 *label_2947', turns: null, owner: 'generic → Game.completeRowAct' },
     3: { name: '睡眠', src: '312427 *label_2937', turns: 20, owner: 'Actions.finishSleep' },
     4: { name: '休息', src: '312365 *label_2936', turns: 50, owner: 'Actions.tickRowAct' },
-    5: { name: '採掘（挖矿/挖墙）', src: '313126 *label_2943', turns: 40, owner: 'generic' },
+    5: { name: '採掘（挖矿/挖墙）', src: '313126 *label_2943', turns: 40, owner: 'Actions.tickDig' },
     6: { name: '演奏', src: '306514 *label_2912', turns: 121, owner: 'Perform.tick' },
     7: { name: '钓鱼', src: '312799 *label_2940', turns: null, owner: 'Fishing.tick' },
     8: { name: '採取（采集点）', src: '312985 *label_2941', turns: 40, owner: 'generic' },
@@ -418,14 +418,16 @@
      * 【已确认】可挖条件（288716）：
      *   目标格 `attr(7, tile) & 4` 必须非 0（即被阻挡的墙/岩石），
      *   且 `attr(0, tile) != 3`、不能在世界地图、不能在特定地图类型上。
-     * 【已确认】rowact：var_58(140)=9、var_58(141)=20（313007-313009）。
-     * 【已确认】每回合：`var_58(26,chara) \ 5 == 0` 时输出 "*カキン*" 等拟声（313028-313036）。
+     * 【已确认】rowact：var_58(140)=5、var_58(141)=40（313126-313127）。
+     * 【已确认】每回合（313153-313180，见 `tickDig`）：1/5 概率 dmgsp 1、
+     *   `rnd(1500) < 筋力 + 採掘×10` 挖穿（硬墙 attr(0)==6 用 rnd(12000)），
+     *   且前 `20 - 採掘/2`（硬墙 `30 - 採掘/2`）回合内必不穿。
+     * 【已确认】挖满 40 回合仍未穿 → 「背中が痛い…掘るのを諦めた。」（313499-313505）。
+     * 【已确认】未挖穿时 `var_58(26) \ 5 == 0` 输出 "*カキン*" 等拟声（313487-313495）。
      * 【已确认】目标格 == 自己脚下 → 立即执行 *label_2942（288709-288714）：
      *   世界地图挖埋藏物（621）、其它地图挖落とし穴 —— 见 `digGround`。
      * 【已确认】其它格：世界地图「それは無理だ」（288716 的 var_126(6)==1）；
-     *   地下城里只有 `var_593(7)&4` 的墙可挖（除图块 3）。
-     * 【推断】挖穿后的地形处理：源码把挖开的格子交给 cell_refresh / map 重建，
-     *   本实现把该格图块改写为地板 33（与随机迷宫的地板图块一致）。
+     *   地下城里只有 `var_593(7)&4` 的墙可挖（除图块 3 与 552/701/773/776/779）。
      */
     dig(g, dir) {
       if (this.busy(g)) return { ok: false };
@@ -445,16 +447,21 @@
       if (this.onWorldMap(g)) { g.log('在世界地图上无法挖掘。'); return { ok: false }; }   // 288716 的 var_126(6)==1
       if (!g.map.inBounds(tx, ty)) { g.log('那里挖不到。'); return { ok: false } }
       const cell = g.map.cell(tx, ty);
-      const blocked = (g.map.attr(cell[0], 7) & 4) !== 0;
-      const kind = g.map.attr(cell[0], 0);
-      if (!blocked || kind === 3) { g.log('那里不需要挖掘。'); return { ok: false }; }  // 288716
+      const tile = cell[0] | 0;
+      const blocked = (g.map.attr(tile, 7) & 4) !== 0;
+      const kind = g.map.attr(tile, 0);
+      // 288716：除图块 3 外，552/701/773/776/779 也是「挖不动」的特殊图块
+      const NO_DIG = [3, 552, 701, 773, 776, 779];
+      if (!blocked || NO_DIG.indexOf(tile) >= 0) { g.log('那里不需要挖掘。'); return { ok: false }; }
 
-      p.set(F_ROWACT, 9);
-      p.set(F_ROWLEFT, 20);
+      p.set(F_ROWACT, 5);                       // 313126：挖墙是 rowact 5
+      p.set(F_ROWLEFT, 40);                     // 313127：40 回合上限
       p.set(F_ROWARG, ty * 1000 + tx);          // 记录挖掘目标格
-      g.log('你开始挖掘。');                     // 313014
+      // 313132 / 313142-313148
+      g.log('你开始挖掘墙壁。');
+      if (kind === 6) g.log('这堵墙看起来非常坚硬！');
       g.endTurn();
-      return { ok: true, started: true, turns: 20, target: { x: tx, y: ty } };
+      return { ok: true, started: true, turns: 40, target: { x: tx, y: ty } };
     },
 
     /**
@@ -900,7 +907,7 @@
       // 0-FX：通用倒计时 —— 上表 owner='generic' 的活动（读书/采集/挖矿/调合/
       //   打工/乞讨/NPC 特技…）都走这里。left 减到 0 才把控制权交给
       //   Game.completeRowAct 做完成结算；中途被 interrupt() 清掉就不会到达。
-      if (type !== 1 && type !== 3 && type !== 4 && type !== 9 && ROWACT_DEFS[type]) {
+      if (type !== 1 && type !== 3 && type !== 4 && type !== 5 && type !== 9 && ROWACT_DEFS[type]) {
         const left = p.get(F_ROWLEFT) | 0;
         if (left <= 0) {
           const payload = g.rowActPayload || null;
@@ -943,9 +950,13 @@
         return { type, left: left - 1 };
       }
       // 0-Z9g：rowact 3（moving）是世界地图移动，由 Game.worldMove 的旅行循环驱动，
-      //   不再走 advanceRowAct；这里只剩休息（4）与挖掘（9）。
-      if (type !== 4 && type !== 9) return null;   // 1=进食由 advanceEating 处理
+      //   不再走 advanceRowAct；这里只剩休息（4）、挖墙（5）与探索（9）。
+      if (type !== 4 && type !== 5 && type !== 9) return null;   // 1=进食由 advanceEating 处理
       const left = (p.get(F_ROWLEFT) | 0);
+
+      // 313126-313180 / 313487-313505：挖墙（rowact 5）。
+      //   源码顺序是「先 var_58(141)--，再 gosub *label_2943」，所以这里也先减再判。
+      if (type === 5) return this.tickDig(g, p, left);
 
       if (left <= 0) {
         if (type === 4) {
@@ -983,14 +994,10 @@
           }
         }
       } else if (type === 9) {
-        // 每 5 回合一次拟声（313028-313036）
-        if (left % 5 === 0) g.log(['*咔嘧*', '*砰*', '*咔嚓*', '*沙沙*'][g.rng.rnd(4)]);
-        const near = this.visibleCharas(g, 2).find((t) => this.isHostile(t.chara));
-        if (near) {
-          p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0);
-          g.log(`附近有 ${near.chara.name}，你停下了挖掘。`);
-          return { interrupted: true };
-        }
+        // 【遗留】rowact 9 是 313008 的「探索」，本项目当前没有入口设置它
+        //   （挖墙已改回 rowact 5）。保留这段只为兼容旧存档里的 140=9。
+        //   拟声条件按源码 `var_58(26) \ 5 == 0` 用角色回合计数，不再用剩余回合。
+        if ((p.get(26) | 0) % 5 === 0) g.log(['*咔嘧*', '*砰*', '*咔嚓*', '*沙沙*'][g.rng.rnd(4)]);
       }
       p.set(F_ROWLEFT, left - 1);
       return { type, left: left - 1 };
@@ -1211,38 +1218,127 @@
     },
 
     /**
-     * 挖墙完成结算（rowact 9 完成 → *label_2943 313115 起；地下城版）。
-     * 「对脚下的一击挖掘」（埋藏物 / 落とし穴）在 `digGround`，不经过本函数。
+     * 挖墙的每回合结算（313153-313180 / 313487-313505）。
+     *
+     * 源码顺序：`var_58(141)--`（604654）→ `gosub *label_2943`（604661）。
+     *   · 141 > 0：`rnd(5)==0` → `dmgsp 1`；`var_2413++`（已挖回合数）；
+     *     硬墙 `attr(0)==6` 用 `rnd(12000) < 筋力 + 採掘×10`，否则 `rnd(1500)`；
+     *     且 `var_2413 <= 20 - 採掘/2`（硬墙 `30 - 採掘/2`）时强制不穿。
+     *   · 141 == 0：放弃（「背中が痛い…掘るのを諦めた。」）。
+     *   · 未挖穿：`var_58(26) \ 5 == 0` 时输出拟声。
+     */
+    tickDig(g, p, left) {
+      const newLeft = (left | 0) - 1;
+      if (newLeft <= 0) {
+        // 313499-313505
+        g.log('你挖得腰酸背痛……放弃了挖掘。');
+        p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0);
+        return { finished: true, type: 5, gaveUp: true };
+      }
+      p.set(F_ROWLEFT, newLeft);
+      const turns = 40 - newLeft;                 // var_2413：已经挖了几回合
+
+      // 313154-313156：挖掘的体力消耗（1/5 概率 SP -1）
+      if (g.rng && g.rng.rnd(5) === 0 && Elona.Status && Elona.Status.dmgsp) {
+        try { Elona.Status.dmgsp(p, 1); } catch (e) { /* 表现层失败不影响挖掘 */ }
+      }
+
+      const arg = p.get(F_ROWARG) | 0;
+      const tx = arg % 1000, ty = idiv(arg, 1000);
+      if (!g.map || !g.map.inBounds(tx, ty)) {
+        p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0);
+        return { finished: true, type: 5, reason: 'gone' };
+      }
+      const tile = g.map.cell(tx, ty)[0] | 0;
+      const hard = (g.map.attr(tile, 0) | 0) === 6;            // var_593(0, tile) == 6
+      const str = p.get(10) | 0;                               // 筋力 var_82(10)
+      const mining = p.skill(163) | 0;                         // 採掘 var_82(163)
+      const power = str + mining * 10;
+
+      let broke;
+      let guard;
+      if (hard) {
+        broke = (g.rng.rnd(12000) < power);                    // 313160
+        guard = 30 - idiv(mining, 2);                          // 313163
+      } else {
+        broke = (g.rng.rnd(1500) < power);                     // 313171
+        guard = 20 - idiv(mining, 2);                          // 313174
+      }
+      if (guard > 0 && turns <= guard) broke = false;           // 313164-313168 / 313175-313179
+
+      if (broke) {
+        const r = this.finishDig(g, p);
+        p.set(F_ROWACT, 0); p.set(F_ROWLEFT, 0); p.set(F_ROWARG, 0);
+        return { finished: true, type: 5, broke: true, turns, result: r };
+      }
+
+      // 313487-313495：还没挖穿，每 5 个自身回合一声拟声
+      if ((p.get(26) | 0) % 5 === 0 && g.log) {
+        const fx = [' *咔嘧* ', ' *哐* ', ' *咚* ', ' *沙沙* ', ' *♪* '];
+        g.log(fx[g.rng ? g.rng.rnd(fx.length) : 0]);
+      }
+      return { type: 5, left: newLeft, turns };
+    },
+
+    /**
+     * 挖墙完成结算（rowact 5 挖穿 → 313414-313484）。
      */
     finishDig(g, p) {
       const arg = p.get(F_ROWARG) | 0;
       const tx = arg % 1000, ty = idiv(arg, 1000);
-      g.log('你结束了挖掘。');
       if (!g.map.inBounds(tx, ty)) return { ok: false };
       const cell = g.map.cell(tx, ty);
       if ((g.map.attr(cell[0], 7) & 4) === 0) return { ok: false };
-      // 挖穿：改成默认地面 var_1471（313424：var_704(x,y,0) = var_1471）
+      // 313414-313419：格子上的 feat（如 22 = 采集点）先结算
+      if (Elona.MapFeat && Elona.MapFeat.read) {
+        try {
+          const f = Elona.MapFeat.read(g, tx, ty);
+          if (f && (f.id | 0) === 22 && Elona.MapFeat.onMineWall) {
+            Elona.MapFeat.onMineWall(g, tx, ty);
+          }
+        } catch (e) { /* feat 表缺失时跳过 */ }
+      }
+      // 挖穿：改成默认地面 var_1471（313420：var_704(x,y,0) = var_1471）
       cell[0] = Elona.MapTileset ? Elona.MapTileset.hiddenGround(g) : 33;
       g.refreshGroundCell(tx, ty);
-      g.log('你挖穿了墙壁。');
-      // 0-ZA1：313436-313439 —— 挖穿时 `spillfrag(x, y, 2)` + `snd 45`
-      //   （碎片落在墙脚；`var_1117 = 14` 的爆开特效本项目由 deathfrag 通道近似）
+      // 0-ZA1：313436-313446 —— 碎片 + snd 45 + 「壁を掘り終えた。」
       if (Elona.Blood && Elona.Blood.frag) {
         try { Elona.Blood.frag(g, tx, ty, 2); } catch (e) { /* 表现层失败不影响挖掘 */ }
       }
       if (typeof g.playSnd === 'function') { try { g.playSnd(45); } catch (e) { /* 无声卡 */ } }
-      // 313483 `gosub *label_2152` → `skillexp 163, 0, 100`（163 = 採掘；
-      //   之前误写成 157（隠密）且除数用了 9999，经验量与技能都不对）
+      g.log('你挖穿了墙壁。');
+      g.log('你结束了挖掘。');
+
+      // 313448-313458：`var_65(250+0) == 2 & var_65(20) == 7` 时改为掉 208（尸体），
+      //   并把 var_65(250+0) 推到 3 —— 这是「矿工的遗骸」类一次性事件。
+      let special = false;
+      if ((g.getV65 ? (g.getV65(250) | 0) : 0) === 2 && (g.getV65 ? (g.getV65(20) | 0) : 0) === 7) {
+        special = true;
+        try {
+          const it = Elona.ItemDB.createItem(208, 1, g.rng);
+          if (it) {
+            it.f[17] = -1;                                  // 313451：var_99(17) = -1
+            if (Elona.Loot && Elona.Loot.dropGround) Elona.Loot.dropGround(g, it, tx, ty);
+            else if (g.groundItems) g.groundItems.push(it);
+          }
+        } catch (e) { /* 物品表缺失 */ }
+        if (g.setV65) g.setV65(250, 3);
+        g.log('你在碎石堆里发现了什么东西。');
+      }
+
+      // 313482：`var_65(250+46)++` —— 挖掘计数（无论有没有掉东西都加）
+      if (g.setV65 && g.getV65) g.setV65(296, (g.getV65(296) | 0) + 1);
+      // 313483 `gosub *label_2152` → `skillexp 163, 0, 100`（163 = 採掘）
       if (Elona.Stats && Elona.Stats.skillExp) {
         Elona.Stats.skillExp(p, 163, p.index, 100, 0, 0, g);
       }
-      // 0-FB：313448-313481 —— 按地城类型（var_126(6)）分表的挖墙掉落
+      // 313459-313481：按地城类型（var_126(6)）分表的挖墙掉落
       let drop = null;
-      if (Elona.DungeonFx && Elona.DungeonFx.digDrop) {
+      if (!special && Elona.DungeonFx && Elona.DungeonFx.digDrop) {
         try { drop = Elona.DungeonFx.digDrop(g, tx, ty); } catch (_) { drop = null; }
         if (drop && drop.item) g.log('从碎石堆里找到了什么东西。');
       }
-      return { ok: true, x: tx, y: ty, drop };
+      return { ok: true, x: tx, y: ty, drop, special };
     },
 
     /**
