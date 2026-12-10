@@ -7393,6 +7393,11 @@
       }
       const r = Elona.ItemUse.use(this, p, it, mode, p);
       if (!r || !r.implemented) {
+        // 55000（普通书物/日记）走 *label_2948 → *label_2759 的双页正文阅读：
+        //   只有特殊用途的书会被 ItemUse 接管，剩下的都是可翻页阅读的正文书。
+        if (cat === 55000 && Elona.Panels && Elona.Panels.openItemBook) {
+          return Elona.Panels.openItemBook(this, it);
+        }
         // 有已知但未实现的使用效果（itemfx.json）时给出准确说明
         const hint = Elona.ItemFx ? Elona.ItemFx.describe(it) : null;
         const msg = hint

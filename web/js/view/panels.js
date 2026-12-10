@@ -2613,6 +2613,7 @@
     async openJournal(g) {
       this.rows = [];
       this.onPick = null;
+      this.bookTitle = '冒険日誌';
       try { await Elona.Journal.load(); } catch (e) { /* 无数据 */ }
       const secs = Elona.Journal.ready() ? Elona.Journal.sections(g, { lang: 'ch' }) : [];
 
@@ -2650,6 +2651,36 @@
       return this.renderBookPage(g);
     },
 
+    /**
+     * 普通书物（id 24 等）—— *label_2759（291367-291457）。
+     * 正文取 `web/data/text/book.json` 中 `f[25]` 对应编号的 zh（未译则回退日文原文），
+     * 显示沿用日记的双页书本：每屏 40 行、左右各 20 行、←→ 翻页。
+     */
+    async openItemBook(g, it) {
+      if (!it) return false;
+      try { await Elona.BookText.load(); } catch (e) { /* 无数据 */ }
+      const id = it.f[25] | 0;
+      const sec = Elona.BookText ? Elona.BookText.section(id, 'ch') : null;
+      if (!sec) {
+        Elona.UI.pushMessage('这本书里没有可阅读的内容。');
+        return false;
+      }
+      this.rows = [];
+      this.onPick = null;
+      this.bookTitle = (Elona.ItemDB && Elona.ItemDB.instanceName)
+        ? Elona.ItemDB.instanceName(it) : '书';
+      this.bookLines = sec.lines.map((s, n) => ({
+        cls: n === 0 ? 'plain' : 'body',
+        text: String(s).replace(/\t/g, '　'),
+      }));
+      this.bookSpread = 0;
+      this.bookSpreads = Math.max(1, Math.ceil(this.bookLines.length / 40));
+      if (!sec.translated) {
+        Elona.UI.pushMessage('（这本书的正文尚未翻译，显示日文原文。）');
+      }
+      return this.renderBookPage(g);
+    },
+
     /** 画当前这一屏（翻页时复用） */
     renderBookPage(g) {
       const lines = this.bookLines || [];
@@ -2676,7 +2707,7 @@
         + `<div class="bk-num" style="left:476px">- ${pageR} -</div>`
         + more
         + '</div>';
-      this.open('journal', '冒険日誌', html, { cls: 'book-sheet', hint: '←→ 翻页　Esc 关闭' });
+      this.open('journal', this.bookTitle || '冒険日誌', html, { cls: 'book-sheet', hint: '←→ 翻页　Esc 关闭' });
       const body = this.root && this.root.querySelector('#pui-body');
       if (body) {
         body.onclick = (ev) => {

@@ -1274,6 +1274,23 @@
         e.preventDefault();
         return;
       }
+      // 299352-299371：`var_2216`（key_mode2，默认 "*"；本项目把 key_target 映射也归到
+      //   同一动作）在**道具列表**里切换 ibit(13)「大事なもの」——不会被误放下的锁定标记；
+      //   在**丢弃列表**（var_486==2）里则是 299373-299381 的连续放置开关。
+      // 299387-299395：`var_348`（key_mode，默认 "z"）切换 var_2251 情報切替。
+      const invAction = Elona.Keys.actionFor(e);
+      if (invAction === 'target') {
+        e.preventDefault();
+        const dropPicker = mode === 'picker' && UI.invPicker && UI.invPicker.contDrop;
+        if (mode === 'drop' || dropPicker) UI.toggleDropContinue();
+        else UI.toggleKeep(game);
+        return;
+      }
+      if (invAction === 'quickslot') {
+        e.preventDefault();
+        UI.toggleInvInfoCols();
+        return;
+      }
       if (mode === 'equip-pick') {
         // 296430：物品列表按 Esc 退回装备窗（不关窗）
         if (e.key === 'Escape' || e.key === 'w' || e.key === 'X') {

@@ -160,6 +160,21 @@
     return t ? String(t) : '';
   }
 
+  /**
+   * 源码 `var_543(id)` 标签串（*label_1935，169603-172272 → item_tags.json）。
+   * 日记类（505 妹の日記 / 1121 執事の日記 …）都带 `/diary/`：源码里它们只出现在
+   * 1016 宠物店和 1023 宝具商的**固定货架**（427262 / 427333），不会通过
+   * 426770 的通用随机进货上架；网页版此前只读了 mode2.var_1009，漏掉这层过滤。
+   */
+  let ITEM_TAGS = null;
+  function sourceTag(id) {
+    if (!ITEM_TAGS && Elona.Data && Elona.Data.tableSync) {
+      try { ITEM_TAGS = Elona.Data.tableSync('item_tags'); } catch (e) { ITEM_TAGS = {}; }
+    }
+    const t = ITEM_TAGS && ITEM_TAGS[String(id | 0)];
+    return t ? String(t) : '';
+  }
+
   /** `/sf/` 池（交易店 1011 的 `fltn "sf"`）：按类别筛出带该标签的 id */
   function sfCandidates(cat) {
     const DB = Elona.ItemDB;
@@ -467,6 +482,8 @@
       const tag = itemTag(it.id);
       if (tag.indexOf('/neg/') >= 0) continue;
       if (tag.indexOf('/noshop/') >= 0 && role !== 1018) continue;
+      // /diary/ 只在 1016 / 1023 的固定货架出现（上面已 continue，不会走到这里）
+      if (sourceTag(it.id).indexOf('/diary/') >= 0) continue;
       if (it.f[17] === -1 || it.f[17] === -2) continue;   // 427438-427440：诅咒品不上架
       // 427546-427547：734（魔法书？）的数量走 rnd(8)，var_444 为 0 时按 1 处理
       let cnt = it.id === 734 ? R(8) : R(stackCount(it.id)) + 1;
@@ -1030,7 +1047,7 @@
     restock, needsRestock, canRefresh, refresh, open, close, buy, sell, steal, unitPrice, cloneItem,
     // 0-Z71：1016 米拉尔工房的奖章兑换（299173-299222）
     exchange, exchangePrice,
-    pickCategory, bookIdForSpell, CAT_645, POOL_1547, POOL_1543,
+    pickCategory, itemTag, sourceTag, bookIdForSpell, CAT_645, POOL_1547, POOL_1543,
     investValue, invest, FURNITURE_PRICES, furniturePct, furnitureDrift, furniturePctLive,
     itemTag, sfCandidates,
     // 0-FP

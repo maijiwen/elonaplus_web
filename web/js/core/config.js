@@ -95,6 +95,9 @@
     key_enter: 'enter',
     key_quick: 'quickslot',
     key_mode: 'quickslot',
+    // start.hsp 600455-600461：key_mode（z）= 情報切替、key_mode2（*）= 大事なもの指定。
+    // 两者在物品窗口内分别由 main.js 接管；key_mode2 与 key_target 共用 target 动作。
+    key_mode2: 'target',
   };
 
   /**
