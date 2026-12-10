@@ -887,6 +887,25 @@
 
   // ----------------------------------------------------------- 使用人募集
 
+  /** 招募使用人商店前缀映射表（235084-235107） */
+  const SHOP_PREFIXES = [
+    { role: 1001, prefix: '武具店的', en: ' of armory' },
+    { role: 1006, prefix: '杂货店的', en: ' of general store' },
+    { role: 1004, prefix: '魔法店的', en: ' of magic store' },
+    { role: 1008, prefix: '万事屋的', en: ' of goods store' },
+    { role: 1001, prefix: '武具店的', en: ' of armory' },
+    { role: 1007, prefix: '黑市的', en: ' of blackmarket' },
+  ];
+
+  /** calchirecost：店员日薪（214468-214503；优先调 Economy.hireCost） */
+  function hireCost(c) {
+    if (Elona.Economy && Elona.Economy.hireCost) {
+      try { return Elona.Economy.hireCost(c) | 0; } catch (e) { /* 回退 */ }
+    }
+    const lv = (c && c.level) | 0;
+    return Math.max(1, idiv(lv * lv, 10) + lv);
+  }
+
   /**
    * 招募使用人（235039-235120 的候选生成）。
    * @returns {{ok:boolean, reason?:string, message?:string, candidates?:Array}}
@@ -910,56 +929,73 @@
       if (R(2)) continue;                       // 235063：rnd(2) 为真则跳过
       const idx = (cnt === 0) ? 0 : R(HIRE_CREATURE.length);
       const cid = HIRE_CREATURE[idx] | 0;
-      const role = HIRE_ROLE[idx] | 0;
+      let role = HIRE_ROLE[idx] | 0;
       const slot = slots[si++];
       if (!slot) break;
+      // 放置点：玩家脚下或附近空格
+      const spot = (g.map && g.map.walkable && g.map.walkable(g.player.x, g.player.y))
+        ? { x: g.player.x, y: g.player.y }
+        : nearWalkable(g, g.player.x, g.player.y) || { x: g.player.x, y: g.player.y };
       let c = null;
       try {
-        c = Elona.CharaFactory.create(g, cid, Math.max(1, g.player.level | 0), g.player.x, g.player.y, { index: slot });
+        c = Elona.CharaFactory.create(g, cid, Math.max(1, g.player.level | 0), spot.x, spot.y, { index: slot });
       } catch (e) { c = null; }
       if (!c) continue;
       c.set(0, 10);                             // 235077：var_58(0) = 10（候选）
       c.set(150, role);
       c.set(9, 0); c.set(69, 0);
+      // 235082-235110：店主 (cid == 1) 随机 6 种商店类型，并给名字加上商店前缀
+      if (cid === 1) {
+        const pidx = R(6);
+        const pfx = SHOP_PREFIXES[pidx] || SHOP_PREFIXES[0];
+        role = pfx.role;
+        c.set(150, role);
+        c.set(151, R(15) + 1);                   // 235109：var_58(151) = rnd(15) + 1（店等级）
+        const baseName = c.name || '店主';
+        if (baseName.indexOf(pfx.prefix) < 0) {
+          c.name = pfx.prefix + baseName;
+        }
+      }
+      // 235111-235121：重名消去（已有的 NPC 有同名的干掉本次生成的候选）
+      let dup = false;
+      for (let i = 57; i < 245; i++) {
+        if (i === slot) continue;
+        const other = g.charas[i];
+        if (other && (other.get(0) | 0) !== 0 && other.name === c.name) {
+          dup = true;
+          break;
+        }
+      }
+      if (dup) {
+        if (Elona.Chara && Elona.Chara.vanquish) Elona.Chara.vanquish(g, slot);
+        else c.set(0, 0);
+        continue;
+      }
       out.push({ chara: c, slot, role, cost: hireCost(c) * 20 });
     }
     if (!out.length) return { ok: false, reason: 'none', message: '今天没有人来应征。' };
     return { ok: true, candidates: out, message: '谁要来应聘？' };
   }
 
-  /** calchirecost：雇佣成本（economy.js 有同名实现，这里做最小兜底） */
-  function hireCost(c) {
-    if (Elona.Economy && Elona.Economy.calcHireCost) {
-      try { return Elona.Economy.calcHireCost(c) | 0; } catch (e) { /* 回退 */ }
-    }
-    const lv = (c && c.level) | 0;
-    return Math.max(1, idiv(lv * lv, 10) + lv);
-  }
-
   /** 正式雇佣（235128-235145）：扣钱 → var_58(0) = 1 */
   function hire(g, cand) {
     if (!cand || !cand.chara) return { ok: false, message: '没有选中的人。' };
     const cost = cand.cost | 0;
-    const gold = g.player.inv.reduce((s, it) => s + (it && (it.id | 0) === 0 ? (it.f[0] | 0) : 0), 0);
+    const gold = (g.player && g.player.get) ? (g.player.get(30) | 0) : 0;
     if (gold < cost) {
       for (const c of g.charas) { if (c && (c.get(0) | 0) === 10) c.set(0, 0); }
       return { ok: false, reason: 'money', message: '钱不够……' };
     }
-    // 扣金币
-    let need = cost;
-    for (const it of g.player.inv) {
-      if (!it || (it.id | 0) !== 0) continue;
-      const have = it.f[0] | 0;
-      const take = Math.min(have, need);
-      it.f[0] = have - take; need -= take;
-      if (!need) break;
-    }
+    // 235144：扣除金币（var_58(30, 0) -= cost）
+    g.player.set(30, gold - cost);
     cand.chara.set(0, 1);
     g.syncCharaCells();
     // 其它候选清场
     for (const c of g.charas) {
       if (c && (c.get(0) | 0) === 10) c.set(0, 0);
     }
+    // 235161：重新计算雇工日薪（calccosthire）
+    if (Elona.Economy && Elona.Economy.calcHire) Elona.Economy.calcHire(g);
     const name = cand.chara.name || '使用人';
     g.log(`你雇佣了${name}。`);
     return { ok: true, message: `你雇佣了${name}。`, chara: cand.chara, cost };

@@ -4259,7 +4259,9 @@
       });
     },
 
-    /** 滞在者の移動（233651-233745）：把选中的滞在者叫到身边 */
+    pendingHomeMove: null,
+
+    /** 滞在者の移動（233651-233745）：选择滞在者后进入自由光标模式（*label_2670）可以在全图任意位置确认移动 */
     openHomeMove(g) {
       const H = Elona.Home;
       if (!H) return;
@@ -4276,22 +4278,39 @@
         return;
       }
       this.rows = list.map((c, i) => ({ i, c }));
-      const html = `<div class="pui-note">把谁叫到你现在站的位置？</div>`
+      const html = `<div class="pui-note">移动谁？</div>`
         + list.map((c) => `<div class="pui-row" data-i="${c.index | 0}">`
           + `<span class="pui-name">${esc(c.name || '')}</span>`
           + `<span class="pui-num" style="margin-left:auto">(${c.x | 0}, ${c.y | 0})</span></div>`).join('');
       this.open('homemove', '滞在者の移動', html, {
         hint: '↑/↓ 选择　Enter 确定　Esc 返回',
         onPick: (row) => {
-          const r = H.moveStayer(g, row.c, g.player.x, g.player.y);
-          Elona.UI.pushMessage(r.message || '');
-          this.openHomeBoard(g);
+          const c = row.c;
+          // 233668：敌对判定（var_58(9) <= -3）
+          if ((c.get(9) | 0) <= -3) {
+            Elona.UI.pushMessage(`${c.name}「别碰我！」`);
+            this.openHomeBoard(g);
+            return;
+          }
+          // 关闭面板，进入自由光标模式（*label_2670，var_1784 = 1）
+          this.close();
+          this.pendingHomeMove = c;
+          if (Elona.Aim && Elona.Aim.start) {
+            Elona.Aim.start(g, {
+              free: true,
+              skipLos: true,
+              noLock: true,
+              startX: c.x | 0,
+              startY: c.y | 0,
+            });
+          }
+          Elona.UI.pushMessage(`要把 ${c.name} 移动到哪里？`);
         },
       });
     },
 
-    /** 使用人を募集する（235039-235145） */
-    openHomeHire(g) {
+    /** 使用人を募集する（*label_2707，235039-235145 / 286511-286893） */
+    async openHomeHire(g) {
       const H = Elona.Home;
       if (!H) return;
       const r = H.recruit(g);
@@ -4300,19 +4319,78 @@
         this.openHomeBoard(g);
         return;
       }
+
+      const keys = 'abcdefghijklmnop';
       this.rows = r.candidates.map((c, i) => ({ i, cand: c }));
+
+      const curYear = (g && g.getV65) ? (g.getV65(10) | 0) : ((g && g.year) | 0);
+      const rowsHtml = r.candidates.map((c, i) => {
+        const keyChar = keys[i] || '';
+        const chara = c.chara;
+        const lv = (chara.level | chara.get ? chara.get(38) : 1) | 0;
+        const sexVal = (chara.get ? (chara.get(8) | 0) : 0);
+        const sexText = sexVal === 1 ? '女性' : (sexVal === 0 ? '男性' : '不明');
+        const birthYear = (chara.get ? (chara.get(21) | 0) : 0);
+        const age = (curYear > 0 && birthYear > 0 && curYear >= birthYear) ? (curYear - birthYear) : 18;
+        const wage = Math.trunc(c.cost / 20);
+
+        return `<div class="pui-row${i % 2 === 0 ? ' pui-alt' : ''}" data-i="${i}" style="display:flex;align-items:center;padding:3px 6px;">`
+          + `<span class="pui-key" style="width:24px;text-align:center;">${keyChar}</span>`
+          + `<canvas width="24" height="24" data-chara-idx="${chara.index | 0}" style="width:24px;height:24px;margin-right:6px;"></canvas>`
+          + `<span class="pui-name" style="width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(chara.name || '')}</span>`
+          + `<span class="pui-dim" style="width:140px;text-align:left;">Lv.${lv} ${sexText}(${age})</span>`
+          + `<span class="pui-num" style="margin-left:auto;text-align:right;">${c.cost | 0}(${wage}) gold</span></div>`;
+      }).join('');
+
       const html = `<div class="pui-note">谁要来应聘？（家里的上限：${H.rank(g) + 2} 人）</div>`
-        + r.candidates.map((c) => `<div class="pui-row" data-i="${c.slot | 0}">`
-          + `<span class="pui-name">${esc(c.chara.name || '')}</span>`
-          + `<span class="pui-num" style="margin-left:auto">Lv ${c.chara.level | 0}・${c.cost | 0} GP</span></div>`).join('');
+        + '<div class="pui-topics" style="display:flex;padding:4px 6px;border-bottom:1px solid #a09070;font-weight:bold;color:#4a3820;margin-bottom:4px;">'
+        + '<span style="width:310px;">◆ NPC的名字</span>'
+        + '<span style="width:140px;">◆ 信息</span>'
+        + '<span style="margin-left:auto;text-align:right;">◆ 雇用费(日薪)</span></div>'
+        + `<div class="pui-list">${rowsHtml}</div>`;
+
       this.open('homehire', '使用人を募集する', html, {
-        hint: '↑/↓ 选择　Enter 雇用　Esc 取消',
+        wide: true,
+        hint: '↑/↓ 选择　a-d 快捷　Enter 雇用　Esc 取消',
         onPick: (row) => {
           const hr = H.hire(g, row.cand);
           Elona.UI.pushMessage(hr.message || '');
           this.openHomeBoard(g);
         },
       });
+
+      // 异步尝试为每行绘制 NPC 贴图图标
+      if (Elona.renderer && Elona.renderer.sheets && Elona.renderer.sheets.character) {
+        const cvs = this.root ? this.root.querySelectorAll('canvas[data-chara-idx]') : [];
+        const chSheet = Elona.renderer.sheets.character;
+        for (const cv of cvs) {
+          const cidx = parseInt(cv.dataset.charaIdx, 10);
+          const chara = g.charas ? g.charas[cidx] : null;
+          if (chara && Elona.renderer.drawCharaSprite && Elona.renderer.charaSpriteIndex) {
+            const spriteIdx = Elona.renderer.charaSpriteIndex(chara);
+            if (spriteIdx >= 0) {
+              const ctx = cv.getContext('2d');
+              if (ctx) Elona.renderer.drawCharaSprite(ctx, chSheet, spriteIdx, 0, 0, 24, 24);
+            }
+          }
+        }
+      }
+
+      this.onKeyFn = (e) => {
+        if (e.key && e.key.length === 1) {
+          const idx = keys.indexOf(e.key.toLowerCase());
+          if (idx >= 0 && idx < r.candidates.length) {
+            this.sel = idx;
+            this.renderSel();
+            const hr = H.hire(g, r.candidates[idx]);
+            Elona.UI.pushMessage(hr.message || '');
+            this.openHomeBoard(g);
+            return true;
+          }
+        }
+        return false;
+      };
+
       this.onClose = () => {
         // 取消 → 候选全部撤掉（源码末尾 chara_vanquish state 10）
         for (const c of g.charas) {

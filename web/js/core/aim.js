@@ -330,20 +330,23 @@
       const me = o.me || g.player;
       const free = !!o.free;
       const autoLock = !!o.autoLock;
+      const skipLos = !!o.skipLos;
+      const noLock = !!o.noLock;
       const list = free ? [] : candidates(g, me);
 
-      // 283501-283507：光标起点跟随使用者的格子
-      let cx = me.x | 0, cy = me.y | 0;
+      // 283501-283507：光标起点跟随使用者的格子（支持 opt.startX / startY）
+      let cx = (o.startX !== undefined ? (o.startX | 0) : (me.x | 0));
+      let cy = (o.startY !== undefined ? (o.startY | 0) : (me.y | 0));
       // 0-GW / *label_2836（300333-300382）：还没有锁定目标时，**先自动选一个**，
       //   选中就写进 `var_58(29)`，并把光标挪到该目标格（283514-283534）。
       //   0-Z94：主界面 `*` 走自由光标（var_1784=1），源码同样会先默认索敌；
       //   `autoLock` 即用于把这一步补回来。
       const locked = (autoLock || !free) ? defaultLock(g, me) : null;
       let lockIdx = locked ? (locked.index | 0) : 0;
-      if (locked) { cx = locked.x | 0; cy = locked.y | 0; }
+      if (locked && o.startX === undefined) { cx = locked.x | 0; cy = locked.y | 0; }
 
       const s = {
-        g, me, free,
+        g, me, free, skipLos, noLock,
         list,                       // 角色模式的候选表（= var_484）
         x: cx, y: cy,               // var_1311 / var_1312
         idx: 0,                     // 列表模式下的页内序号（var_761 / var_763）
@@ -547,7 +550,7 @@
     confirm(g) {
       const s = this.s;
       if (!s) return { ok: false, kind: 'hidden', message: '（没有锁定会话）' };
-      const info = inspect(s.g, s.x, s.y, { me: s.me, free: s.free });
+      const info = inspect(s.g, s.x, s.y, { me: s.me, free: s.free, skipLos: s.skipLos });
       if (!info.ok) {
         // 283740-283747：看不见的格子不能锁定
         const message = '那个地方看不见。';
@@ -555,6 +558,12 @@
         return { ok: false, kind: 'hidden', message };
       }
       let c = info.chara;
+      // 0-HM：noLock 模式（如房屋告示板移动滞留者 *label_2439）不修改 var_58(29) 也不处理骑乘二选一
+      if (s.noLock) {
+        const r = { ok: true, kind: c ? 'chara' : 'ground', target: c || null, tile: { x: s.x, y: s.y }, message: '' };
+        this.s = null;
+        return r;
+      }
       // 光标落在自己所在格时 `var_581 == 0`（玩家是 0 号槽）——原版把它当成
       // 「锁定特殊方格」，也就是地面。骑乘时改成锁坐骑（283749-283753）。
       if (c && (c.index | 0) === (s.me.index | 0)) c = null;

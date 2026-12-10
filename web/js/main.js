@@ -634,6 +634,28 @@
       } else {
         if (Elona.Panels) Elona.Panels.close();
         if (r.message) UI.pushMessage(r.message);          // 283774 / 283784
+        // 0-HM：房屋告示板「移动留在这的人」（*label_2439）光标确认
+        const pendMove = (Elona.Panels && Elona.Panels.pendingHomeMove) || null;
+        if (pendMove && Elona.Home && Elona.Home.moveStayer) {
+          Elona.Panels.pendingHomeMove = null;
+          const tile = r.tile || (r.kind === 'ground' ? { x: r.x, y: r.y } : null);
+          const tx = tile ? tile.x : game.player.x;
+          const ty = tile ? tile.y : game.player.y;
+          const res = Elona.Home.moveStayer(game, pendMove, tx, ty);
+          UI.pushMessage(res.message || '');
+          if (!res.ok) {
+            // 233701-233704：位置无效时重新回到光标选择（记忆当前坐标）
+            Elona.Panels.pendingHomeMove = pendMove;
+            if (Elona.Aim && Elona.Aim.start) {
+              Elona.Aim.start(game, {
+                free: true, skipLos: true, noLock: true, startX: tx, startY: ty,
+              });
+            }
+          } else {
+            // 移动成功 → 回到告示板菜单（*label_2441）
+            if (Elona.Panels && Elona.Panels.openHomeBoard) Elona.Panels.openHomeBoard(game);
+          }
+        }
         // 从能力窗口进来时（Aim.openAim 前记下了 id），确认后接着发动
         const pend = (Elona.Panels && Elona.Panels.pendingAbility) | 0;
         if (r.ok && pend) {

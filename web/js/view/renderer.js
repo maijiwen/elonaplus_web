@@ -1008,8 +1008,8 @@
         ctx.lineWidth = 2;
         ctx.strokeRect(px + 1, py + 1, TILE - 2, TILE - 2);
       };
-      const info = Aim.inspect(game);
-      // 看不见的格子用红色提示（283740 会拦下锁定）
+      const info = Aim.inspect(game, { skipLos: Aim.s && Aim.s.skipLos });
+      // 看不见的格子用红色提示（283740 会拦下锁定；skipLos 时始终视作可见）
       box(cur.x, cur.y, info.inSight ? 'rgba(255,255,255,.42)' : 'rgba(255,80,80,.35)',
         info.inSight ? '#ffffff' : '#ff9090');
 
