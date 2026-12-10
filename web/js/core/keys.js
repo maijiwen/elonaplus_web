@@ -44,6 +44,10 @@
     { id: 'goDown', label: '下楼梯', keys: ['>'], origin: 'key_goDown', label_: 'label_4364' },
     { id: 'interact', label: '交互（足元/面前）', keys: ['i'], origin: 'key_interact', label_: 'label_2749' },
     { id: 'target', label: '手动选择目标', keys: ['*'], origin: 'key_target', label_: 'label_2670' },
+    // 299352-299371 / 297101：`var_2216`（config.txt 的 key_mode2）—— 物品列表里
+    //   切换 ibit(13)「大事なもの／保持指定」、丢弃列表里切换「连续放置」。
+    //   与 key_target（地图上手动索敌）是两个不同的键，默认值都是 "*"。
+    { id: 'lockitem', label: '指定重要物品（大事なもの）', keys: ['*'], origin: 'key_mode2', label_: 'var_2216' },
     { id: 'alter', label: '改造/操作（alter）', keys: ['['], origin: 'key_alter', verified: false },
     { id: 'material', label: '素材/材料', keys: ['m'], origin: 'key_material', label_: 'label_2582' },
 

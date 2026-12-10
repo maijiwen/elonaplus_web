@@ -2590,11 +2590,11 @@
                   ? '↑↓[选择]  Enter[交出]  x[知识]  Esc[关闭]'
                   : '↑↓[选择]  Tab[收下]  Enter[交出]  x[知识]  Esc[关闭]'))
               : (UI.invMode === 'bag')
-              // 297100-297106：`var_2216`（key_mode2 / key_target）→「保持指定」、
+              // 297100-297106：`var_2216`（key_mode2）→「保持指定」、
               //   `var_348`（key_mode）→「情報切替」。两者都走 config.txt，不能写死，
               //   这里取当前绑定（Keys.bindings）的第一个键显示。
               ? `↑↓[选择]  x[知识]  ${this.keyHint('quickslot', 'z')}[情报切换]  `
-                + `${this.keyHint('target', '*')}[指定重要物品]  Enter[决定]  Esc[关闭]`
+                + `${this.keyHint('lockitem', '*')}[指定重要物品]  Enter[决定]  Esc[关闭]`
               : '↑↓[选择]  x[知识]  z[切换]  Enter[决定]  Esc[关闭]';
       this.drawWindowBottomHint(INV_X, INV_Y, INV_W, INV_H, hint);
       // 道具的知识窗盖在列表上（原版从列表按 x / 回车进入，Esc 返回列表）

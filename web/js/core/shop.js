@@ -133,6 +133,41 @@
   function roleName(role) { return ROLE_NAMES[role] || ('商店 ' + role); }
 
   /** 库存件数（426732-426762） */
+  /**
+   * 224878 `item_stack var_428, var_579`（31322-31420）—— 同种商品合并成一堆。
+   *
+   * 源码在 `var_577 == 6`（店内进货）时跳过 5/6（坐标）比较，也就是说**同一件商品
+   * 无论生成几次都会并进已有那一堆**：不合并的话，一次盘点里抽到 4 次「旅粮」就会
+   * 出现 4 行 6/7/8/9 个，而原版是 1 行「30个」。合并规则：
+   *   · 同 id；
+   *   · 31325-31329：神器（f[4] == 6）且类别 < 50000 不合并；
+   *   · 31350-31352：字段 0（数量）/ 4（品质）/ 30 不参与比较，其余字段必须一致
+   *     （价格、祝福、鉴定状态、材质、附魔……都在里面）。
+   */
+  function sameStack(a, b) {
+    const fa = a.f || [];
+    const fb = b.f || [];
+    const n = Math.max(fa.length, fb.length);
+    for (let i = 0; i < n; i++) {
+      if (i === 0 || i === 4 || i === 30) continue;
+      if ((fa[i] | 0) !== (fb[i] | 0)) return false;
+    }
+    return true;
+  }
+
+  /** 把 it 并进 inv 里同种的堆；并进去了返回 true */
+  function stackInto(inv, it) {
+    if (!inv || !inv.length) return false;
+    if ((it.f[4] | 0) === 6 && (Elona.ItemDB.ref(it.id, 5) | 0) < 50000) return false;
+    for (const ex of inv) {
+      if (!ex || (ex.id | 0) !== (it.id | 0)) continue;
+      if (!sameStack(ex, it)) continue;
+      ex.f[0] = (ex.f[0] | 0) + (it.f[0] | 0);
+      return true;
+    }
+    return false;
+  }
+
   function stockSize(role, rank, g) {
     const R = (n) => ((g && g.rng) || Elona.rng).rnd(n);
     let n = 40 + idiv(rank * 2, 3);
@@ -533,7 +568,8 @@
         if (g.getV65 && (g.getV65(20) | 0) === 72) it.f[1] *= 20;
       }
       if (role === 1024) it.f[1] *= 2;                       // 小摊
-      keeper.inv.push(it);
+      // 224878：并入同种商品的堆（原版一行「30个旅粮」，不是四行 6/7/8/9）
+      if (!stackInto(keeper.inv, it)) keeper.inv.push(it);
     }
     keeper.set(84, keeper.inv.length + 50);              // 426763 / 427372
     const nowH = (g && g.nowHours) ? g.nowHours() : 0;
@@ -1045,6 +1081,7 @@
   Elona.Shop = {
     ROLE_NAMES, SHOP_ROLES, roleOf, isShopkeeper, roleName, stockSize, stackCount,
     restock, needsRestock, canRefresh, refresh, open, close, buy, sell, steal, unitPrice, cloneItem,
+    stackInto, sameStack,
     // 0-Z71：1016 米拉尔工房的奖章兑换（299173-299222）
     exchange, exchangePrice,
     pickCategory, itemTag, sourceTag, bookIdForSpell, CAT_645, POOL_1547, POOL_1543,

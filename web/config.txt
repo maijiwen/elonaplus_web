@@ -58,7 +58,7 @@ music.		"0"
 heartbeat.	"0"
 
 (Font)
-font1.		"‚l‚r ƒSƒVƒbƒN"	used in Japanese	/Please use monospace fonts
+font1.		"MS Gothic"	used in Japanese	/Please use monospace fonts
 font2.		"Courier New"	used in English		/like Lucida Console font.
 
 (message)
