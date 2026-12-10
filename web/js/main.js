@@ -1359,6 +1359,10 @@
         e.preventDefault(); UI.moveSelection(game, -16);
       } else if (e.key === 'PageDown' || e.key === '-' || e.key === 'ArrowRight' || e.key === '6') {
         e.preventDefault(); UI.moveSelection(game, 16);
+      } else if (UI.selectByHotkey && UI.selectByHotkey(game, e.key)) {
+        // 297387-297392：`repeat var_884 / if (var_138 == var_446(cnt))` ——
+        //   config.txt 的 `key_set`（a..u）直接选中当前页第 cnt 行（物品 16 行/页、装备 14 行/页）。
+        e.preventDefault();
       } else if (e.key === 'Enter' || e.key === ' ' || e.key === '5') {
         e.preventDefault(); UI.activateSelected(game);
       }
@@ -2051,6 +2055,16 @@
         console.log(`[启动] 文本变量表 ${vt.meta.funcCount} 个语气函数 / ${vt.meta.phraseCount} 条短语 / ${Object.keys(vt.se).length} 个音效标记`);
       } catch (e) {
         console.warn('[启动] 文本变量表加载失败:', e.message);
+      }
+    }
+    // 书本正文 / 书名表（*label_2759 与 itemname 30115-30117 的 var_725）：
+    //   物品名（「题为《…》的书」）是同步渲染的，必须在开局就把表读进内存。
+    if (Elona.BookText) {
+      try {
+        const bt = await Elona.BookText.load();
+        if (bt) console.log(`[启动] 书本正文 ${Object.keys(bt.books || {}).length} 本`);
+      } catch (e) {
+        console.warn('[启动] 书本正文表加载失败:', e.message);
       }
     }
     // 物品使用效果表（*label_3016 的 147 个 effect 分支）

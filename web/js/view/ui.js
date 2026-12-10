@@ -814,6 +814,32 @@
       return Math.max(1, Math.ceil(this.inventoryRows(game).length / 16));
     },
 
+    /**
+     * `key_set`（config.txt: a..u）→ 选中当前页第 N 行 —— 源码 297387-297392：
+     *   `repeat var_884: if (var_138 == var_446(cnt)) { var_400 = var_484(0, var_893*var_894+cnt) }`
+     * 物品列表一页 16 行（var_893），装备窗 14 行。越界（本页没有那么多行）返回 false，
+     * 让按键继续走别的分支。
+     * @returns {boolean} 是否吃掉了这次按键
+     */
+    selectByHotkey(game, key) {
+      const keys = (Elona.Keys && Elona.Keys.menuKeys) || [];
+      const n = keys.indexOf(key);
+      if (n < 0) return false;
+      const isEquip = this.invMode === 'equip';
+      const per = isEquip ? 14 : 16;
+      const rows = isEquip
+        ? (this.equipmentRows ? this.equipmentRows(game) : [])
+        : (this.inventoryRows ? this.inventoryRows(game) : []);
+      if (!rows.length) return false;
+      const cur = isEquip ? (this.equipSel | 0) : (this.invSel | 0);
+      const page = Math.floor(cur / per);
+      const idx = page * per + n;
+      if (idx >= rows.length) return false;
+      if (isEquip) this.equipSel = idx; else this.invSel = idx;
+      if (this.invalidateInventory) this.invalidateInventory();
+      return true;
+    },
+
     moveSelection(game, delta) {
       if (this.invMode === 'equip') {
         const eq = this.equipmentRows(game);

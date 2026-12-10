@@ -1847,6 +1847,17 @@
     // 物品选择窗口 —— 复刻 *label_2826 / *label_2825（297090-297366）
     // =====================================================================
 
+    /**
+     * 提示栏用的按键名 —— 取 `Elona.Keys.bindings[action][0]`（config.txt 可自定义），
+     * 取不到时用 fallback。空格键显示为 Space。
+     */
+    keyHint(actionId, fallback) {
+      const b = (Elona.Keys && Elona.Keys.bindings && Elona.Keys.bindings[actionId]) || [];
+      if (!b.length) return fallback;
+      const k = String(b[0]);
+      return k === ' ' ? 'Space' : k;
+    }
+
     /** 物品名颜色（cs_list 的 1 模式，31620-31634） */
     itemColor(it) {
       if (!it || typeof it === 'number') return '#0a0a0a';
@@ -1858,7 +1869,10 @@
         else if (b === -1) color = 'rgb(150,10,10)';     // 诅咒 = 红
         else if (b === -2) color = 'rgb(100,10,100)';    // 堕落 = 紫
       }
-      if (it.eqSlot >= 0) color = 'rgb(120,80,0)';       // 保持指定 = 棕
+      // 31632-31634：`ibit(13)`（大事なもの／保持指定）→ 名称染成暗黄色，
+      //   解除后回落到鉴定/祝福/诅咒色。此前只判断了装备槽，锁定后颜色不变。
+      const kept = (Elona.ItemDB && Elona.ItemDB.ibit) ? (Elona.ItemDB.ibit(13, it) | 0) : 0;
+      if (it.eqSlot >= 0 || kept) color = 'rgb(120,80,0)';
       return color;
     }
 
@@ -2576,7 +2590,11 @@
                   ? '↑↓[选择]  Enter[交出]  x[知识]  Esc[关闭]'
                   : '↑↓[选择]  Tab[收下]  Enter[交出]  x[知识]  Esc[关闭]'))
               : (UI.invMode === 'bag')
-              ? '↑↓[选择]  x[知识]  z[情报切换]  *[保持]  Enter[决定]  Esc[关闭]'
+              // 297100-297106：`var_2216`（key_mode2 / key_target）→「保持指定」、
+              //   `var_348`（key_mode）→「情報切替」。两者都走 config.txt，不能写死，
+              //   这里取当前绑定（Keys.bindings）的第一个键显示。
+              ? `↑↓[选择]  x[知识]  ${this.keyHint('quickslot', 'z')}[情报切换]  `
+                + `${this.keyHint('target', '*')}[指定重要物品]  Enter[决定]  Esc[关闭]`
               : '↑↓[选择]  x[知识]  z[切换]  Enter[决定]  Esc[关闭]';
       this.drawWindowBottomHint(INV_X, INV_Y, INV_W, INV_H, hint);
       // 道具的知识窗盖在列表上（原版从列表按 x / 回车进入，Esc 返回列表）

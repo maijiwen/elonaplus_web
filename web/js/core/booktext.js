@@ -15,7 +15,7 @@
   let DATA = null;
 
   const BookText = {
-    inject(d) { DATA = d || null; return DATA; },
+    inject(d) { DATA = d || null; this._rids = null; return DATA; },
 
     async load() {
       if (DATA) return DATA;
@@ -23,6 +23,36 @@
       try { DATA = await Elona.Data.fetchJson('data/text/book.json'); }
       catch (e) { DATA = null; }
       return DATA;
+    },
+
+    /**
+     * 书名（源码 `var_725`，222125-222131：从 book.txt 定义区读 `id,日文标题,英文标题`）。
+     *   itemname 30115-30117 用它拼「《书名》という題名の本」。
+     * @returns {string} 取不到时返回 ''（调用方回退到「书」）
+     */
+    title(bookId, lang) {
+      if (!DATA || !DATA.books) return '';
+      const b = DATA.books[String(bookId | 0)];
+      if (!b) return '';
+      if (lang === 'en') return b.enTitle || b.jpTitle || '';
+      if (lang === 'jp') return b.jpTitle || b.enTitle || '';
+      return (b.zhTitle || '').trim() || b.jpTitle || b.enTitle || '';
+    },
+
+    /**
+     * 可随机生成的书本编号 —— 源码 `var_1562`（222131-222134）：
+     *   book.txt 定义区第 4 列 `random == 1` 的条目（itemcreate 224413-224417 用它抽书）。
+     */
+    randomIds() {
+      if (!DATA || !DATA.books) return [];
+      if (this._rids) return this._rids;
+      const out = [];
+      for (const k of Object.keys(DATA.books)) {
+        if ((DATA.books[k].random | 0) === 1) out.push(parseInt(k, 10));
+      }
+      out.sort((a, b) => a - b);
+      this._rids = out;
+      return out;
     },
 
     /** 取一节正文；lang='ch' 优先 zh，未翻译则回退 jp */
@@ -36,7 +66,7 @@
       if (!body) return null;
       return {
         id: bookId | 0,
-        title: (lang === 'en' ? (b.enTitle || b.jpTitle || '') : (b.jpTitle || b.enTitle || '')),
+        title: this.title(bookId, lang),
         translated: lang !== 'en' && !!(b.zh || '').trim(),
         lines: String(body).replace(/\r/g, '').split('\n'),
       };

@@ -301,6 +301,22 @@
         }
         return '(钓获物)';
       }
+      // 30115-30117：书名 —— 书物（24）的 f[25] 是书本编号，
+      //   名称 = 「《书名》という題名の」+「本」（var_725 书名表 = book.txt 定义区）。
+      //   中文「题为《日记》的书」、英文「book titled <My Diary>」。
+      //   （itemnamex.json 里同一条规则依赖宿主注入 var_725 表；这里直接接管，避免漏表时只剩「书」。）
+      if ((it.id | 0) === 24) {
+        const bid = it.f[25] | 0;
+        if (bid >= 0 && Elona.BookText && Elona.BookText.title) {
+          const t = Elona.BookText.title(bid, lang);
+          if (t) {
+            const base = this.name(24, lang);
+            if (lang === 'en') return `${base} titled <${t}>`;
+            if (lang === 'jp') return `《${t}》という題名の${base}`;
+            return `题为《${t}》的${base}`;
+          }
+        }
+      }
       // 0-Z★：家の権利書 344 —— 名称随 f[25]（家的等级 0..6）变化（8781-8788 `var_279`）：
       //   洞窟 / 森のほったて小屋 / 住み心地のいい家 / セレブ邸 / サイバーハウス / 小城 / 宮殿。
       //   源码 30277 在 jp 名前加「〈等级名〉の」、en 是「… of 〈等级名〉」。
@@ -1149,6 +1165,16 @@
         const R = (n) => ((rng && rng.rnd) ? rng.rnd(n)
           : ((Elona.rng && Elona.rng.rnd) ? Elona.rng.rnd(n) : 0));
         it.f[26] = FRUITS_526[R(FRUITS_526.length) | 0];
+      }
+      // 224413-224417：书本（24）的 f[25] 是书本编号，0 时从 `var_1562` 抽一个
+      //   —— var_1562 = book.txt 定义区里第 4 列为 1（random）的书。
+      //   没有这一句，所有书的 f[25] 都是 0，名称永远显示同一本（以前统一成「书」）。
+      if ((id | 0) === 24 && !(it.f[25] | 0)) {
+        const R = (n) => ((rng && rng.rnd) ? rng.rnd(n)
+          : ((Elona.rng && Elona.rng.rnd) ? Elona.rng.rnd(n) : 0));
+        const ids = (Elona.BookText && Elona.BookText.randomIds)
+          ? Elona.BookText.randomIds() : [];
+        if (ids.length) it.f[25] = ids[R(ids.length) | 0];
       }
       if (quality !== null) it.f[4] = quality;
       for (const b of bits) this.ibitmod(b, it, 1);

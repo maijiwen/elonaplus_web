@@ -22,7 +22,7 @@
 
   let cached = null;
   /** 已由 ItemDB 其它分支接管的物品 id（避免同名片段重复出现） */
-  const SKIP_IDS = [869];
+  const SKIP_IDS = [869, 24];
 
   /**
    * 30164-30179：未收获的作物（var_99(21)==4、类别 57000）
