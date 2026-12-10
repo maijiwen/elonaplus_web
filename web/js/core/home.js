@@ -1142,7 +1142,7 @@
     return true;
   }
 
-  /** 进图后把装修补丁贴回去 */
+  /** 进图后把装修补丁贴回去（cell[0] 当前图块 + cell[2] 记忆图块，同 233383-233384） */
   function applyTiles(g, file) {
     const patch = g && g.homeTiles && g.homeTiles[file];
     if (!patch || !g.map) return 0;
@@ -1152,19 +1152,32 @@
       const cell = g.map.cell(parseInt(xs, 10) | 0, parseInt(ys, 10) | 0);
       if (!cell) continue;
       cell[0] = patch[key] | 0;
+      cell[2] = patch[key] | 0;
       n++;
     }
     return n;
   }
 
+  /**
+   * 装修模式（*label_2444 / *label_2670）。操作与原版一致：
+   *   · 光标 = **鼠标所在格**（283642-283643 `var_803 = limit(mousex-var_807,0,var_216)/48`）；
+   *   · 左键铺砖、按住左键拖动连续铺（每帧铺光标格，见 233375-233389 的 repeat 循环）；
+   *   · 右键取光标下的地砖（283630-283641 `var_1245 == 512`）；
+   *   · 方向键移动**屏幕**（283644-283664 改的是 `var_58(1/2,0)`，即镜头锚点）；
+   *   · 回车打开可用地砖一览（233370 / 283618-283621 → `*label_2679`）；
+   *   · Esc 退出（283802-283808 `var_138 == var_150`）。
+   */
   const design = {
-    active: false, x: 0, y: 0, tile: 0, page: 0, _g: null,
+    active: false, x: 0, y: 0, camX: 0, camY: 0, tile: 0, page: 0, _g: null,
     start(g) {
       if (!g || !g.map) return false;
       this.active = true;
       this._g = g;
       this.x = g.player.x | 0;
       this.y = g.player.y | 0;
+      // 233372-233373：光标与镜头锚点都从玩家所在格起步
+      this.camX = g.player.x | 0;
+      this.camY = g.player.y | 0;
       if (!this.tile) this.tile = (g.map.cells[this.y] && g.map.cells[this.y][this.x]) ? g.map.cells[this.y][this.x][0] : 0;
       g.designSel = true;
       return true;
@@ -1176,25 +1189,75 @@
       this._g = null;
       return was;
     },
+    /** 光标移动（保留给控制台/测试；鼠标模式请用 moveTo） */
     move(dx, dy) {
+      return this.moveTo(this.x + (dx | 0), this.y + (dy | 0));
+    },
+    /** 鼠标所在格 → 光标（283642-283643） */
+    moveTo(x, y) {
       const g = this._g;
       if (!this.active || !g || !g.map) return false;
-      const nx = limit(this.x + (dx | 0), 0, g.map.width - 1);
-      const ny = limit(this.y + (dy | 0), 0, g.map.height - 1);
+      const nx = limit(x | 0, 0, g.map.width - 1);
+      const ny = limit(y | 0, 0, g.map.height - 1);
+      if (nx === this.x && ny === this.y) return false;
       this.x = nx; this.y = ny;
       return true;
     },
-    /** 左键：铺砖（*label_2444 的 `var_704(x,y,0) = var_1663`） */
-    paint(g) {
-      if (!this.active || !g || !g.map) return { ok: false };
-      const cell = g.map.cell(this.x, this.y);
-      if (!cell) return { ok: false };
-      cell[0] = this.tile | 0;
-      // 地图文件是只读的数据表，换图会重新读入 → 把改过的格子记下来（g.homeTiles）
-      rememberTile(g, this.x, this.y, this.tile | 0);
-      return { ok: true, tile: this.tile, x: this.x, y: this.y };
+    /**
+     * 方向键 = 移动屏幕（283644-283664：`var_58(1/2,0) += var_2181/2182`，钳在地图内）。
+     * 光标跟着屏幕一起平移，等价于「鼠标没动、屏幕滚了一格」。
+     */
+    moveScreen(dx, dy) {
+      const g = this._g;
+      if (!this.active || !g || !g.map) return false;
+      const w = g.map.width | 0, h = g.map.height | 0;
+      const cx = limit(this.camX + (dx | 0), 0, w - 1);
+      const cy = limit(this.camY + (dy | 0), 0, h - 1);
+      const mx = cx - this.camX, my = cy - this.camY;
+      this.camX = cx; this.camY = cy;
+      this.x = limit(this.x + mx, 0, w - 1);
+      this.y = limit(this.y + my, 0, h - 1);
+      return !!(mx || my);
     },
-    /** 右键：取砖（取脚下方块的图块 id） */
+    /** 左键：铺砖（*label_2444 的 `var_704(x,y,0) = var_1663` + 233384 记忆图块） */
+    paint(g) {
+      return this.paintAt(g, this.x, this.y);
+    },
+    paintAt(g, x, y) {
+      if (!this.active || !g || !g.map) return { ok: false };
+      const cell = g.map.cell(x | 0, y | 0);
+      if (!cell) return { ok: false };
+      const t = this.tile | 0;
+      if ((cell[0] | 0) === t && (cell[2] | 0) === t) return { ok: true, same: true, tile: t, x, y };
+      cell[0] = t;
+      cell[2] = t;
+      // 地图文件是只读的数据表，换图会重新读入 → 把改过的格子记下来（g.homeTiles）
+      rememberTile(g, x, y, t);
+      return { ok: true, tile: t, x, y };
+    },
+    /**
+     * 按住左键拖动：把上一格到这一格的路径补齐。
+     *   原版每帧只铺光标那一格（快速拖动会漏格），这里补成连续的一串，
+     *   等价于玩家一格一格拖过去的效果。
+     */
+    paintPath(g, x0, y0, x1, y1) {
+      if (!this.active) return 0;
+      let x = x0 | 0, y = y0 | 0;
+      const tx = x1 | 0, ty = y1 | 0;
+      const adx = Math.abs(tx - x), ady = Math.abs(ty - y);
+      const sx = x < tx ? 1 : -1, sy = y < ty ? 1 : -1;
+      let err = adx - ady, n = 0;
+      for (let guard = 0; guard < 1024; guard++) {
+        const r = this.paintAt(g, x, y);
+        if (r.ok && !r.same) n++;
+        if (x === tx && y === ty) break;
+        const e2 = err * 2;
+        if (e2 > -ady) { err -= ady; x += sx; }
+        if (e2 < adx) { err += adx; y += sy; }
+      }
+      return n;
+    },
+    /** 右键：取砖（取光标格的图块 id） */
     pick(g) {
       if (!this.active || !g || !g.map) return { ok: false };
       const cell = g.map.cell(this.x, this.y);

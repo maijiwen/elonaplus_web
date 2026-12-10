@@ -4093,8 +4093,10 @@
         this.close();
         H.design.start(g);
         if (g.designSel === undefined) g.designSel = true;
-        Elona.UI.pushMessage('装修模式：方向键移动光标，回车＝铺当前地砖，');
-        Elona.UI.pushMessage('右键＝取光标下的地砖，T＝打开地砖一览，Esc＝结束。');
+        // 233370 原文：マウスの左クリックでタイルの敷設、右クリックでタイルの取得、
+        //   移動キーでスクリーン移動、決定キーでタイル一覧、キャンセルキーで終了。
+        Elona.UI.pushMessage('单击左键铺设地砖（或墙），单击右键选取地砖（或墙），按方向键移动屏幕，');
+        Elona.UI.pushMessage('按回车键观看可用地砖（或墙），按Esc键退出。');
         return;
       }
       if (key === 'info') { this.openHomeInfo(g); return; }
@@ -6400,7 +6402,7 @@
           case 'design':
             this.close();
             if (Elona.Home && Elona.Home.design) Elona.Home.design.start(g);
-            say('装修模式：方向键移动光标，回车＝铺砖，P＝取砖，T＝地砖表，Esc＝结束。');
+            say('单击左键铺砖（可按住拖动连铺），单击右键取砖，方向键移动屏幕，回车看地砖一览，Esc 退出。');
             return;
           case 'door':
             r = (Elona.Home && Elona.Home.cycleDoor) ? Elona.Home.cycleDoor(g) : null;

@@ -1012,7 +1012,9 @@
     if (Elona.Panels && Elona.Panels.handleKey(e)) { e.preventDefault(); return; }
 
     // ---------- 1.5) 0-FS：自宅的装修模式（*label_2444 / *label_2670） ----------
-    //   方向键 = 移动光标 / 回车 = 铺当前地砖 / T = 打开地砖一览 / Esc = 结束
+    //   操作与源码一致（233370 的提示文本）：
+    //     左键 = 铺当前地砖（可按住拖动连铺）/ 右键 = 取光标下的地砖 /
+    //     方向键 = 移动屏幕 / 回车 = 可用地砖一览 / Esc = 退出
     if (Elona.Home && Elona.Home.design && Elona.Home.design.active) {
       const D = Elona.Home.design;
       if (e.key === 'Escape') {
@@ -1027,28 +1029,18 @@
         renderer.lastMove = performance.now();
         return;
       }
-      if (e.key === 't' || e.key === 'T') {
+      // 233370 / 283618-283621：决定键 → `*label_2679` 可用地砖一览
+      if (e.key === 'Enter' || e.key === ' ' || e.key === '5' || e.key === 't' || e.key === 'T') {
         e.preventDefault();
         Elona.Panels.openTilePalette(game, D.page | 0);
         return;
       }
-      if (e.key === 'p' || e.key === 'P') {
-        e.preventDefault();
-        D.pick(game);
-        UI.pushMessage(`取到了地砖 ${D.tile}。`);
-        return;
-      }
-      if (e.key === 'Enter' || e.key === ' ' || e.key === '5') {
-        e.preventDefault();
-        const r = D.paint(game);
-        if (r.ok) renderer.lastMove = performance.now();
-        return;
-      }
+      // 283644-283664：方向键移动**屏幕**（`var_58(1/2,0) += var_2181/2182`）
       const ddir = moveDirForKey(e);
       if (ddir) {
         e.preventDefault();
         const d = (Elona.Game && Elona.Game.DIRS) ? Elona.Game.DIRS[ddir] : null;
-        if (d) D.move(d[0], d[1]);
+        if (d) D.moveScreen(d[0], d[1]);
         renderer.lastMove = performance.now();
         return;
       }
@@ -1278,15 +1270,19 @@
       //   切换 ibit(13)「大事なもの」——不会被误放下的锁定标记；
       //   在**丢弃列表**（var_486==2）里则是 299373-299381 的连续放置开关。
       // 299387-299395：`var_348`（key_mode，默认 "z"）切换 var_2251 情報切替。
-      const invAction = Elona.Keys.actionFor(e);
-      if (invAction === 'lockitem') {
+      //   注意：源码是**直接比较按键**（`var_138 == var_2216`），优先级高于主循环的动作
+      //   分派。所以即使 key_mode2 与别的动作同键（例如 key_search 也设成 ","），
+      //   在道具列表里也要先生效 —— 不能走 actionFor 的全局优先级。
+      const listKey = Elona.Keys.keyName(e);
+      const boundTo = (id) => ((Elona.Keys.bindings && Elona.Keys.bindings[id]) || []).indexOf(listKey) >= 0;
+      if (boundTo('lockitem')) {
         e.preventDefault();
         const dropPicker = mode === 'picker' && UI.invPicker && UI.invPicker.contDrop;
         if (mode === 'drop' || dropPicker) UI.toggleDropContinue();
         else UI.toggleKeep(game);
         return;
       }
-      if (invAction === 'quickslot') {
+      if (boundTo('quickslot')) {
         e.preventDefault();
         UI.toggleInvInfoCols();
         return;
@@ -1485,28 +1481,65 @@
     dispatchAction(action);
   });
 
+  // ---------- 0-FS：装修模式的鼠标操作（*label_2670） ----------
+  //   283642-283643：光标 = 鼠标所在格（`var_803 = limit(mousex-var_807,0,var_216)/48`），
+  //     所以只要移动鼠标，预览框就跟着走，不需要点击；
+  //   283630-283641：右键 = 取光标下的地砖；
+  //   233375-233389：左键（按住不放也一样）= 把光标格铺成当前地砖。
+  //     原版是每帧铺一格，快速拖动会漏格，这里把两次鼠标位置之间的格子补齐。
+  const designActive = () => !!(Elona.Home && Elona.Home.design && Elona.Home.design.active);
+  const designCellAt = (ev) => {
+    const canvas = document.getElementById('screen');
+    const rect = canvas.getBoundingClientRect();
+    // 283642-283643：`limit(mousex - var_807, 0, var_216)` —— 鼠标超出地图区域时
+    //   钳在边界上，而不是落到消息窗下面的格子。
+    const sx = Math.max(0, Math.min((ev.clientX - rect.left) * (800 / rect.width), 799));
+    const sy = Math.max(0, Math.min((ev.clientY - rect.top) * (600 / rect.height), 511));
+    return renderer.screenToCell(game, sx, sy);
+  };
+  let designDrag = null;          // 上一次铺过的格子（拖动时用来补线）
+
+  document.getElementById('screen').addEventListener('mousemove', (ev) => {
+    if (!designActive()) return;
+    const D = Elona.Home.design;
+    const c = designCellAt(ev);
+    if (!game.map || !game.map.inBounds(c.x, c.y)) return;
+    if (designDrag) {
+      D.paintPath(game, designDrag.x, designDrag.y, c.x, c.y);
+      designDrag = { x: c.x, y: c.y };
+      D.moveTo(c.x, c.y);
+      renderer.lastMove = performance.now();
+      return;
+    }
+    if (D.moveTo(c.x, c.y)) renderer.lastMove = performance.now();
+  });
+
+  document.getElementById('screen').addEventListener('mousedown', (ev) => {
+    if (!designActive()) return;
+    const D = Elona.Home.design;
+    const c = designCellAt(ev);
+    if (!game.map || !game.map.inBounds(c.x, c.y)) return;
+    if (ev.button !== 0) return;          // 右键交给 contextmenu 处理
+    ev.preventDefault();
+    D.moveTo(c.x, c.y);
+    D.paint(game);
+    designDrag = { x: D.x | 0, y: D.y | 0 };
+    renderer.lastMove = performance.now();
+  });
+
+  window.addEventListener('mouseup', () => { designDrag = null; });
+  document.getElementById('screen').addEventListener('mouseleave', () => { designDrag = null; });
+
   // 画布点击：物品窗口行选择 / 投掷目标格
   document.getElementById('screen').addEventListener('click', (ev) => {
     // 飞行动画未播完时忽略点击（与键盘入口同一把锁）
     if (game.isTurnLocked && game.isTurnLocked()) return;
+    // 0-FS：装修模式的点击已在 mousedown 里处理（要支持按住拖动）
+    if (designActive()) return;
     const canvas = ev.currentTarget;
     const rect = canvas.getBoundingClientRect();
     const sx = (ev.clientX - rect.left) * (800 / rect.width);
     const sy = (ev.clientY - rect.top) * (600 / rect.height);
-
-    // 0-FS：装修模式 —— 左键铺砖
-    //   0-FT：镜头在装修时跟随光标（光标居中），所以格子换算必须走
-    //   renderer.screenToCell()，不能再假设「玩家在正中」。
-    if (Elona.Home && Elona.Home.design && Elona.Home.design.active) {
-      const D = Elona.Home.design;
-      const c = renderer.screenToCell(game, sx, sy);
-      if (game.map && game.map.inBounds(c.x, c.y)) {
-        D.x = c.x; D.y = c.y;
-        const r = D.paint(game);
-        if (r.ok) renderer.lastMove = performance.now();
-      }
-      return;
-    }
 
     if (UI.invOpen) {
       // 道具的知识窗：点窗口外/内都关闭（cursor_check 的「左键=确定」）
@@ -1583,16 +1616,12 @@
 
   // 0-FS：装修模式下的右键 = 取光标处的地砖（*label_2670「右クリックでタイルの取得」）
   document.getElementById('screen').addEventListener('contextmenu', (ev) => {
-    if (!(Elona.Home && Elona.Home.design && Elona.Home.design.active)) return;
+    if (!designActive()) return;
     ev.preventDefault();
-    const canvas = ev.currentTarget;
-    const rect = canvas.getBoundingClientRect();
-    const sx = (ev.clientX - rect.left) * (800 / rect.width);
-    const sy = (ev.clientY - rect.top) * (600 / rect.height);
     const D = Elona.Home.design;
-    const c = renderer.screenToCell(game, sx, sy);
+    const c = designCellAt(ev);
     if (game.map && game.map.inBounds(c.x, c.y)) {
-      D.x = c.x; D.y = c.y;
+      D.moveTo(c.x, c.y);
       D.pick(game);
       UI.pushMessage(`取到了地砖 ${D.tile}。`);
     }

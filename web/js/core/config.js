@@ -143,6 +143,8 @@
       while (p < rest.length) {
         const q1 = rest.indexOf('"', p);
         if (q1 === -1) break;
+        // *label_4331：原版就是「找到一对引号、取中间内容」，没有转义。
+        //   所以 `key_cancel.	"\"` 的值是单个 `\`（反斜杠键），不是引号键。
         const q2 = rest.indexOf('"', q1 + 1);
         if (q2 === -1) break;
         vals.push(rest.slice(q1 + 1, q2));

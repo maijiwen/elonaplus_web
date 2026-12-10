@@ -500,7 +500,7 @@
       if (sub === 'design') {
         if (!H.inHome(g)) return ['只能在自宅里装修。'];
         H.design.start(g);
-        return ['装修模式已开始：方向键移动 / 回车铺砖 / T 地砖一览 / 右键取砖 / Esc 结束。'];
+        return ['装修模式已开始：单击左键铺砖（可按住拖动）/ 右键取砖 / 方向键移动屏幕 / 回车看地砖一览 / Esc 退出。'];
       }
       if (sub === 'value') {
         const v = H.recalcValue(g);

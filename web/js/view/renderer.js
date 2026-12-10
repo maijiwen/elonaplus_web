@@ -448,7 +448,8 @@
     /**
      * 0-FT：当前视野左上角的世界格坐标。
      *   平时 = 玩家 − (8,5)（原版 `var_537/538` 的固定半屏偏移）；
-     *   装修模式下改为光标 − (8,5)，于是光标恒在视口正中、移动光标即可看视野外。
+     *   装修模式下改为**镜头锚点** − (8,5)：锚点由方向键推动（`var_58(1/2,0)`），
+     *   光标跟着鼠标走（`var_803/802 + var_796/797`），两者互不牵动。
      *   0-Z24 / 210858-210861：宠物竞技场（map 40）镜头改为跟随**出战的宠物**
      *   `var_58(1/2, var_1334)`，并按 210880-210890 把镜头钳在地图内。
      */
@@ -465,8 +466,13 @@
           return { x, y, ox: OX, oy: OY };
         }
       }
-      const cx = (D && D.active) ? (D.x | 0) : (game.player.x | 0);
-      const cy = (D && D.active) ? (D.y | 0) : (game.player.y | 0);
+      // 0-FS：装修模式下镜头锚点是 `D.camX/camY`（= 源码里被方向键推动的
+      //   `var_58(1/2,0)`），光标 `D.x/D.y` 只跟着鼠标走，不再牵动镜头。
+      const dActive = !!(D && D.active);
+      const dCamX = dActive ? ((D.camX !== undefined ? D.camX : D.x) | 0) : 0;
+      const dCamY = dActive ? ((D.camY !== undefined ? D.camY : D.y) | 0) : 0;
+      const cx = dActive ? dCamX : (game.player.x | 0);
+      const cy = dActive ? dCamY : (game.player.y | 0);
       // 0-Z9a：`*` 索敌/瞄准光标移出视口时让镜头跟随（同世界地图查看模式），
       //   这样才能用光标查看视野外的情报。光标仍在视口内时保持玩家居中，
       //   避免一开光标（自动锁到 7 格内的敌人）画面就跳。
