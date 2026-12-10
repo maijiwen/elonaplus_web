@@ -6,14 +6,16 @@
  *   300264       窗口标题 lang("アイテムの知識", "Known Information") + var_345 + var_343
  *   300266-300286 display_window (var_216-600)/2, winposy(408), 600, 408
  *                 display_topic itemname(var_579) → 15 行 × 18px，每行 `var_484` 图标 + `var_485` 文本
- *   299523-299960 *label_2833 的情报组装：
- *     · var_99(8) >= 3（完全鉴定）→ 风味文本（var_488(3) / 自定义 planN.txt 的 %txtFlavor）
+ *   299523-300237 *label_2833 的情报组装（顺序很重要）：
+ *     · 顶部简述：var_99(8) >= 3 → trimdesc(var_488(3), 1) 的第一行
+ *                 （有 plan 编号时改用 planN.txt 的 %txtFlavor 第一行）
  *     · var_99(8) >= 2 → 材质、抗酸/抗火/抗冷、贵重、祝福、赃物、活着[Lv/Exp]、
  *                        展示厅、手工、武器 (XdY 贯通 N%)、轻/重、命中·伤害修正、DV/PV
  *     · var_99(8) <  2 → 「このアイテムに関する知識を得るには、鑑定する必要がある。」
- *     · var_99(8) >= 3 → 15 条附魔 + ibit(15)「相手は死ぬ」+ 4 行鉴定报告
+ *     · 完全鉴定 → 15 条附魔 + ibit(15)「相手は死ぬ」；随后在**窗口最下方**追加
+ *       背景说明：无 plan → var_488(0..2) 三段（ch0/ch1/ch2），有 plan → %txtDescript0..3。
  *     · 一条都没有 → 「特に情報はない」
- *   300205-300250 长行按 66 全角字符折行；最后一行 var_484 = -2 → 右对齐（风味出处）
+ *   300107-300230 长行按 66 全角字符折行；段内末行 var_484 = -2 → 右对齐（出处）
  *   300296-300320 行图标 `gcopy 3, 72 + type*24, 336, 24, 24`；颜色表：
  *                 type 1 (0,100,0) 2 (0,0,100) 3 (80,100,0) 4 (80,50,0)
  *                 8 (0,100,100) 9 (180,0,0) 其余 (0,0,0)
@@ -147,7 +149,8 @@
         return { icon: 4, text: `发动「${nameOf(sub)}」 [${stars(idiv(pw, 50))}]` };
       }
       if (type === 9) {
-        const nm = Elona.ItemDB ? Elona.ItemDB.name(sub, 'jp') : String(sub);
+        // 不传 lang，跟随当前界面语言（此前硬编码 'jp' 会在中文界面显示日文道具名）
+        const nm = Elona.ItemDB ? Elona.ItemDB.name(sub) : String(sub);
         return { icon: 4, text: `可以装填「${nm}」 [最大${idiv(pw, 1000)}发]` };
       }
       return { icon: 4, text: `神秘的效果（${id}）` };
@@ -231,38 +234,87 @@
     return { icon: 4, text: `蕴含着未知的力量 [${stars(idiv(pw, 50))}]` };
   }
 
-  /** 风味文本 → 行（末行 `#～…～` 右对齐，300232-300250） */
+  const curLang = () => (Elona.Lang && Elona.Lang.current) ? Elona.Lang.current() : 'ch';
+
+  /**
+   * trimdesc(..., 1)（299481-299511）：去掉 tab、只留第一行、截掉 `#` 之后的出处，
+   * 日文版还会去掉行尾的句号。汉化表把出处写在「～鉴定报告书：…～」里，同样截掉。
+   * 用于窗口**顶部**那一行简述（源码 299758 取 var_488(3)）。
+   */
+  function firstDescLine(raw) {
+    if (!raw) return '';
+    let s = String(raw).replace(/\\n/g, '\n').replace(/\t/g, '');
+    s = (s.split('\n')[0] || '').trim();
+    const h = s.indexOf('#');
+    if (h >= 0) s = s.slice(0, h);
+    s = s.replace(/(?:[～~]\s*)?(?:签|鉴)定报告.*$/, '').trim();
+    s = s.replace(/[。．]\s*$/, '').trim();
+    return s;
+  }
+
+  /**
+   * 顶部简述（299544-299765）：完全鉴定时显示一行。
+   *   有 plan 编号 → `%txtFlavor` 的第一行（299747-299754）；
+   *   否则        → `var_488(3)` 的第一行（299758）。
+   * 注意：长篇风味文本**不属于这里**，它在窗口底部（见 detailLines）。
+   */
   function flavorLines(it) {
+    if (!it) return [];
     // 0-Z29 / 299740-299762：有 plan 编号时 flavor 取 `user/item/planN.txt` 的
     //   `%txtFlavor`（同名取段内最后一行，再按 trimdesc 只留第一行）。
-    if (it && Elona.ItemPlan) {
-      const custom = Elona.ItemPlan.flavorOf(it, (Elona.Lang && Elona.Lang.current) ? Elona.Lang.current() : 'ch');
+    if (Elona.ItemPlan) {
+      const custom = Elona.ItemPlan.flavorOf(it, curLang());
       if (custom) {
-        const out = [];
-        for (const raw of String(custom).replace(/\\n/g, '\n').split('\n')) {
-          const s = raw.replace(/\t/g, '').replace(/#/g, '').trim();
-          if (s) out.push({ icon: 7, text: s, align: 'left' });
-        }
-        if (out.length) return out;
+        const s = firstDescLine(custom);
+        if (s) return [{ icon: 7, text: s, align: 'left' }];
       }
     }
     const e = Elona.ItemDB ? Elona.ItemDB.eq(it.id) : null;
     const d = (e && e.desc) || {};
-    let txt = d.ch0 || d.jp0 || d.en0 || '';
-    if (!txt) return [];
-    txt = String(txt).replace(/\\n/g, '\n');
-    // 汉化 desc 用 <i>…</i> 包住「出处」，原版是换行 + 以 # 开头的右对齐行
-    const m = /<i>([\s\S]*?)<\/i>/.exec(txt);
-    if (m) txt = txt.replace(m[0], '\n#' + m[1]);
-    txt = txt.replace(/<\/?i>/g, '');
+    const L = curLang();
+    const raw = (L === 'jp') ? (d.jp3 || d.ch3 || d.en3 || '')
+      : (L === 'en' ? (d.en3 || d.jp3 || d.ch3 || '') : (d.ch3 || d.jp3 || d.en3 || ''));
+    const s = firstDescLine(raw);
+    return s ? [{ icon: 7, text: s, align: 'left' }] : [];
+  }
+
+  /**
+   * 底部背景说明 / 追加解说（300100-300232）。
+   *   有 plan 编号 → `%txtDescript0..3`；否则 → `var_488(0..2)` 三段。
+   * 每段前面留一空行；段内保留换行，`#出处` 与短末行右对齐（源码 icon=-2）。
+   * 汉化表用 `<i>出处</i>` 表示原版的换行 + `#出处`。
+   */
+  function detailLines(it) {
+    if (!it) return [];
+    let segs = null;
+    if (Elona.ItemPlan) segs = Elona.ItemPlan.descriptOf(it, curLang());
+    if (!segs || !segs.some((s) => s)) {
+      const e = Elona.ItemDB ? Elona.ItemDB.eq(it.id) : null;
+      const d = (e && e.desc) || {};
+      const L = curLang();
+      const pick = (n) => L === 'jp' ? (d['jp' + n] || d['ch' + n] || d['en' + n] || '')
+        : L === 'en' ? (d['en' + n] || d['jp' + n] || d['ch' + n] || '')
+          : (d['ch' + n] || d['jp' + n] || d['en' + n] || '');
+      segs = [pick(0), pick(1), pick(2)];
+    }
     const out = [];
-    const segs = txt.split('\n');
-    for (let i = 0; i < segs.length; i++) {
-      let s = segs[i].replace(/\t/g, '');
-      if (!s) continue;
-      const hash = s.charAt(0) === '#';
-      if (hash) s = s.slice(1);
-      out.push({ icon: 7, text: s, align: hash ? 'right' : 'left' });
+    for (const seg of segs) {
+      if (!seg) continue;
+      // 300173 / 300101：每段开头插空行
+      out.push({ icon: 0, text: '', align: 'left' });
+      let txt = String(seg).replace(/\\n/g, '\n');
+      txt = txt.replace(/<i>([\s\S]*?)<\/i>/g, '\n#$1').replace(/<\/?i>/g, '');
+      const rows = txt.split('\n');
+      for (let i = 0; i < rows.length; i++) {
+        let s = rows[i].replace(/\t/g, '');
+        if (!s) continue;
+        const hash = s.charAt(0) === '#';
+        if (hash) s = s.slice(1);
+        // 源码：短行（<=66 全角字）的**末行**右对齐；长行按 66 字折行后不右对齐。
+        // 网页版折行交给 renderer，这里只对 #出处 行与段内短末行标记 right。
+        const right = hash || (i === rows.length - 1 && s.length <= 66);
+        out.push({ icon: 0, text: s, align: right ? 'right' : 'left' });
+      }
     }
     return out;
   }
@@ -278,7 +330,8 @@
     if (!it) return out;
     const D = Elona.ItemDB;
     const ident = it.f[8] | 0;
-    out.name = D ? D.instanceName(it, 'jp') : '';
+    // 不传 lang → 跟随当前界面语言（中文界面显示中文道具名，源码 300266 itemname）
+    out.name = D ? D.instanceName(it) : '';
     if ((it.f[0] | 0) > 1) out.name = `${it.f[0] | 0} ${out.name}`;
 
     // ---- 1) 完全鉴定：风味文本（var_99(8) >= 3）----
@@ -359,39 +412,15 @@
         out.lines.push({ icon: t.icon, text: `它${t.text}` });
       }
       if (ibit(it, 15)) out.lines.push({ icon: 4, text: '对手会死' });
-      // 4 行「鉴定报告」（var_488(0..3) → desc.ch3）
-      // 0-Z29 / 300090-300160：有 plan 编号（f28 1..33，id 不是 342/729）时改用
-      //   `user/item/planN.txt` 的 `%txtDescript0..3`，空行跳过。
-      let rep = '';
-      if (Elona.ItemPlan) {
-        const custom = Elona.ItemPlan.descriptOf(it, (Elona.Lang && Elona.Lang.current) ? Elona.Lang.current() : 'ch');
-        if (custom) {
-          for (const seg of custom) {
-            if (!seg) continue;
-            for (const raw of String(seg).replace(/\\n/g, '\n').split('\n')) {
-              const s = raw.replace(/\t/g, '').replace(/^#/, '');
-              if (s) out.lines.push({ icon: 7, text: s, align: /^#/.test(raw) ? 'right' : 'left' });
-            }
-          }
-          rep = null;
-        }
-      }
-      if (rep !== null) {
-        const e = D ? D.eq(it.id) : null;
-        const d = (e && e.desc) || {};
-        rep = d.ch3 || d.jp3 || d.en3 || '';
-      }
-      if (rep) {
-        for (const seg of String(rep).replace(/\\n/g, '\n').split('\n')) {
-          const s = seg.replace(/\t/g, '').replace(/^#/, '');
-          if (s) out.lines.push({ icon: 7, text: s, align: /^#/.test(seg) ? 'right' : 'left' });
-        }
-      }
+      // 300100-300232：背景说明 / 追加解说放在**窗口最下方**。
+      //   有 plan 编号 → `%txtDescript0..3`；否则 → var_488(0..2)（ch0/ch1/ch2）。
+      //   此前误把 ch0 放到开头、ch3（顶部简述）放到结尾，顺序与截图/源码相反。
+      out.lines.push(...detailLines(it));
     }
 
     if (!out.lines.length) out.lines.push({ icon: 0, text: '没有特别的情报' });
     return out;
   }
 
-  Elona.ItemInfo = { build, enchantText, flavorLines, stars, ELEM, elemName, nameOf, materialName };
+  Elona.ItemInfo = { build, enchantText, flavorLines, detailLines, firstDescLine, stars, ELEM, elemName, nameOf, materialName };
 })(window);
