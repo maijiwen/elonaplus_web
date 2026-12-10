@@ -190,7 +190,10 @@
       r1366 = att.get(72)
         + (weapon ? weapon.f[13] + weapon.f[20] + (weapon.f[17] === 1 ? 1 : 0) : 0);
       if (weapon2) r1366 += weapon2.f[13] + weapon2.f[20];
-      pierce = limit(idiv(sx(att, skillId), 7) + 15, 15, 50);
+      // 212258：`calcweaponfix var_99(3, var_1368)` —— 武器贯通率来自
+      //   calcweaponfix 的 var_1016（weaponrange.json 的 fix），不是技能派生值。
+      //   格斗（skillId 106）才用上面的技能公式。
+      pierce = rangeOf(weapon).fix | 0;
     }
     let r1370 = r1365 + r1366;
     // 212454-212456：特殊弹 type 2（穿甲弹）→ var_1016 = 100
@@ -220,7 +223,8 @@
       const isRanged = (g.var1323 === 1 && skillId !== 103)
         || (g.var1323 !== 1 && skillId === 111);
       if (isRanged) {
-        const idx = limit(D - 1, 0, 8);
+        // 源码 212271：var_1371 = limit(dist-1, 0, 9)，共 10 档
+        const idx = limit(D - 1, 0, 9);
         if (weapon && findbuff(att, 59) !== -1 && g.var1369 !== -1) {
           r1370 *= 2;
         } else {
@@ -617,7 +621,7 @@
     // 212973-213008：弓/投掷距离修正（var_1017 表值 /2 + 50 或 +150）
     //   var_1372==100 的分支在源码中无写入点（恒 0），故不实现。
     if (g.var1323 && skillId !== 103 && mode === 0) {
-      const idx = limit(D - 1, 0, 8);
+      const idx = limit(D - 1, 0, 9);
       const tbl = rangeOf(weapon).dist || [];
       const v1017 = tbl[idx] === undefined ? 100 : (tbl[idx] | 0);
       const v194 = (g.getV65 ? (g.getV65(194) | 0) : 0);
@@ -715,6 +719,12 @@
 
     // 213273-213274：特殊弹 type 5（散弹）→ 每发伤害 1/5
     if (atkType === 5) r1389 = idiv(r1389, 5);
+
+    // 213185-213187：武器类攻击（非格斗）按使用该武器技能的熟练度提升贯通。
+    //   var_1016 <= 80 时：var_1016 += (130 - var_1016*3/2) * limit(skill/30,1,10) / 30
+    if (skillId !== 106 && (pierce | 0) <= 80) {
+      pierce += idiv((130 - idiv(pierce * 3, 2)) * limit(idiv(sx(att, skillId), 30), 1, 10), 30);
+    }
 
     if (mode === 1) return { dmg: r1389, armor: r1391, critical: !!critical };
 

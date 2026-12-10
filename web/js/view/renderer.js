@@ -2685,7 +2685,7 @@
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = '#000';
-      ctx.fillText('回车、Shift/Esc [关闭]  +/-[翻页]', INFO_X + 30, INFO_Y + INFO_H - 42);
+      ctx.fillText('回车、Shift/Esc [关闭]  ←/→[翻页]', INFO_X + 30, INFO_Y + INFO_H - 42);
       ctx.textAlign = 'right';
       ctx.fillText(`Page.${page + 1}/${pages}`, INFO_X + INFO_W - 40, INFO_Y + INFO_H - 42);
       ctx.textAlign = 'left';

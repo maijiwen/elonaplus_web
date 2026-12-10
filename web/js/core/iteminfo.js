@@ -91,6 +91,23 @@
   const ibit = (it, bit) => (Elona.ItemDB && Elona.ItemDB.ibit ? Elona.ItemDB.ibit(bit, it) : 0);
 
   /**
+   * 武器贯通率 —— calcweaponfix 的 var_1016（191405-192336），导出在
+   * `weaponrange.json` 的 `fix` 字段；未列出的武器沿用 var_1016 = 0 的初值。
+   * 战斗计算（battle.js 212258）和道具知识窗（299831）共用同一张表。
+   */
+  function weaponPierce(it) {
+    if (!it) return 0;
+    let t = null;
+    if (Elona.Data && Elona.Data.tableSync) {
+      try { t = Elona.Data.tableSync('weaponrange'); } catch (e) { t = null; }
+    }
+    if (!t) return 0;
+    const row = t.weapons && t.weapons[String(it.id | 0)];
+    if (row && row.fix !== undefined) return row.fix | 0;
+    return ((t.default && t.default.fix) | 0);
+  }
+
+  /**
    * 单条附魔 → { icon, text }（`*label_0336` 26365-28000 的移植）
    *   id 编码：`类型*10000 + 序号`；类型 0 = 特殊附魔（只有序号）
    *   icon：1 技能 / 2 属性 / 3 耐性 / 4 特殊·发动 / 8 守护 / 9 负面
@@ -379,8 +396,8 @@
 
       const dx = it.f[10] | 0, dy = it.f[11] | 0;
       if (dx) {
-        // 贯通率：var_1016（calcweaponfix 之后的复合值）。本项目没有该全局量时按 0 显示。
-        const pierce = (it.pierce | 0);
+        // 贯通率 = calcweaponfix 的 var_1016，按武器 id 查表（weaponrange.json 的 fix）
+        const pierce = weaponPierce(it);
         out.lines.push({ icon: 5, text: `它可以作为武器使用（${dx}d${dy} 贯通 ${pierce}%）` });
         const cat = it.field657 | 0;
         if (cat === 10000) {
@@ -422,5 +439,5 @@
     return out;
   }
 
-  Elona.ItemInfo = { build, enchantText, flavorLines, detailLines, firstDescLine, stars, ELEM, elemName, nameOf, materialName };
+  Elona.ItemInfo = { build, enchantText, flavorLines, detailLines, firstDescLine, weaponPierce, stars, ELEM, elemName, nameOf, materialName };
 })(window);

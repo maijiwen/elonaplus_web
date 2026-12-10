@@ -1219,10 +1219,11 @@
           UI.el('shop').classList.remove('hidden');   // 回到商品列表
           return;
         }
-        if (e.key === '+' || e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === '2') {
+        // 源码 300313-300325：情报窗翻页用左右键（key_pageup / key_pagedown）
+        if (e.key === 'ArrowRight' || e.key === '+' || e.key === 'PageDown' || e.key === '2') {
           UI.turnInvInfoPage(1); return;
         }
-        if (e.key === '-' || e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === '8') {
+        if (e.key === 'ArrowLeft' || e.key === '-' || e.key === 'PageUp' || e.key === '8') {
           UI.turnInvInfoPage(-1); return;
         }
         return;
@@ -1263,10 +1264,11 @@
           || e.key === 'Enter' || e.key === ' ' || e.key === '5') {
           e.preventDefault(); UI.closeInvInfo(); return;
         }
-        if (e.key === '+' || e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === '2') {
+        // 源码 300313-300325：情报窗翻页用左右键（key_pageup / key_pagedown）
+        if (e.key === 'ArrowRight' || e.key === '+' || e.key === 'PageDown' || e.key === '2') {
           e.preventDefault(); UI.turnInvInfoPage(1); return;
         }
-        if (e.key === '-' || e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === '8') {
+        if (e.key === 'ArrowLeft' || e.key === '-' || e.key === 'PageUp' || e.key === '8') {
           e.preventDefault(); UI.turnInvInfoPage(-1); return;
         }
         e.preventDefault();
