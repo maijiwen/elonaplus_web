@@ -2054,7 +2054,7 @@
       }
       const items = R.menu();
       let html = `<div class="pui-note">${esc(npc.name || '')}</div>`;
-      html += '<table class="pui-table"><tr><th>No.</th><th>选项</th></tr>';
+      html += '<table class="pui-table">';
       items.forEach((it, i) => {
         html += `<tr class="pui-row" data-i="${it.mode}"><td>${'abc'[i]}</td><td>${esc(it.label)}</td></tr>`;
       });

@@ -2710,41 +2710,207 @@
   //   之后按 id 分派。若在这里注册 99 会抢先拦截、让 `action:'bank'` 消失，
   //   所以与 16/17 一样归为「已由其它模块接管」。
 
-  /** 101 撒饵（356089-356278）：方向 → 水面 → 引鱼 */
+  /** 101 撒饵 / 养鱼（356089-356278）：方向 → 水面 → 喂鱼与产物回馈 */
   function eff101(g, st) {
-    const p = g.player, it = st.it;
-    const d = { x: (p.x | 0) + st.dir.dx, y: (p.y | 0) + st.dir.dy };
-    if (!gaIsWater(g, d.x, d.y)) { g.log('要撒在水里。'); return { end: 'turnWeight', baited: false }; }
-    consume(g, it);
-    g.log(`${gaItemName(it)}正悠闲地吃着饵…`);
-    const fish = gaSpawn(g, 618, d.x, d.y);
-    if (fish) {
-      fish.f[20] = ((fish.f[20] | 0) + 1) | 0;
-      g.log('有鱼上钩了！');
-    }
-    return { end: 'turnWeight', baited: true, x: d.x, y: d.y };
+    const p = g.player;
+    const dx = st.dir ? (st.dir.dx | 0) : 0;
+    const dy = st.dir ? (st.dir.dy | 0) : 0;
+    const tx = (p.x | 0) + dx, ty = (p.y | 0) + dy;
+    return doEff101(g, st, tx, ty);
   }
+
   function gaIsWater(g, x, y) {
+    if (!g || !g.map) return false;
     try {
-      if (g.map && typeof g.map.attr === 'function') return (g.map.attr(x, y) | 0) === 3;
-      if (g.map && typeof g.map.cell === 'function') {
-        const c = g.map.cell(x, y);
-        return !!c && (c[0] | 0) === 3;
+      const cell = typeof g.map.cell === 'function' ? g.map.cell(x | 0, y | 0) : null;
+      if (cell) {
+        if (typeof g.map.attr === 'function') return (g.map.attr(cell[0], 0) | 0) === 3;
+        return (cell[0] | 0) === 3;
       }
     } catch (e) { /* 无地形信息 */ }
     return false;
   }
+
   function eff101res(g, st, v) {
-    const d = gaDir(g, v), p = g.player, it = st.it;
-    if (!gaIsWater(g, d.x, d.y)) { g.log('要撒在水里。'); return { end: 'turnWeight', baited: false }; }
-    consume(g, it);
-    g.log(`${gaItemName(it)}正悠闲地吃着饵…`);
-    const fish = gaSpawn(g, 618, d.x, d.y);
-    if (fish) {
-      fish.f[20] = ((fish.f[20] | 0) + 1) | 0;
-      g.log('有鱼上钩了！');
+    const d = gaDir(g, v);
+    return doEff101(g, st, d.x, d.y);
+  }
+
+  /**
+   * 356089-356277：撒鱼饲料（1116）核心实现。
+   * 水面查找活鱼（f[25]/1000 == 6 且未烹饪 f[26]==0 且未腐烂 f[27]>0）。
+   * 鱼堆叠时拆分出 1 条（item_separatefish），加值 f[20] 提升（上限 15）。
+   * 按鱼的种类/表下标触发 8 档产物回馈或生成中立克苏鲁幼崽。
+   */
+  function doEff101(g, st, tx, ty) {
+    const p = g.player, it = st.it;
+    if (!gaIsWater(g, tx, ty)) {
+      g.log('必须撒在水里。');   // 356105「水に撒くべし。」
+      return { end: 'turnWeight', baited: false };
     }
-    return { end: 'turnWeight', baited: true, x: d.x, y: d.y };
+    consume(g, it);
+    if (Elona.Audio && Elona.Audio.playIndex) {
+      try { Elona.Audio.playIndex(55); } catch (_) {}
+    }
+
+    // 356112：mapfoodtypefind(tx, ty, 6) —— 在该水面格查找未腐烂的生鱼食材
+    let fish = null;
+    const ground = (g && g.groundItems) || [];
+    for (let i = 0; i < ground.length; i++) {
+      const item = ground[i];
+      if (!item || (item.f[0] | 0) <= 0) continue;
+      if ((item.f[5] | 0) === (tx | 0) && (item.f[6] | 0) === (ty | 0)) {
+        const cat = idiv(item.f[25] | 0, 1000);
+        if (cat === 6 && (item.f[26] | 0) === 0 && (item.f[27] | 0) > 0) {
+          fish = item;
+          break;
+        }
+      }
+    }
+
+    if (!fish) {
+      // 356110 之后若没鱼，只消耗饲料并播放音效
+      return { end: 'turnWeight', baited: true, fish: null };
+    }
+
+    // 356114：item_separatefish —— 若数量 > 1，拆分出 1 条留在原格作为受食者
+    if ((fish.f[0] | 0) > 1) {
+      if (Elona.ItemDB && Elona.ItemDB.separate) {
+        // separate 会产生新物品并挂进 groundItems
+        const copy = Elona.Item.fromJSON ? Elona.Item.fromJSON(fish.toJSON()) : Object.assign({}, fish);
+        copy.f[0] = (fish.f[0] | 0) - 1;
+        fish.f[0] = 1;
+        ground.push(copy);
+        if (g.refreshGroundCell) g.refreshGroundCell(copy.f[5] | 0, copy.f[6] | 0);
+      }
+    }
+
+    const fishName = (Elona.ItemDB && Elona.ItemDB.name)
+      ? Elona.ItemDB.name(fish, 'ch') : '鱼';
+
+    // 356116-356137：吃饵台词（三种其一）
+    const R = (n) => ((g && g.rng) ? g.rng.rnd(Math.max(1, n | 0)) : 0);
+    const msgRoll = R(3);
+    if (msgRoll === 0) g.log(`${fishName}正悠闲地吃着饵…`);
+    else if (msgRoll === 1) g.log(`${fishName}沉浸在吃饵中。`);
+    else g.log(`${fishName}一口吞下了饵！`);
+
+    // 356138-356140：f[20] 加值提升，上限 15
+    const prevBonus = fish.f[20] | 0;
+    if (prevBonus < 15) {
+      fish.f[20] = prevBonus + 1;
+    }
+
+    if (Elona.Audio && Elona.Audio.playIndex) {
+      try { Elona.Audio.playIndex(46); } catch (_) {}
+    }
+
+    // 356153-356272：产物回馈结算
+    let rewardId = 0;
+    const f23 = fish.f[23] | 0;
+
+    if ((fish.id | 0) === 618) {
+      if ((f23 >= 0 && f23 <= 6) || (f23 >= 41 && f23 <= 52)) {
+        if (R(5) === 0) {
+          rewardId = 1179;   // 水草
+          if (g.txtef) g.txtef(5);
+          g.log(`${fishName}的身上缠着什么东西…`);
+        }
+      } else if ((f23 >= 7 && f23 <= 12) || (f23 >= 53 && f23 <= 64)) {
+        if (R(30) === 0) {
+          rewardId = 1041;   // 青铜硬币
+          if (g.txtef) g.txtef(5);
+          g.log(`${fishName}从水底衔来了什么东西。`);
+        }
+      } else if ((f23 >= 13 && f23 <= 18) || (f23 >= 65 && f23 <= 76)) {
+        if (R(12) === 0) {
+          rewardId = 1178;   // 宝石珊瑚
+          if (g.txtef) g.txtef(5);
+          g.log(`${fishName}吐出了什么东西！`);
+        }
+      } else if ((f23 >= 19 && f23 <= 24) || (f23 >= 77 && f23 <= 88)) {
+        if (R(10) === 0) {
+          rewardId = 1130;   // 魔神的碎片
+          if (g.txtef) g.txtef(5);
+          g.log(`${fishName}吐出了什么东西！`);
+        }
+      } else if ((f23 >= 25 && f23 <= 30) || (f23 >= 89 && f23 <= 100)) {
+        if (R(8) === 0) {
+          rewardId = 1177;   // 花园鳗
+          if (g.txtef) g.txtef(5);
+          g.log(`从${fishName}张开的嘴里钻出了什么东西！`);
+        }
+      } else if ((f23 >= 31 && f23 <= 36) || (f23 >= 101 && f23 <= 112)) {
+        if (R(30) === 0) {
+          rewardId = 1008;   // 克苏鲁幼崽
+          if (g.txtef) g.txtef(5);
+          g.log(`从${fishName}张开的嘴里钻出了什么东西！`);
+        }
+      } else if (f23 >= 37 && f23 <= 40) {
+        if (R(20) === 0) {
+          rewardId = 1176;   // 赤龙石
+          if (g.txtef) g.txtef(5);
+          g.log(`${fishName}吐出了什么东西！`);
+        }
+      }
+    } else {
+      // 356241-356252：非 618 的其它鱼（如花园鳗等生鱼），1/30 概率掉落质料
+      if (R(30) === 0) {
+        rewardId = 1086 + R(3) * 2;   // 1086 柔软质料 / 1088 坚固质料 / 1090 锐利质料
+        if (g.txtef) g.txtef(5);
+        g.log(`${fishName}吐出了什么东西！`);
+      }
+    }
+
+    if (rewardId > 0) {
+      if (Elona.Audio && Elona.Audio.playIndex) {
+        try { Elona.Audio.playIndex(88); } catch (_) {}
+      }
+      if (rewardId === 1008) {
+        // 356266-356271：中立克苏鲁幼崽生成（characreate -1, 1008, px, py; relationship = 17+300）
+        let mob = null;
+        if (Elona.Monster && Elona.Monster.create) {
+          try {
+            mob = Elona.Monster.create(g, 1008, Math.max(1, G(p, 38)), p.x | 0, p.y | 0, {});
+          } catch (_) { mob = null; }
+        } else if (Elona.CharaFactory && Elona.CharaFactory.create) {
+          try {
+            mob = Elona.CharaFactory.create(g, 1008, Math.max(1, G(p, 38)), p.x | 0, p.y | 0);
+          } catch (_) { mob = null; }
+        }
+        if (mob) {
+          mob.set(79, 17 + 100 * 3);   // 317 = 中立角色动作/动画标记
+          if (mob.setRelation) mob.setRelation(0); // 中立
+          g.log('克苏鲁幼崽出现了！');
+        }
+      } else {
+        // 356253-356265：普通道具生成到玩家脚下
+        const spawned = spawnAt(g, rewardId, p.x | 0, p.y | 0);
+        if (spawned) {
+          spawned.f[17] = 0;   // 356256：未被诅咒/祝福
+          if (rewardId === 1177) {
+            // 356259-356264：花园鳗价值/重量按钓鱼表公式重算
+            const mult = idiv(R(10) * R(10) + 80, 10);
+            const F = Elona.Fishing;
+            const entries = (F && F.entries) ? F.entries() : null;
+            const curFishIdx = (fish.f[23] | 0) || 1;
+            const fe = (entries && entries[curFishIdx]) || (entries && entries[1]);
+            if (fe) {
+              spawned.f[1] = idiv(fe.v10 | 0, 10) * mult;
+              spawned.f[7] = idiv(fe.w10 | 0, 10) * mult;
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      end: 'turnWeight',
+      baited: true,
+      fish,
+      bonus: fish.f[20] | 0,
+      rewardId: rewardId || 0,
+    };
   }
 
   /** 106 栽培管理（364336-364491）：接 Farm.tend 的 5 种照料 */

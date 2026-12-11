@@ -246,7 +246,8 @@
 
     /**
      * 使用钓竿 —— 由 Game.useItem 调用（物品类别 59000）。
-     * 返回 { ok:true, action:'fish-hours', rodIdx, spPaid }，由 UI 询问「钓几小时」后调 start()。
+     * 320002-320015：若持有或脚下有机械假饵（890），跳过输入小时直接开钓。
+     * 否则返回 { ok:true, action:'fish-hours', rodIdx, spPaid }，由 UI 询问「钓几小时」后调 start()。
      */
     useRod(g, idx) {
       if (Elona.Actions && Elona.Actions.busy(g)) return { ok: false, reason: 'busy' };
@@ -260,6 +261,11 @@
       // 319986-319998：体力先扣，再问小时数
       const pay = this.payStamina(g);
       if (!pay.ok) return { ok: false, reason: pay.reason };
+
+      // 320002：item_find 890, 3 —— 有机械假饵时跳过小时数输入，直接立即上钩
+      if (this.hasLure(g, g.player)) {
+        return this.start(g, r.rodIdx, 1, { spPaid: true });
+      }
       return { ok: true, action: 'fish-hours', rodIdx: r.rodIdx, hours: 1, spPaid: true };
     },
 
@@ -296,7 +302,7 @@
       snd(g, 87);   // 312785/312795：抛竿
 
       // マシンルアー（312803-312827）：有 890 就用上，直接上一条鱼并收竿
-      const hasLure = this.findItem(p, SUPER_LURE) >= 0;
+      const hasLure = this.hasLure(g, p);
       g.setV65(824, hasLure ? 1 : 0);
       if (hasLure) {
         g.log(TEXT.lure);
@@ -304,16 +310,41 @@
         const picked = this.pickFish(g, idx);
         if (picked) this.createCatch(g, picked);
         this.rowActEnd(g, p);
-        // 312824：1/10 概率呕吐（复用 0-BD 的 chara_vomit）
-        if (Elona.Vomit && g.rng.rnd(10) === 0) {
-          const v = Elona.Vomit.vomit(g, p);
-          if (v) for (const m of v.messages) g.log(m);
+        // 312823：var_58(52, var_243) -= 15（消耗 15 SP）
+        if (Elona.Status && Elona.Status.dmgsp) {
+          Elona.Status.dmgsp(p, 15);
+        } else {
+          p.set(52, (p.get(52) | 0) - 15);
+        }
+        // 312824-312826：if ( rnd(10) == 0 ) gosub *label_2167（1/10 概率获 100 钓鱼经验）
+        if (g.rng.rnd(10) === 0) {
+          if (Elona.Stats && Elona.Stats.skillExp) {
+            Elona.Stats.skillExp(p, SKILL_FISH, p, 100, 1, 0, g);
+          }
         }
         g.endTurn();
         return { ok: true, started: false, immediate: true };
       }
       g.endTurn();
       return { ok: true, started: true, hours: h, turns: TURNS };
+    },
+
+    /**
+     * 320002 / 312804：item_find 890, 3
+     * 源码查找背包与脚下地面格（prm_571 == 0 时包含地面当前格）。
+     */
+    hasLure(g, c) {
+      if (!c) return false;
+      if (this.findItem(c, SUPER_LURE) >= 0) return true;
+      if (g && Array.isArray(g.groundItems)) {
+        const px = c.x | 0, py = c.y | 0;
+        for (const it of g.groundItems) {
+          if (it && (it.f[0] | 0) > 0 && (it.id | 0) === SUPER_LURE) {
+            if ((it.f[5] | 0) === px && (it.f[6] | 0) === py) return true;
+          }
+        }
+      }
+      return false;
     },
 
     findItem(c, id) {

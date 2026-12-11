@@ -147,11 +147,30 @@
     return { kind: 'dry', to: conv.id, count: it.f[0] };
   }
 
-  /** 223823-223838：地面生肉在冷藏格上**每小时**把到期时刻推到 now+72（不看是否已到期） */
+  /** 该格是否为水面（var_593(0, cell) == 3） */
+  function isWaterCell(g, x, y) {
+    if (!g || !g.map) return false;
+    try {
+      const cell = typeof g.map.cell === 'function' ? g.map.cell(x | 0, y | 0) : null;
+      if (cell) {
+        if (typeof g.map.attr === 'function') return (g.map.attr(cell[0], 0) | 0) === 3;
+        return (cell[0] | 0) === 3;
+      }
+    } catch (_) { /* 容错 */ }
+    return false;
+  }
+
+  /**
+   * 223823-223838：地面鱼类/肉类在「冷藏格」或「水面格」（var_593(0, cell) == 3）
+   * 每小时把到期时刻推到 now + 72（不看是否已到期），实现水面养鱼/保鲜效果。
+   * 源码：var_593(0, var_704(x,y,0)) == 3 | (var_65(850)==47 & var_65(20)==2)
+   */
   function fridgeCheck(g, it, now) {
     if (!it || !it.f || (it.f[21] | 0) > 0) return false;
     if (idiv(it.f[25] | 0, 1000) !== 6 || (it.f[26] | 0) !== 0) return false;
-    if (!fridgeCell(g, it.f[5] | 0, it.f[6] | 0)) return false;
+    const x = it.f[5] | 0, y = it.f[6] | 0;
+    const isCold = fridgeCell(g, x, y) || isWaterCell(g, x, y);
+    if (!isCold) return false;
     it.f[27] = (now | 0) + 72;
     return true;
   }

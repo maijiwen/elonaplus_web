@@ -243,6 +243,17 @@
     /** 去掉 ego/品质前缀后的本体名（原 instanceName 的逻辑） */
     _instanceBody(it, lang) {
       if (!it) return '';
+      // 30190-30196：钓获物 618 / 619 走钓鱼表名称（必须排在 57000/itemowner 物种名之前，避免被误判为「生物名」）
+      if ((it.id | 0) === 618 || (it.id | 0) === 619) {
+        const idx = it.f[23] | 0;
+        const F = Elona.Fishing;
+        const list = (F && F.entries) ? F.entries() : null;
+        if (list && idx >= 0 && idx < list.length) {
+          const e = list[idx];
+          return pick3(e.nameCh, e.nameJp, e.nameEn, lang);
+        }
+        return '(钓获物)';
+      }
       // 0-Z97 / itemname 30189-30256（itemowner）：带「物种名」（f[23]）的派生物品。
       //   源码条件 = f[23] != 0 且属于以下任一：
       //     · 类别 57000（食物：尸体 204 / 卵 573…）或 62000（标本 503 / 卡片 504 / 皮 337…）
@@ -290,16 +301,6 @@
       if ((it.id | 0) === 869) {
         const e = HEART_NAMES[it.f[25] | 0] || HEART_NAMES[0];
         return lang === 'en' ? e[1] : e[0];
-      }
-      if ((it.id | 0) === 618 || (it.id | 0) === 619) {
-        const idx = it.f[23] | 0;
-        const F = Elona.Fishing;
-        const list = (F && F.entries) ? F.entries() : null;
-        if (list && idx >= 0 && idx < list.length) {
-          const e = list[idx];
-          return pick3(e.nameCh, e.nameJp, e.nameEn, lang);
-        }
-        return '(钓获物)';
       }
       // 30115-30117：书名 —— 书物（24）的 f[25] 是书本编号，
       //   名称 = 「《书名》という題名の」+「本」（var_725 书名表 = book.txt 定义区）。
